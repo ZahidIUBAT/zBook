@@ -9,7 +9,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import java.io.File
-import java.io.FileWriter
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.text.SimpleDateFormat
@@ -21,8 +20,8 @@ import java.util.Locale
  * visible on the device instead of only reaching `logcat`.
  *
  * The handler writes a full report to `getExternalFilesDir` (falling back to
- * `getFilesDir` when external storage is unavailable) and posts a dialog onto
- * the foreground activity showing the first frames of the trace. The default
+ * `filesDir` when external storage is unavailable) and posts a dialog onto the
+ * foreground activity showing the first frames of the trace. The default
  * handler is deliberately *not* chained, so the dialog stays on screen long
  * enough to read; dismissing it finishes the activity.
  *
@@ -46,6 +45,10 @@ class NobookApp : Application() {
             currentActivity = activity
         }
 
+        override fun onActivityPaused(activity: Activity) {
+            if (currentActivity === activity) currentActivity = null
+        }
+
         override fun onActivityStopped(activity: Activity) = Unit
 
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
@@ -63,9 +66,8 @@ class NobookApp : Application() {
 
     private fun installCrashHandler() {
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            val report = runCatching { buildReport(thread, throwable) }.getOrElse {
-                "${throwable.javaClass.name}: ${throwable.message}"
-            }
+            val report = runCatching { buildReport(thread, throwable) }
+                .getOrElse { "${throwable.javaClass.name}: ${throwable.message}" }
             runCatching { Log.e(TAG, report) }
             runCatching { writeReport(report) }
             runCatching { showDialog(throwable) }
@@ -78,7 +80,6 @@ class NobookApp : Application() {
             appendLine("Nobook crash report")
             appendLine("Time: ${TIMESTAMP.format(Date())}")
             appendLine("Thread: ${thread.name} (id=${thread.id})")
-            appendLine("App: ${packageName} ${BuildConfig.VERSION_NAME} (versionCode ${BuildConfig.VERSION_CODE})")
             appendLine(
                 "Device: ${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} " +
                     "(SDK ${Build.VERSION.SDK_INT})"
@@ -89,16 +90,12 @@ class NobookApp : Application() {
     }
 
     private fun writeReport(report: String) {
-        // `?: return` makes the Elvis chain non-null, so `dir` can be declared
-        // as File and used directly below.
-        val dir: File = runCatching { externalFilesDir(null) }.getOrNull()
-            ?: runCatching { filesDir }.getOrNull()
-            ?: return
+        // App-private storage: always available, and the dialog below already
+        // surfaces the trace on-device, so external storage is not required.
+        val dir = filesDir
         runCatching {
             if (!dir.exists()) dir.mkdirs()
-            File(dir, "nobook-crash-${System.currentTimeMillis()}.txt").let { file ->
-                FileWriter(file, true).use { writer -> writer.append(report).append("\n\n") }
-            }
+            File(dir, "nobook-crash-${System.currentTimeMillis()}.txt").appendText("$report\n\n")
         }
     }
 
