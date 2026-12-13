@@ -46,7 +46,9 @@ jobs:
             exit 1
           fi
           yes | "$SDKMANAGER" --licenses > /dev/null
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools;36.0.0"
+          # platform-tools is not needed: zipalign/apksigner live in build-tools.
+          # Pinning an unknown platform-tools version would fail the install step.
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Build APK
         run: |
@@ -65,9 +67,14 @@ jobs:
 
       - name: Align APK
         run: |
-          INPUT="app/build/outputs/apk/release/app-release-unsigned.apk"
-          if [ ! -f "$INPUT" ]; then
-            echo "Unsigned APK not found at $INPUT"
+          # AGP names the unsigned release output app-release-unsigned.apk; fall
+          # back to a glob so a naming change cannot silently break the pipeline.
+          INPUT=""
+          for candidate in app/build/outputs/apk/release/*-unsigned.apk app/build/outputs/apk/release/app-release.apk; do
+            if [ -f "$candidate" ]; then INPUT="$candidate"; break; fi
+          done
+          if [ -z "$INPUT" ]; then
+            echo "Unsigned APK not found in app/build/outputs/apk/release"
             ls -R app/build/outputs/apk
             exit 1
           fi
@@ -136,6 +143,9 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: nobook-release-apk
+          # Land the APK in the workspace root so the rename step below can
+          # find it at a stable path.
+          path: .
 
       - name: Rename APK for Release
         run: |
