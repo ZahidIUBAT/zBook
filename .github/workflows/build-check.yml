@@ -67,15 +67,23 @@ jobs:
             const log = fs.existsSync('build.log')
               ? fs.readFileSync('build.log', 'utf8')
               : 'build.log missing';
-            // Compiler diagnostics sit above the Gradle stack trace; surface
-            // those first so the comment is actionable.
-            const errors = log.split('\n').filter((line) => line.startsWith('e: '));
+            const lines = log.split('\n');
+            // Keep each compiler error with the "candidates" hint that follows it.
+            const blocks = [];
+            for (let i = 0; i < lines.length; i++) {
+              if (!lines[i].startsWith('e: ')) continue;
+              const block = [lines[i]];
+              for (let j = i + 1; j < lines.length && j <= i + 14; j++) {
+                if (lines[j].startsWith('e: ')) break;
+                block.push(lines[j]);
+              }
+              blocks.push(block.join('\n'));
+            }
             const failureAt = log.indexOf('FAILURE:');
-            const failure = failureAt >= 0 ? log.slice(failureAt, failureAt + 1800) : '';
+            const summary = failureAt >= 0 ? '\n' + log.slice(failureAt, failureAt + 900) : '';
             const body = '### Build check failed\n\n```\n'
-              + (errors.length ? errors.join('\n') + '\n' : '')
-              + failure
-              + '\n```';
+              + (blocks.length ? blocks.slice(0, 10).join('\n\n') : log.slice(-2000))
+              + summary + '\n```';
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
