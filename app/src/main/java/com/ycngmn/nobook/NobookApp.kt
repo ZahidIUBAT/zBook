@@ -89,7 +89,9 @@ class NobookApp : Application() {
     }
 
     private fun writeReport(report: String) {
-        val dir: File? = runCatching { externalFilesDir(null) }.getOrNull()
+        // `?: return` makes the Elvis chain non-null, so `dir` can be declared
+        // as File and used directly below.
+        val dir: File = runCatching { externalFilesDir(null) }.getOrNull()
             ?: runCatching { filesDir }.getOrNull()
             ?: return
         runCatching {

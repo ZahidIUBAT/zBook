@@ -1,4 +1,4 @@
-## 0.2.1-rc1 — diagnostic build (crash reporting)
+## 0.2.1-rc2 — diagnostic build (crash reporting)
 
 This build adds an on-device crash report so a failure that prevents the app
 from starting can be identified without `adb`. When an uncaught exception

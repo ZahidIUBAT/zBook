@@ -22,7 +22,7 @@ extensions.configure<ApplicationExtension> {
         minSdk = 23
         targetSdk = 36
         versionCode = 13
-        versionName = "0.2.1-rc1"
+        versionName = "0.2.1-rc2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
