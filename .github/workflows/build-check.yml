@@ -1,15 +1,20 @@
 name: Build check
 
 # Compile-only pipeline: no signing secrets, no release, no APK published.
-# Exists so a push or a pull request always produces an actionable
-# compile result; create-release.yml remains the only publishing path and
-# still runs only on v* tags or a manual dispatch.
+# Exists so a push or a pull request always produces an actionable compile
+# result; create-release.yml remains the only publishing path and still runs
+# only on v* tags or a manual dispatch.
 
 on:
   pull_request:
   push:
     branches:
       - main
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
 
 concurrency:
   group: build-check-${{ github.ref }}
@@ -51,8 +56,24 @@ jobs:
           tail -80 build.log
           exit $status
 
-      # Logs are the only reliable way to see why the build failed; upload them
-      # so failures can be diagnosed without guessing.
+      # The runner's log endpoint is not reachable from every environment, so
+      # mirror the failing output onto the pull request where it can be read.
+      - name: Report failure on the pull request
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const log = fs.existsSync('build.log')
+              ? fs.readFileSync('build.log', 'utf8').slice(-8000)
+              : 'build.log missing';
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: '### Build check failed\n\n```\n' + log + '\n```'
+            });
+
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
