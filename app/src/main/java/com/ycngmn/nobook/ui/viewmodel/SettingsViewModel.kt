@@ -22,10 +22,8 @@ import com.ycngmn.nobook.data.local.SettingsDataStore.Companion.PINCH_TO_ZOOM
 import com.ycngmn.nobook.data.local.SettingsDataStore.Companion.REMOVE_ADS
 import com.ycngmn.nobook.data.local.SettingsDataStore.Companion.STICKY_NAVBAR
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 
 class SettingsViewModel(
@@ -34,91 +32,89 @@ class SettingsViewModel(
 
     private val dataStore: SettingsDataStore = SettingsDataStore(application)
 
-    private val initialPrefs = runBlocking { dataStore.prefs.first() }
-
     val removeAds = dataStore.removeAds.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[REMOVE_ADS] ?: true,
+        initialValue = true,
         started = SharingStarted.WhileSubscribed()
     )
     val enableDownloadContent = dataStore.enableDownloadContent.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[ENABLE_DOWNLOAD_CONTENT] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val enableCopyToClipboard = dataStore.enableCopyToClipboard.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[ENABLE_COPY_TO_CLIPBOARD] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val desktopLayout = dataStore.desktopLayout.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[DESKTOP_LAYOUT] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val immersiveMode = dataStore.immersiveMode.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[IMMERSIVE_MODE] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val stickyNavbar = dataStore.stickyNavbar.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[STICKY_NAVBAR] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val pinchToZoom = dataStore.pinchToZoom.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[PINCH_TO_ZOOM] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val amoledBlack = dataStore.amoledBlack.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[AMOLED_BLACK] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val hideSuggested = dataStore.hideSuggested.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[HIDE_SUGGESTED] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val hideReels = dataStore.hideReels.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[HIDE_REELS] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val hideStories = dataStore.hideStories.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[HIDE_STORIES] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val hidePeopleYouMayKnow = dataStore.hidePeopleYouMayKnow.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[HIDE_PEOPLE_YOU_MAY_KNOW] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val hideGroups = dataStore.hideGroups.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[HIDE_GROUPS] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val braveBlockList = dataStore.braveBlockList.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[BRAVE_BLOCK_LIST] ?: true,
+        initialValue = true,
         started = SharingStarted.WhileSubscribed()
     )
     val showCallsButton = dataStore.showCallsButton.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[SHOW_CALLS_BUTTON] ?: true,
+        initialValue = true,
         started = SharingStarted.WhileSubscribed()
     )
     val hideAiPosts = dataStore.hideAiPosts.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[HIDE_AI_POSTS] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val hideMarketplace = dataStore.hideMarketplace.stateIn(
         scope = viewModelScope,
-        initialValue = initialPrefs[HIDE_MARKETPLACE] ?: false,
+        initialValue = false,
         started = SharingStarted.WhileSubscribed()
     )
     val isRevertDesktop = dataStore.revertDesktop.stateIn(
