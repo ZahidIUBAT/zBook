@@ -1,10 +1,10 @@
-## 0.2.1-rc2 — diagnostic build (crash reporting)
+## 0.2.1-rc3 — diagnostic build (crash reporting)
 
 This build adds an on-device crash report so a failure that prevents the app
 from starting can be identified without `adb`. When an uncaught exception
 occurs, Nobook writes the full stack trace to `nobook-crash-*.txt` in its
-external files directory and shows a dialog with the exception type and the
-first frames of the trace.
+app-private files directory and shows a dialog with the exception type and
+the first frames of the trace.
 
 No user-facing behaviour changes otherwise.
 
