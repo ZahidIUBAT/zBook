@@ -16,3 +16,6 @@ local.properties
 *.jks
 *.p12
 *.keystore
+
+# Local signing material — never commit
+.signing/
