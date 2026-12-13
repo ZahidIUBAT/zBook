@@ -1,3 +1,21 @@
+## 0.2.1-rc6 — startup diagnostics (no user-facing change)
+
+Same diagnostic build as rc5, with one fix: `NobookApp` is now actually
+registered in the manifest (`android:name=".NobookApp"`). In rc5 the class was
+shipped but never instantiated, so the trace, the stall watchdog and the crash
+reporter were all inert — which is why rc5 produced no observable output at all.
+
+- `app-oncreate-enter` is written as the first statement of
+  `Application.onCreate()`, before `filesDir` exists, so a line is recorded even
+  if initialization fails immediately afterwards.
+- Milestones continue through `app-oncreate-end` → `activity-oncreate-enter` →
+  `activity-oncreate-super` → `set-content-complete` → `composition-body` →
+  `webview-oncreated` → `ready`.
+- Trace and crash reports are mirrored to `Downloads/Nobook/` so they can be
+  read on the device (release builds are not debuggable).
+- A 15-second watchdog shows a dialog with the last recorded stage if startup
+  never reaches `ready`.
+
 ## 0.2.1-rc5 — startup diagnostics (no user-facing change)
 
 This build exists to locate why the app opens to a black screen. Nothing in the
