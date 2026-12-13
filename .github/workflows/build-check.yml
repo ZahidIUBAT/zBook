@@ -65,13 +65,22 @@ jobs:
           script: |
             const fs = require('fs');
             const log = fs.existsSync('build.log')
-              ? fs.readFileSync('build.log', 'utf8').slice(-8000)
+              ? fs.readFileSync('build.log', 'utf8')
               : 'build.log missing';
+            // Compiler diagnostics sit above the Gradle stack trace; surface
+            // those first so the comment is actionable.
+            const errors = log.split('\n').filter((line) => line.startsWith('e: '));
+            const failureAt = log.indexOf('FAILURE:');
+            const failure = failureAt >= 0 ? log.slice(failureAt, failureAt + 1800) : '';
+            const body = '### Build check failed\n\n```\n'
+              + (errors.length ? errors.join('\n') + '\n' : '')
+              + failure
+              + '\n```';
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: '### Build check failed\n\n```\n' + log + '\n```'
+              body
             });
 
       - name: Upload build log
