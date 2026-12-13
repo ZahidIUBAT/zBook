@@ -1,3 +1,20 @@
+## 0.2.1-rc5 — startup diagnostics (no user-facing change)
+
+This build exists to locate why the app opens to a black screen. Nothing in the
+feed, blocking or Messenger behaviour changes.
+
+- Every startup milestone (`app-oncreate-end` → `activity-oncreate-enter` →
+  `activity-oncreate-super` → `set-content-complete` → `composition-body` →
+  `webview-oncreated` → `ready`) is appended to `nobook-trace.txt`.
+- The same lines are mirrored to `Downloads/Nobook/nobook-trace.txt` so the
+  trace can be read on the device without `run-as` (release builds are not
+  debuggable).
+- A 15-second watchdog shows a dialog with the last recorded stage if startup
+  never reaches `ready`, instead of hanging silently.
+- Uncaught exceptions are written to `nobook-crash-<millis>.txt` (app-private
+  and mirrored to `Downloads/Nobook/`) and shown in a dialog with the first
+  frames.
+
 ## 0.2.0 — distraction-free feed, Messenger calling, tracked-request blocking
 
 ### Feed
