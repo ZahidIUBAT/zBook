@@ -55,6 +55,7 @@ import com.ycngmn.nobook.utils.jsBridge.ClipboardBridge
 import com.ycngmn.nobook.utils.jsBridge.DownloadBridge
 import com.ycngmn.nobook.utils.jsBridge.NobookSettings
 import com.ycngmn.nobook.utils.jsBridge.ThemeChange
+import com.ycngmn.nobook.utils.StartupTrace
 import com.ycngmn.nobook.utils.rememberAutoDesktop
 import com.ycngmn.nobook.utils.rememberImeHeight
 import kotlinx.coroutines.delay
@@ -64,6 +65,7 @@ fun NobookWebView(
     url: String,
     settingsVM: SettingsViewModel = viewModel()
 ) {
+    StartupTrace.mark("composition-body")
     val context = LocalContext.current
     val activity = LocalActivity.current
     val resources = LocalResources.current
@@ -188,6 +190,7 @@ fun NobookWebView(
 
     LaunchedEffect(loadingState, userScripts) {
         if (loadingState is LoadingState.Finished) {
+            StartupTrace.mark("ready")
             userScripts?.let { scripts ->
                 navigator.evaluateJavaScript(scripts) {
                     isLoading = false
@@ -286,7 +289,7 @@ fun NobookWebView(
         captureBackPresses = false,
         factory = { param -> NobookWebView(param.context) },
         onCreated = { webView ->
-
+            StartupTrace.mark("webview-oncreated")
             BraveBlockList.loadInitial(webView.context.resources)
             BraveBlockList.setEnabled(braveBlockListEnabled)
 

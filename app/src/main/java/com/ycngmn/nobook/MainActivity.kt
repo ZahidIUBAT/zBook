@@ -7,12 +7,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import com.ycngmn.nobook.ui.screens.NobookWebView
 import com.ycngmn.nobook.ui.theme.NobookTheme
+import com.ycngmn.nobook.utils.StartupTrace
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        StartupTrace.mark("activity-oncreate-enter")
         WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        StartupTrace.mark("activity-oncreate-super")
 
         setContent {
             val intentUrl = intent?.data?.toString()
@@ -23,5 +26,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        StartupTrace.mark("set-content-complete")
     }
 }
