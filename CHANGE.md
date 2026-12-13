@@ -1,3 +1,19 @@
+## 0.2.1-rc8 — startup diagnostics (no user-facing change)
+
+Same build as rc7, with the diagnostic channel repaired. On the test device
+`/sdcard/Downloads` does not exist, so creating `Downloads/Nobook/` fails with a
+`SecurityException` that was silently swallowed — the trace was going only to the
+app-private directory, which cannot be read on a release build.
+
+Each milestone line is now also written to `getExternalFilesDir(null)`
+(`/sdcard/Android/data/com.ycngmn.nobook/files/nobook-trace.txt`), which needs
+no permission and is readable by the ADB shell user, and emitted through
+`Log.d("NobookStartup", …)`, which is readable from `logcat` without any
+permissions. The `Downloads/Nobook/` mirror is kept as a best-effort extra.
+
+The `runBlocking` removal from `SettingsViewModel` and the rest of the
+instrumentation are unchanged from rc7.
+
 ## 0.2.1-rc7 — startup diagnostics (no user-facing change)
 
 rc6 was assembled from a tree that had lost an earlier fix: `SettingsViewModel`

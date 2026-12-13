@@ -66,6 +66,7 @@ class NobookApp : Application() {
         StartupTrace.note("app-oncreate-enter (filesDir not yet set)")
         super.onCreate()
         Companion.filesDir = filesDir
+        Companion.appContext = applicationContext
         StartupTrace.mark("app-oncreate-end")
         installCrashHandler()
         registerActivityLifecycleCallbacks(activityCallbacks)
@@ -156,5 +157,9 @@ class NobookApp : Application() {
         /** App-private directory, handed to [StartupTrace] for milestone logging. */
         @Volatile
         var filesDir: File? = null
+
+        /** Application context, used by [StartupTrace] for the external mirror. */
+        @Volatile
+        var appContext: android.content.Context? = null
     }
 }
