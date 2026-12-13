@@ -3,6 +3,7 @@ package com.ycngmn.nobook.utils
 import android.os.Build
 import android.os.Message
 import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import com.multiplatform.webview.web.AccompanistWebChromeClient
 
@@ -37,7 +38,7 @@ internal class MessagesWebChromeClient(
     override fun onShowFileChooser(
         webView: WebView?,
         filePathCallback: android.webkit.ValueCallback<Array<android.net.Uri>>?,
-        fileChooserParams: android.webkit.FileChooserParams?,
+        fileChooserParams: WebChromeClient.FileChooserParams?,
     ): Boolean = fileChooser.onShowFileChooser(webView, filePathCallback, fileChooserParams)
 
     /**
@@ -67,8 +68,11 @@ internal class MessagesWebChromeClient(
         popupHost.show(popup)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val transport = WebView.WebViewTransport()
-            transport.setWebView(popup)
+            // WebView.WebViewTransport is declared as an inner class in the SDK
+            // stubs, so it cannot be instantiated directly from Kotlin. The
+            // reflective lookup also covers builds where it is static.
+            val transport = createTransport(parent)
+            bindTransport(transport, popup)
             message.setTarget(transport)
             message.sendToTarget()
             return true
@@ -78,4 +82,25 @@ internal class MessagesWebChromeClient(
         popup.loadUrl(MESSAGES_URL)
         return true
     }
+}
+
+@Suppress("PrivateApi", "DiscouragedPrivateApi")
+private fun createTransport(parent: WebView): MessageTarget {
+    val type = Class.forName("android.webkit.WebView\$WebViewTransport")
+    val withParent = type.declaredConstructors.firstOrNull {
+        it.parameterCount == 1 && it.parameterTypes[0] == WebView::class.java
+    }
+    val constructor = withParent ?: type.declaredConstructors.first { it.parameterCount == 0 }
+    constructor.isAccessible = true
+    val instance = if (withParent != null) constructor.newInstance(parent) else constructor.newInstance()
+    return instance as MessageTarget
+}
+
+@Suppress("PrivateApi", "DiscouragedPrivateApi")
+private fun bindTransport(transport: MessageTarget, webView: WebView) {
+    val method = transport.javaClass.methods.firstOrNull {
+        it.name == "setWebView" && it.parameterTypes.size == 1
+    } ?: transport.javaClass.declaredMethods.first { it.name == "setWebView" }
+    method.isAccessible = true
+    method.invoke(transport, webView)
 }

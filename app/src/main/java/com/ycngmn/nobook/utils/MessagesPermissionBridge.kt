@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.webkit.PermissionRequest
 import androidx.activity.ComponentActivity
-import androidx.activity.registerForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 

@@ -5,6 +5,7 @@ import android.view.View
 import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
@@ -250,10 +251,10 @@ fun NobookWebView(
     // Permission grants and popup windows are layered on top of the file-picker
     // client rather than replacing it, so uploading a cover photo keeps working.
     val messagesChromeClient = remember(activity) {
-        activity?.let {
+        (activity as? ComponentActivity)?.let { host ->
             MessagesWebChromeClient(
-                permissionBridge = MessagesPermissionBridge(it),
-                popupHost = MessagesPopupHost(it),
+                permissionBridge = MessagesPermissionBridge(host),
+                popupHost = MessagesPopupHost(host),
                 fileChooser = fileChooserChromeClient
             )
         }

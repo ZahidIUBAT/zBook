@@ -89,7 +89,7 @@ internal open class FileChoosableWebChromeClient(
 ) : AccompanistWebChromeClient() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
-    open fun onShowFileChooser(
+    open override fun onShowFileChooser(
         webView: WebView?,
         filePathCallback: ValueCallback<Array<Uri>>?,
         fileChooserParams: FileChooserParams?,

@@ -45,7 +45,7 @@ import com.ycngmn.nobook.utils.jsBridge.DownloadBridge
 fun MessagesWebView(url: String = MESSAGES_URL) {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    if (activity != null) MessagesScreen(url, activity, context)
+    if (activity is ComponentActivity) MessagesScreen(url, activity, context)
 }
 
 @Composable

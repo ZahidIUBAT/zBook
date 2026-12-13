@@ -140,7 +140,7 @@ fun SettingsContent(
                     onClick = { if (!isAutoDesktop) viewModel.setDesktopLayout(!desktopLayout.value) }
                 ),
                 SettingsItem(
-                    icon = Icons.Outlined.Call,
+                    icon = Icons.Filled.Call,
                     title = stringResource(R.string.calls_shortcut_title),
                     supportingText = stringResource(R.string.calls_shortcut_support),
                     isActive = showCallsButton.value,

@@ -13,6 +13,8 @@ import android.webkit.WebView
  */
 internal class NobookWebView(context: Context) : WebView(context) {
     init {
-        setSupportMultipleWindows(true)
+        // Multi-window support is a WebSettings flag, not a WebView method.
+        settings.setSupportMultipleWindows(true)
+        settings.javaScriptCanOpenWindowsAutomatically = true
     }
 }
