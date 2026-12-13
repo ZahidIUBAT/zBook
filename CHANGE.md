@@ -1,3 +1,18 @@
+## 0.2.1-rc7 — startup diagnostics (no user-facing change)
+
+rc6 was assembled from a tree that had lost an earlier fix: `SettingsViewModel`
+still did `runBlocking { dataStore.prefs.first() }` on the main thread while the
+prefs were being read into `stateIn` initial values. That is a blocking disk
+read during composition, and it can stall the main thread before the first
+frame — exactly the kind of silent hang the diagnostics exist to catch. rc7
+restores the literal-default version (17 `initialValue`s, no `runBlocking`,
+no `first()` import), which compiled and shipped in rc4.
+
+The instrumentation from rc6 is unchanged: `app-oncreate-enter` as the first
+statement of `Application.onCreate()`, the milestone trace, the 15-second
+watchdog dialog, crash reports, and the mirror of all of it into
+`Downloads/Nobook/` so it can be read on the device.
+
 ## 0.2.1-rc6 — startup diagnostics (no user-facing change)
 
 Same diagnostic build as rc5, with one fix: `NobookApp` is now actually
