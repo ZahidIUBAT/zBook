@@ -44,6 +44,9 @@ object StartupTrace {
         "stage: $stage (at +${stageAtMs - startMs}ms, now +${elapsedMs()}ms)"
 
     private fun appendLine(line: String) {
+        // Log first: a stalled synchronous write below must not be able to hide
+        // the stage that was reached.
+        runCatching { Log.d(TAG, line) }
         val privateDir = NobookApp.filesDir
         if (privateDir != null) {
             runCatching {
@@ -67,8 +70,6 @@ object StartupTrace {
             if (!mirrorDir.exists()) mirrorDir.mkdirs()
             File(mirrorDir, TRACE_FILE).appendText("$line\n")
         }
-        // logcat is readable by the shell user (gid 1007) with no permissions.
-        runCatching { Log.d(TAG, line) }
     }
 
     private const val TAG = "NobookStartup"

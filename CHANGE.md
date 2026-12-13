@@ -1,3 +1,20 @@
+## 0.2.1-rc9 — startup diagnostics (no user-facing change)
+
+rc8 was installed and launched (`am start` succeeded, process alive), yet produced
+no log output at all: `logcat | grep nobook` was empty and the Activity record
+showed `STOPPED`, `mVisible=false`, `reportedDrawn=false`, `startingSurface=null`.
+
+The likely cause is ordering inside `StartupTrace.appendLine`: the milestone line
+was written to app-private storage, then app-specific external storage, then the
+`Downloads` mirror, and only *then* emitted via `Log.d`. A synchronous write on
+FUSE (first-time directory creation) can stall indefinitely, which would block the
+main thread before any log line existed — invisible in `logcat`, and consistent
+with a black window that never draws.
+
+`Log.d` is now the first statement of `appendLine`, before the file writes. The
+file mirrors are unchanged and still best-effort, so a stall now leaves a log line
+naming the stage it reached.
+
 ## 0.2.1-rc8 — startup diagnostics (no user-facing change)
 
 Same build as rc7, with the diagnostic channel repaired. On the test device
