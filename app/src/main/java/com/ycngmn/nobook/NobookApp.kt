@@ -15,6 +15,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import com.ycngmn.nobook.utils.StartupTrace
+
 /**
  * Installs an uncaught-exception handler and a startup stall watchdog.
  *

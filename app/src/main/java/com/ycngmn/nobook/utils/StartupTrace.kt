@@ -3,6 +3,8 @@ package com.ycngmn.nobook.utils
 import android.os.SystemClock
 import java.io.File
 
+import com.ycngmn.nobook.NobookApp
+
 /**
  * Milestone trace for startup. Each stage is written to `filesDir` as it happens,
  * so a stall can be located even when the main thread is too busy to draw a
