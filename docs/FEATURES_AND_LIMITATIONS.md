@@ -113,6 +113,17 @@ implementation (`Ufoex/Faceboost`) and was ported unchanged in spirit.
    `ajax/chat` and `ajax/composer` endpoints would break the feed, so those are
    explicit exceptions.
 
+## 5. Verification performed
+
+The Kotlin sources compile cleanly against the pinned toolchain (AGP 9.1.0,
+Kotlin 2.3.10, Compose WebView Multiplatform 2.0.3, JDK 17, API 36) in the CI
+`Build check` workflow; the successful run is visible on the pull request.
+That workflow runs the same `assembleRelease` task the release pipeline runs,
+so compilation and resource packaging are covered. Signing, zip-aligning and
+`apksigner verify` remain covered only by the release workflow itself, which
+needs the repository's keystore secrets and therefore cannot be exercised
+without them. No physical-device test was possible in this environment.
+
 ## 5. Release pipeline
 
 `.github/workflows/create-release.yml` runs on `v*.*.*` tags or manually with a
