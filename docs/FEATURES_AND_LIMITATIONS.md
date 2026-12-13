@@ -127,7 +127,9 @@ without them. No physical-device test was possible in this environment.
 ## 5. Release pipeline
 
 `.github/workflows/create-release.yml` runs on `v*.*.*` tags or manually with a
-`release_tag` input. It installs the Android 16 platform and build-tools (the
+`release_tag` input. The four signing secrets it needs, and the commands for
+creating and uploading them, are written out in
+`docs/RELEASE_SIGNING_SETUP.txt`. It installs the Android 16 platform and build-tools (the
 project compiles against API 36, which the runner image does not ship by
 default), runs `assembleRelease`, zip-aligns, signs with the repository's
 `KEYSTORE_FILE` / `KEY_ALIAS` / `KEYSTORE_PASSWORD` / `KEY_PASSWORD` secrets,

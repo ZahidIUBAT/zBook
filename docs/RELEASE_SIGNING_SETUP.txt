@@ -1,0 +1,101 @@
+NOBOOK — RELEASE SIGNING SETUP
+================================
+
+The GitHub Actions release workflow (create-release.yml) builds the APK and
+signs it with a keystore supplied through repository secrets. Until the four
+secrets below exist, the release job stops at the "Set up Keystore" step with
+"Failed to decode keystore file" (the build itself has already succeeded).
+
+The PR-only "Build check" workflow needs none of this.
+
+
+1. CREATE THE KEYSTORE (ONCE, ON YOUR MACHINE)
+
+   keytool -genkeypair -v \
+     -keystore nobook-release.jks \
+     -alias nobook \
+     -keyalg RSA -keysize 2048 -validity 10000 \
+     -storetype PKCS12
+
+   Choose a store password when prompted (you will reuse it below). A
+   PKCS12 keystore is what Android Studio generates by default and is
+   supported by apksigner.
+
+   IMPORTANT: keep this file and its passwords for the lifetime of the app.
+   Android rejects an update signed with a different key, so replacing the
+   keystore later strands every installed copy (users would have to uninstall
+   first). Store it somewhere backed up, not inside the repository.
+
+
+2. ENCODE IT FOR GITHUB
+
+   base64 -w0 nobook-release.jks > nobook-release.jks.b64
+
+   The result is one long line. GitHub secret values are capped at 1 MB; a
+   2048-bit keystore encodes to only a few KB.
+
+
+3. ADD THE FOUR REPOSITORY SECRETS
+
+   Option A — web UI:
+     Repository → Settings → Secrets and variables → Actions
+     → New repository secret (repeat for each row below)
+
+   Option B — CLI (gh is already authenticated in this workspace):
+     gh secret set KEYSTORE_FILE < nobook-release.jks.b64
+     gh secret set KEY_ALIAS --body nobook
+     gh secret set KEYSTORE_PASSWORD --body '<store password>'
+     gh secret set KEY_PASSWORD --body '<key password>'
+
+   Secret names must match exactly:
+     KEYSTORE_FILE       = contents of nobook-release.jks.b64
+     KEY_ALIAS           = alias used above (nobook)
+     KEYSTORE_PASSWORD   = keystore password
+     KEY_PASSWORD        = private-key password (same value for a
+                           single-password PKCS12 keystore)
+
+   Secrets are encrypted at rest, are readable only by Actions runs in this
+   repository, and are NOT exposed to forks or to pull-request builds from
+   untrusted branches. They cannot be read back after saving — store the
+   passwords in your password manager.
+
+
+4. (OPTIONAL) SANITY-CHECK THE KEYSTORE LOCALLY BEFORE UPLOADING
+
+   apksigner verify --print-certs nobook-release.jks
+   # expect: "Verified using v1 scheme (JAR signing): true"
+
+   If you have Android Studio's build-tools available, this also confirms the
+   passwords are accepted:
+     keytool -list -v -keystore nobook-release.jks -storepass '<store password>'
+
+
+5. DRY-RUN THE RELEASE
+
+   Actions → Create Release → Run workflow
+   Input release_tag: v0.2.0
+
+   This runs the full path: assembleRelease → zipalign → apksigner sign →
+   apksigner verify → debug-signature rejection check → zipalign check →
+   publish Nobook_v0.2.0.apk. If it succeeds you get a real signed APK and a
+   GitHub release with one asset.
+
+   To publish for real, either run the same workflow again or push a tag:
+     git tag v0.2.0 && git push origin v0.2.0
+
+
+6. AFTER THE FIRST SUCCESSFUL RELEASE
+
+   - The workflow deletes the decoded keystore from the runner afterwards
+     (rm -f "$RUNNER_TEMP/keystores/keystore.jks").
+   - Never paste the keystore or its passwords into a commit, an issue, or a
+     PR comment. If you ever do, rotate the key and re-sign a new build; treat
+     it as compromised.
+   - The APK is uploaded as the single release asset; no hash/checksum files
+     and no debug build are produced.
+
+
+WHERE THE CODE LIVES
+   .github/workflows/create-release.yml   — build, zipalign, sign, verify, publish
+   .github/workflows/build-check.yml      — compile-only check on PRs (no secrets)
+   app/build.gradle.kts                   — release variant (minified, shrunk)
