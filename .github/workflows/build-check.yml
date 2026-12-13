@@ -46,8 +46,17 @@ jobs:
       - name: Assemble release (unsigned)
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace || {
-            echo "Compilation failed"
-            exit 1
-          }
-          ls -R app/build/outputs/apk
+          ./gradlew assembleRelease --stacktrace > build.log 2>&1
+          status=$?
+          tail -80 build.log
+          exit $status
+
+      # Logs are the only reliable way to see why the build failed; upload them
+      # so failures can be diagnosed without guessing.
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
