@@ -58,7 +58,11 @@ import com.ycngmn.nobook.utils.jsBridge.ThemeChange
 import com.ycngmn.nobook.utils.StartupTrace
 import com.ycngmn.nobook.utils.rememberAutoDesktop
 import com.ycngmn.nobook.utils.rememberImeHeight
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun NobookWebView(
@@ -269,6 +273,16 @@ fun NobookWebView(
         )
     }
 
+    // Paint the Compose loading state first and mount the platform WebView on a
+    // later frame. WebView construction can block on provider/cookie init; doing
+    // it in the first composition would leave the window with no frame at all.
+    var webViewMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(600)
+        webViewMounted = true
+    }
+
+    if (webViewMounted) {
     WebView(
         modifier = Modifier
             .fillMaxSize()
@@ -290,13 +304,17 @@ fun NobookWebView(
         factory = { param -> NobookWebView(param.context) },
         onCreated = { webView ->
             StartupTrace.mark("webview-oncreated")
-            BraveBlockList.loadInitial(webView.context.resources)
-            BraveBlockList.setEnabled(braveBlockListEnabled)
-
-            val cookieManager = CookieManager.getInstance()
-            cookieManager.setAcceptCookie(true)
-            cookieManager.setAcceptThirdPartyCookies(webView, true)
-            cookieManager.flush()
+            // BraveBlockList.loadInitial and CookieManager.getInstance()/flush()
+            // can block on first use; keep them off the UI thread.
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                runCatching { BraveBlockList.loadInitial(webView.context.resources) }
+                runCatching {
+                    val cookieManager = CookieManager.getInstance()
+                    cookieManager.setAcceptCookie(true)
+                    cookieManager.flush()
+                }
+            }
+            runCatching { CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true) }
 
             state.webSettings.apply {
                 isJavaScriptEnabled = true
@@ -339,4 +357,5 @@ fun NobookWebView(
             }
         }
     )
+    }
 }

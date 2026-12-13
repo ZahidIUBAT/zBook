@@ -1,3 +1,23 @@
+## 0.2.1-rc10 — first paint no longer depends on WebView construction
+
+The app's Activity is created and the window exists, but no frame is ever produced
+(`reportedDrawn=false`, `mNumDrawnWindows=0`) while the process is alive and idle.
+WebView itself is healthy (`com.google.android.webview` 158.0.8127.92, installed and
+enabled), so the remaining suspect is construction work inside the first
+composition pass: `NobookWebView` builds the platform `WebView` in the composable
+factory, and `NobookWV` only paints `SplashLoading` after that composition
+completes. A slow `WebView`/provider initialisation therefore leaves the window
+with no frame at all.
+
+`NobookWV` now paints the Compose loading state on the first frame and mounts the
+platform WebView on a following frame (`webViewMounted`, set after a short delay).
+If construction is slow, the user sees the loading state rather than a black
+screen; if it is fast, the feed appears exactly as before.
+
+`CookieManager.getInstance()` and `flush()` — both known to block on first use —
+also moved off the UI thread inside `onCreated`; `setAcceptThirdPartyCookies` stays
+on the UI thread since it touches the WebView directly.
+
 ## 0.2.1-rc9 — startup diagnostics (no user-facing change)
 
 rc8 was installed and launched (`am start` succeeded, process alive), yet produced
