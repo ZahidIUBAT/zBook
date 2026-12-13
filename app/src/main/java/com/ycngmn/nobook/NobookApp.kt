@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Application
 import android.os.Build
+import android.os.Environment
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -74,6 +75,7 @@ class NobookApp : Application() {
 
     private fun watchdogFired() {
         if (StartupTrace.stage == "ready") return
+        StartupTrace.note("watchdog-fired: ${StartupTrace.summary()}")
         runCatching { Log.e(TAG, "startup stalled: ${StartupTrace.summary()}") }
         runCatching { showDialog("Startup stalled", StartupTrace.summary()) }
     }
@@ -111,10 +113,20 @@ class NobookApp : Application() {
     private fun writeReport(report: String) {
         // App-private storage: always available, and the dialog already
         // surfaces the trace on-device.
+        val stamp = System.currentTimeMillis()
         val dir = filesDir
         runCatching {
             if (!dir.exists()) dir.mkdirs()
-            File(dir, "nobook-crash-${System.currentTimeMillis()}.txt").appendText("$report\n\n")
+            File(dir, "nobook-crash-$stamp.txt").appendText("$report\n\n")
+        }
+        // Mirror so a report written before any window exists is still readable.
+        runCatching {
+            val mirrorDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                StartupTrace.MIRROR_DIR
+            )
+            if (!mirrorDir.exists()) mirrorDir.mkdirs()
+            File(mirrorDir, "nobook-crash-$stamp.txt").appendText("$report\n\n")
         }
     }
 
