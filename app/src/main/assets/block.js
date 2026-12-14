@@ -567,6 +567,16 @@
     return null;
   }
 
+  // A single file is worth saving. A DASH/HLS manifest or an MSE blob is not:
+  // the download would produce a silent or empty clip, so the sheet offers the
+  // address and the browser instead of a file that lies.
+  function savable(url) {
+    if (!url) return false;
+    if (url.indexOf('blob:') === 0 || url.indexOf('data:') === 0) return false;
+    if (/\.(mpd|m3u8)(\?|$)/i.test(url)) return false;
+    return url.indexOf('/dash') === -1;
+  }
+
   function reportMedia(el) {
     var media = mediaUnder(el);
     if (!media || !media.url) return;
@@ -577,7 +587,7 @@
     } catch (e) { /* no link is fine */ }
     try {
       if (window.zbookBridge && window.zbookBridge.mediaContext) {
-        window.zbookBridge.mediaContext(media.url, link, media.video);
+        window.zbookBridge.mediaContext(savable(media.url) ? media.url : '', link, media.video);
       }
     } catch (e) { /* the bridge is optional */ }
   }

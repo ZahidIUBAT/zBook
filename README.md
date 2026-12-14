@@ -38,6 +38,7 @@ pages, from the first frame:
 | Reels | shelf, tab, and the reel viewer itself (bounces to the feed) |
 | Stories | the tray at the top of the feed |
 | Suggested for you · People you may know · Groups · Marketplace · AI posts | labelled clutter cards |
+| “Open app” pills and the bottom bar | the ones that try to send you into the real app |
 | Watch tab | optional |
 | Notification counts, like counts | optional, for a calmer feed |
 | Empty home feed | the "messages and groups only" mode |
@@ -78,21 +79,44 @@ is more than half an hour old. Diagnostics → Notifications states whether the 
 is scheduled and how long ago the last check ran — the two facts that answer "why
 was I not told?".
 
-## Pictures and links
+## The screen
 
-Long-press a picture for **Save image** and **Copy image address**; long-press a
-link for **Copy link** and **Open in browser**. **Copy link to this page** is in
-the menu, with tracking parameters already stripped.
+The page starts **below the status bar**, not under it: the shell is edge-to-edge
+on every Android version and one inset listener decides where the content column
+begins, so the clock and the battery never sit on top of Facebook's header. The
+keyboard is treated as its own bottom inset — a comment box opens above it, not
+behind it.
 
-Saving asks Facebook's CDN for the image's real file instead of copying the
+At the bottom there is a three-part bar: **Feed**, **Messenger**, **Settings**.
+Feed returns to the top of the feed (and closes the Messages layer if it is
+open), Messenger opens the same layer the menu opens, Settings is the switches.
+The floating **⋯** still holds reload, desktop mode, Diagnostics and
+copy-page-link.
+
+## Pictures and videos
+
+Rest a finger on a picture for **Save image** and **Copy image address**; on a
+video, for **Save video** and **Copy video address**; on a link, for **Copy link**
+and **Open in browser**. **Copy link to this page** is in the menu, with tracking
+parameters already stripped.
+
+The gesture is detected in the page rather than by the WebView, because a real
+phone gives the WebView's own long-press to text selection — which is exactly why
+this looked missing. The page reports *which* element was under the finger; the
+app re-validates both URLs and only then offers the sheet, so `data:`, `blob:`
+and `javascript:` have no path to the downloader.
+
+Saving asks Facebook's CDN for the file itself instead of copying the
 scaled-down version off the screen. The file lands in `Pictures/zBook` through
 MediaStore: no storage permission, no path the app was not given, invisible to
 the gallery until it is complete. The login cookie is only ever sent to
 `facebook.com` — the CDN needs none, and a redirect that leaves Facebook takes no
 cookie with it.
 
-Videos play inside the page and are not downloadable; the app says so rather than
-pretending.
+What it cannot do: a video Facebook streams as separate audio and video tracks
+(DASH, the default for Reels) has no single file to save. The sheet then offers
+the address and the browser instead of a download that would produce a silent
+clip.
 
 ## Look
 
