@@ -330,7 +330,11 @@
       STATS.labelHits++;
       var unit = serverUnit(node) || unitOf(node);
       var rect = unit ? unit.getBoundingClientRect() : null;
-      if (unit && unit !== document.body && unit !== document.documentElement
+      // A story has a picture in it. Without that test, the fallback in unitOf()
+      // (node.parentElement) can hand back a wrapper that also holds the next post.
+      var looksLikeStory = unit && (unit.querySelector('img, video') !== null
+          || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
+      if (looksLikeStory && unit !== document.body && unit !== document.documentElement
           && rect.height > 0 && rect.height <= window.innerHeight * 0.92) {
         hide(unit);
       } else {
@@ -379,7 +383,10 @@
     }
     shots.sort(function (a, b) { return a[0] - b[0]; });
 
-    var bottom = shots.length ? shots[0][1] : top + 240;
+    // No picture, no story: a label with nothing under it is handled by the role
+    // rules, and guessing a 240-pixel band there covered the post underneath.
+    if (!shots.length) return 0;
+    var bottom = shots[0][1];
     for (var k = 1; k < shots.length; k++) {
       if (shots[k][0] <= bottom + 96) {
         if (shots[k][1] > bottom) bottom = shots[k][1];
