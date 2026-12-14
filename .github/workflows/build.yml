@@ -87,6 +87,24 @@ jobs:
             -PzbookVersionCode="${{ steps.version.outputs.version_code }}" \
             2>&1 | tee build-output.log
 
+      # A red unit test should say which assertion failed. Gradle's own output is
+      # not always mirrored, but the JUnit XML is always there.
+      - name: Explain failing unit tests
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          found = False
+          for path in sorted(glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')):
+              for case in ET.parse(path).getroot().iter('testcase'):
+                  for failure in case.findall('failure'):
+                      found = True
+                      print('FAILED', case.get('classname'), case.get('name'))
+                      print('   ', (failure.get('message') or '').strip()[:400])
+          print('no failing unit tests found in XML' if not found else '')
+          PY
+
       # Proof the unit tests ran, not just that Gradle finished.
       - name: Assert unit tests ran
         run: |

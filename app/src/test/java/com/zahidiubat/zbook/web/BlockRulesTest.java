@@ -23,17 +23,21 @@ public class BlockRulesTest {
             "# another comment",
             "",
             "||facebook.com/tr",
+            "||www.facebook.com/ajax/bz",
+            "||www.facebook.com/ajax/logging",
             "||pixel.facebook.com^",
             "||analytics.facebook.com^",
             "this line is not a rule"));
 
     @Test
     public void parsesTheTwoRuleShapesAndIgnoresTheRest() {
-        assertEquals(3, RULES.size());
+        assertEquals(5, RULES.size());
         assertEquals("facebook.com", RULES.get(0).host);
         assertEquals("/tr", RULES.get(0).path);
-        assertEquals("pixel.facebook.com", RULES.get(1).host);
-        assertNull(RULES.get(1).path);
+        assertEquals("www.facebook.com", RULES.get(1).host);
+        assertEquals("/ajax/bz", RULES.get(1).path);
+        assertEquals("pixel.facebook.com", RULES.get(3).host);
+        assertNull(RULES.get(3).path);
     }
 
     @Test
