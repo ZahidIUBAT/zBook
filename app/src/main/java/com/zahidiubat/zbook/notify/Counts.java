@@ -108,7 +108,7 @@ public final class Counts {
         if (html == null || html.isEmpty()) return present;
         String text = html.replaceAll(BIDI, "");
         for (Kind kind : Kind.values()) {
-            if (Pattern.compile("aria-label=\\"" + kind.tab + "[\",]",
+            if (Pattern.compile("aria-label=\"" + kind.tab + "[\",]",
                     Pattern.CASE_INSENSITIVE).matcher(text).find()) {
                 present.add(kind);
             }
