@@ -111,6 +111,9 @@ android {
 dependencies {
     implementation(libs.androidx.webkit)
 
-    // Only the smoke test uses these; they are not in the APK.
+    // Only the smoke test uses these; they are not in the APK. The runner is
+    // listed explicitly because ext:junit does not bring it: without it the test
+    // APK has no AndroidJUnitRunner and the instrumentation dies on bind.
     androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
