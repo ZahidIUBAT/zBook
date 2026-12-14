@@ -1,3 +1,27 @@
+## 0.2.1-rc11 — window animation removed
+
+The rc10 dump was decisive about the mechanism: the window is fully laid out
+(`mHaveFrame=true`, `mViewVisibility=0x4`, no relayout or draw outstanding) but is
+never composited. Its `WindowStateAnimator` showed `mDrawState=DRAW_PENDING`,
+`mEnterAnimationPending=true`, `mShownAlpha=0.0` against a target of `mAlpha=1.0`,
+and `isOnScreen=false`; the Activity was `mAppStopped=true` with
+`mVisibleRequested=false`, and the window was absent from
+`mVisibleWindowsWithDisplayId`. A window composited at alpha 0 contributes no
+pixels, which alone yields a black screen — and because WMS only advances the
+enter animation once the Activity reaches RESUMED, an animation that never starts
+leaves the window at 0.0 indefinitely.
+
+`MainActivity.onCreate` now calls `window.setWindowAnimations(0)` before the first
+view is added, which removes the window's enter animation and therefore the alpha
+ramp. The window is then composited at full alpha as soon as it is drawn, instead
+of waiting for an animation that the stopped Activity never triggers.
+
+This also rules out the alternative reading of rc10: Faceboost (Ufoex/Faceboost),
+a WebView-based Facebook client that runs correctly on this device, also builds its
+platform WebView inside the composable factory and uses the same
+`setDecorFitsSystemWindows(false)` + `enableEdgeToEdge()` + `setContent` pattern.
+WebView construction is therefore not what prevents the first frame.
+
 ## 0.2.1-rc10 — first paint no longer depends on WebView construction
 
 The app's Activity is created and the window exists, but no frame is ever produced

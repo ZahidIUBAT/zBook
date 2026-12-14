@@ -16,6 +16,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         StartupTrace.mark("activity-oncreate-super")
+        // The window was observed laid out but never composited: WMS held it at
+        // alpha 0.0 with the enter animation still pending, and the activity
+        // never reached RESUMED to advance it. Dropping the window animation
+        // removes the alpha ramp, so the window composites as soon as it is drawn.
+        window.setWindowAnimations(0)
 
         setContent {
             val intentUrl = intent?.data?.toString()
