@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Icon;
@@ -21,7 +22,6 @@ import android.os.Environment;
 import android.util.Log;
 import android.util.Rational;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -105,6 +105,8 @@ public final class MainActivity extends Activity implements Host {
 
     private Prefs prefs;
     private FrameLayout root;
+    private FrameLayout content;
+    private LinearLayout navBar;
     private FrameLayout pageHost;
     private ZWebView web;
     private ProgressBar progress;
@@ -128,9 +130,6 @@ public final class MainActivity extends Activity implements Host {
     private boolean amoledSnapshot;
     private Map<String, Boolean> flagsSnapshot;
 
-    /** Where the last finger-down landed, in view pixels; used to find the picture. */
-    private float lastTouchX;
-    private float lastTouchY;
     /** True while a picker activity is on screen, so a second request cannot open one. */
     private boolean chooserOpen;
 
@@ -141,6 +140,11 @@ public final class MainActivity extends Activity implements Host {
         super.onCreate(savedInstanceState);
 
         Ui.applyTheme(this);
+        // Edge to edge on every version this app supports, so the inset listener
+        // in buildUi() is the single place that decides where the page starts.
+        // Android 15 forces this anyway; doing it explicitly means 14 and 15 lay
+        // out identically instead of one of them double-padding.
+        getWindow().setDecorFitsSystemWindows(false);
         prefs = new Prefs(this);
         amoledSnapshot = prefs.amoled();
         Net.load(this);
@@ -157,6 +161,7 @@ public final class MainActivity extends Activity implements Host {
         Poll.schedule(this, prefs.get(Prefs.NOTIF_POLL, true));
         ensureNotificationPermissionOnce();
 
+        Bridge.setMediaListener(this::showMediaSheet);
         // Playback changes arrive from the page; both consumers are UI.
         Playback.setListener(playing -> {
             updatePip();
@@ -257,6 +262,7 @@ public final class MainActivity extends Activity implements Host {
             pendingFileCallback.onReceiveValue(null);
             pendingFileCallback = null;
         }
+        Bridge.setMediaListener(null);
         Playback.setListener(null);
         Playback.detach();
         BackgroundAudio.stop(this);
@@ -291,8 +297,19 @@ public final class MainActivity extends Activity implements Host {
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
 
+        // The page, the progress hairline and the floating menu live inside a
+        // padded column, so insets never apply to a fullscreen video.
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        root.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        content = new FrameLayout(this);
+        column.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
         pageHost = new FrameLayout(this);
-        root.addView(pageHost, new FrameLayout.LayoutParams(
+        content.addView(pageHost, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal, 0);
@@ -301,17 +318,87 @@ public final class MainActivity extends Activity implements Host {
         FrameLayout.LayoutParams progressParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 3));
         progressParams.gravity = Gravity.TOP;
-        root.addView(progress, progressParams);
+        content.addView(progress, progressParams);
 
         menuButton = Ui.floatingButton(this, "⋯");
         FrameLayout.LayoutParams menuParams = new FrameLayout.LayoutParams(
                 Ui.dp(this, 46), Ui.dp(this, 46));
         menuParams.gravity = Gravity.BOTTOM | Gravity.END;
-        menuParams.setMargins(0, 0, Ui.dp(this, 16), Ui.dp(this, 24));
+        menuParams.setMargins(0, 0, Ui.dp(this, 16), Ui.dp(this, 16));
         menuButton.setOnClickListener(this::showMenu);
-        root.addView(menuButton, menuParams);
+        content.addView(menuButton, menuParams);
+
+        navBar = (LinearLayout) navBar();
+        column.addView(navBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Respect the status bar, the gesture bar, the cutout and the keyboard:
+        // the page starts below them instead of drawing under the clock and the
+        // battery, which is what the phone showed.
+        column.setOnApplyWindowInsetsListener((view, insets) -> {
+            Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            // The keyboard is a bottom inset of its own once the window is
+            // edge-to-edge: a comment box would otherwise open underneath it.
+            Insets keyboard = insets.getInsets(WindowInsets.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right,
+                    Math.max(bars.bottom, keyboard.bottom));
+            return insets;
+        });
+        root.requestApplyInsets();
 
         setContentView(root);
+    }
+
+    /** Feed, Messenger, Settings: the three places this app is actually used. */
+    private View navBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(Ui.SURFACE);
+        bar.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 2));
+
+        LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bar.addView(navItem(R.drawable.ic_home, "Feed", this::showFeed), item);
+        bar.addView(navItem(R.drawable.ic_chat, "Messenger", this::openMessages), item);
+        bar.addView(navItem(R.drawable.ic_gear, "Settings",
+                () -> startActivity(new Intent(this, SettingsActivity.class))), item);
+        return bar;
+    }
+
+    private View navItem(int icon, String label, Runnable action) {
+        LinearLayout item = Ui.column(this);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 7));
+
+        android.widget.ImageView image = new android.widget.ImageView(this);
+        image.setImageResource(icon);
+        image.setColorFilter(Ui.TEXT_DIM);
+        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(
+                Ui.dp(this, 22), Ui.dp(this, 22));
+        imageParams.gravity = Gravity.CENTER_HORIZONTAL;
+        item.addView(image, imageParams);
+
+        TextView text = Ui.text(this, label, 11, Ui.TEXT_DIM, false);
+        text.setGravity(Gravity.CENTER);
+        text.setPadding(0, Ui.dp(this, 2), 0, 0);
+        item.addView(text);
+
+        item.setOnClickListener(v -> {
+            image.setColorFilter(Ui.ACCENT);
+            text.setTextColor(Ui.ACCENT);
+            item.postDelayed(() -> {
+                image.setColorFilter(Ui.TEXT_DIM);
+                text.setTextColor(Ui.TEXT_DIM);
+            }, 260);
+            action.run();
+        });
+        return item;
+    }
+
+    private void showFeed() {
+        if (layer != null) closeLayer();
+        if (web != null) web.loadUrl(desktop ? HOME_DESKTOP : HOME_MOBILE);
     }
 
     private void showMenu(View anchor) {
@@ -377,18 +464,6 @@ public final class MainActivity extends Activity implements Host {
         });
         web.setDownloadListener((downloadUrl, userAgent, contentDisposition, mimeType, length) ->
                 download(downloadUrl, userAgent, contentDisposition, mimeType, length));
-        // The long-press menus need the point the finger was on: Facebook reports
-        // "image with a link" without saying which image, and the DOM is the only
-        // place that answers it. Recording the touch and returning false keeps the
-        // page's own gestures intact.
-        web.setOnTouchListener((v, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                lastTouchX = event.getX();
-                lastTouchY = event.getY();
-            }
-            return false;
-        });
-        web.setOnLongClickListener(v -> onLongPress());
         pageHost.addView(web);
         web.loadUrl(url != null ? url : (desktop ? HOME_DESKTOP : HOME_MOBILE));
     }
@@ -580,6 +655,7 @@ public final class MainActivity extends Activity implements Host {
     public void onPictureInPictureModeChanged(boolean inPip, Configuration configuration) {
         super.onPictureInPictureModeChanged(inPip, configuration);
         if (menuButton != null) menuButton.setVisibility(inPip ? View.GONE : View.VISIBLE);
+        if (navBar != null) navBar.setVisibility(inPip ? View.GONE : View.VISIBLE);
         if (progress != null) {
             progress.setVisibility(inPip ? View.GONE : View.INVISIBLE);
         }
@@ -871,66 +947,23 @@ public final class MainActivity extends Activity implements Host {
 
     // --------------------------------------------------------------- media
 
-    private boolean onLongPress() {
-        if (web == null) return false;
-        WebView.HitTestResult hit = web.getHitTestResult();
-        if (hit == null) return false;
+    /**
+     * The page reported a long press on a picture or a video.
+     *
+     * <p>Both URLs are re-validated here: the page is Facebook, but a URL is still
+     * a URL, and {@code data:}/{@code blob:}/{@code javascript:} have no business
+     * reaching the downloader.
+     */
+    private void showMediaSheet(String mediaUrl, String linkUrl, boolean video) {
+        String media = safeMedia(mediaUrl);
+        String link = safeLink(linkUrl);
 
-        String extra = hit.getExtra();
-        switch (hit.getType()) {
-            case WebView.HitTestResult.IMAGE_TYPE:
-            case WebView.HitTestResult.IMAGE_ANCHOR_TYPE:
-                askForImage(extra, null);
-                return true;
-            case WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE:
-                // Reports the link, not the picture it wraps.
-                askForImage(null, extra);
-                return true;
-            case WebView.HitTestResult.ANCHOR_TYPE:
-            case WebView.HitTestResult.SRC_ANCHOR_TYPE:
-                showLinkSheet(extra);
-                return true;
-            default:
-                // Text selection and everything else belong to the page.
-                return false;
-        }
-    }
-
-    private void askForImage(String knownImage, String rawLink) {
-        String link = safeLink(rawLink);
-        if (knownImage != null && !knownImage.isEmpty()) {
-            showImageSheet(safeMedia(knownImage), link);
-            return;
-        }
-        imageUnderFinger(image -> showImageSheet(image, link));
-    }
-
-    /** Finds the picture under the finger, including a CSS background image. */
-    private void imageUnderFinger(java.util.function.Consumer<String> callback) {
-        if (web == null) {
-            callback.accept(null);
-            return;
-        }
-        float scale = web.getScale() > 0 ? web.getScale() : 1f;
-        // The lookup itself lives in block.js, where the DOM is. All this does is
-        // convert view pixels into the CSS pixels elementFromPoint expects.
-        String js = "(function(){var f=window.__zbookImageAt;"
-                + "return f ? f(" + (lastTouchX / scale) + "," + (lastTouchY / scale) + ") : '';})()";
-        try {
-            web.evaluateJavascript(js, value -> callback.accept(safeMedia(unquote(value))));
-        } catch (RuntimeException error) {
-            Log.w(TAG, "could not look up the image under the finger", error);
-            callback.accept(null);
-        }
-    }
-
-    private void showImageSheet(String image, String link) {
         List<Sheet.Row> rows = new ArrayList<>();
-        if (image != null) {
-            rows.add(new Sheet.Row(getString(R.string.media_save_image),
-                    () -> saveImage(image)));
-            rows.add(new Sheet.Row(getString(R.string.media_copy_image),
-                    () -> MediaSaver.copy(this, image)));
+        if (media != null) {
+            rows.add(new Sheet.Row(getString(video ? R.string.media_save_video : R.string.media_save_image),
+                    () -> saveMedia(media)));
+            rows.add(new Sheet.Row(getString(video ? R.string.media_copy_video : R.string.media_copy_image),
+                    () -> MediaSaver.copy(this, media)));
         }
         if (link != null) {
             rows.add(new Sheet.Row(getString(R.string.media_copy_link),
@@ -938,24 +971,11 @@ public final class MainActivity extends Activity implements Host {
             rows.add(new Sheet.Row(getString(R.string.media_open_browser),
                     () -> openExternal(link)));
         }
-        Sheet.show(this, getString(R.string.media_image), rows);
+        if (rows.isEmpty()) return;
+        Sheet.show(this, getString(video ? R.string.media_video : R.string.media_image), rows);
     }
 
-    private void showLinkSheet(String rawLink) {
-        String link = safeLink(rawLink);
-        if (link == null) {
-            Toast.makeText(this, R.string.media_link_unsupported, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        List<Sheet.Row> rows = new ArrayList<>();
-        rows.add(new Sheet.Row(getString(R.string.media_copy_link),
-                () -> MediaSaver.copy(this, link)));
-        rows.add(new Sheet.Row(getString(R.string.media_open_browser),
-                () -> openExternal(link)));
-        Sheet.show(this, getString(R.string.media_link), rows);
-    }
-
-    private void saveImage(String url) {
+    private void saveMedia(String url) {
         Toast.makeText(this, R.string.media_saving, Toast.LENGTH_SHORT).show();
         String agent = web != null ? web.getSettings().getUserAgentString() : null;
         MediaSaver.save(this, url, agent, (saved, message) -> runOnUiThread(() -> {
@@ -983,21 +1003,6 @@ public final class MainActivity extends Activity implements Host {
         return null;
     }
 
-    /** evaluateJavascript hands back JSON: a quoted string, or the literal null. */
-    private static String unquote(String json) {
-        if (json == null || json.isEmpty() || "null".equals(json)) return null;
-        try {
-            Object value = new org.json.JSONTokener(json).nextValue();
-            if (value instanceof String) {
-                String text = ((String) value).trim();
-                return text.isEmpty() ? null : text;
-            }
-        } catch (Exception ignored) {
-            // nextValue() throws a checked JSONException; not JSON after all.
-        }
-        return null;
-    }
-
     // -------------------------------------------------------------- error view
 
     private void showError() {
@@ -1020,13 +1025,13 @@ public final class MainActivity extends Activity implements Host {
                 () -> installWebView(null)));
 
         errorView = box;
-        root.addView(errorView, new FrameLayout.LayoutParams(
+        content.addView(errorView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private void hideError() {
         if (errorView == null) return;
-        root.removeView(errorView);
+        content.removeView(errorView);
         errorView = null;
     }
 

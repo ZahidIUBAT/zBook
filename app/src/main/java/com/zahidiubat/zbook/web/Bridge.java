@@ -1,5 +1,7 @@
 package com.zahidiubat.zbook.web;
 
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.JavascriptInterface;
 
 import com.zahidiubat.zbook.data.Prefs;
@@ -9,11 +11,28 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * The only thing Facebook's pages can call back into the app.
  *
- * <p>It is deliberately one-way and tiny: the script reports how many posts it
- * hid, so the count in Settings is real rather than decorative. Nothing here
- * accepts a URL or an action from the page.
+ * <p>Deliberately tiny. Three of the calls are one-way reports — how many posts
+ * were hidden, whether a video is playing — so the count in Settings is real
+ * rather than decorative and picture-in-picture knows when to offer itself.
+ *
+ * <p>{@link #mediaContext} is the one exception: it carries the address of the
+ * picture or video a finger rested on. It cannot make the app fetch anything on
+ * its own — the activity re-validates both URLs, and what the page gets is a
+ * menu to choose from, not a download.
  */
 public final class Bridge {
+
+    /** The activity's handler for a long press on a picture or video. */
+    public interface MediaListener {
+        void onMedia(String mediaUrl, String linkUrl, boolean video);
+    }
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile MediaListener mediaListener;
+
+    public static void setMediaListener(MediaListener listener) {
+        mediaListener = listener;
+    }
 
     /**
      * Hidden posts that have not reached disk yet.
@@ -45,6 +64,21 @@ public final class Bridge {
     @JavascriptInterface
     public void media(boolean playing) {
         Playback.report(playing);
+    }
+
+    /**
+     * A long press landed on a picture or a video.
+     *
+     * <p>The gesture is detected in the page because the WebView's own long-press
+     * is claimed by text selection on most versions — which is why the menu felt
+     * broken on a phone. Both URLs are plain strings; the app re-validates them
+     * before fetching anything.
+     */
+    @JavascriptInterface
+    public void mediaContext(String mediaUrl, String linkUrl, boolean video) {
+        final MediaListener listener = mediaListener;
+        if (listener == null) return;
+        MAIN.post(() -> listener.onMedia(mediaUrl, linkUrl, video));
     }
 
     @JavascriptInterface

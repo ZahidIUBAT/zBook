@@ -37,6 +37,11 @@ public enum Feature {
             "Removes suggested-group cards from the feed.",
             true),
 
+    APP_PROMO(Section.FEED, "hide_app_promo", "\u201COpen app\u201D banners",
+            "Removes the pills and the full-width bar that try to send you into the real "
+                    + "Facebook app. The bottom one sits on top of content.",
+            true),
+
     MARKETPLACE(Section.FEED, "hide_marketplace", "Marketplace items",
             "Removes Marketplace listings from the feed. Off by default: some people "
                     + "use Facebook for exactly this.",

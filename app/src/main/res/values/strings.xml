@@ -40,6 +40,9 @@
     <string name="media_link">Link</string>
     <string name="media_save_image">Save image</string>
     <string name="media_copy_image">Copy image address</string>
+    <string name="media_save_video">Save video</string>
+    <string name="media_copy_video">Copy video address</string>
+    <string name="media_video">Video</string>
     <string name="media_copy_link">Copy link</string>
     <string name="media_open_browser">Open in browser</string>
     <string name="media_saving">Saving…</string>

@@ -82,6 +82,27 @@
     return node.parentElement;
   }
 
+  /**
+   * The element that represents the whole feed unit around a label.
+   *
+   * <p>closest() is not enough on the mobile site: the ad label sits a few levels
+   * below a wrapper that has no aria-posinset or role=article. Walking up while
+   * the ancestor still looks like *one* card — tall, full width, and containing no
+   * sibling posts — finds the wrapper without ever hiding the feed itself.
+   */
+  function unitOf(node) {
+    var el = node;
+    var best = null;
+    for (var i = 0; i < 12 && el && el !== document.body; i++) {
+      var siblings = el.querySelectorAll('[role="article"], [aria-posinset], article').length;
+      if (siblings > 1) break;
+      var rect = el.getBoundingClientRect();
+      if (rect.height > 80 && rect.width > 0) best = el;
+      el = el.parentElement;
+    }
+    return best || postOf(node) || cardOf(node, 10) || node.parentElement;
+  }
+
   function textOf(node) {
     return (node.textContent || '').replace(/\s+/g, ' ').trim();
   }
@@ -97,6 +118,11 @@
     'sponsrad', 'sponsorowane', 'βίντεο', 'sponsorerad', 'sponsorowana'
   ];
   var PAID = ['paid partnership', 'paid partnership with', 'paid for by'];
+  // Short standalone labels. Checked against the *first* segment of a label like
+  // "Ad · China state-controlled media", which is what the mobile site writes.
+  var AD_WORDS = ['ad', 'ads', 'sponsored', 'gesponsert', 'sponsorlu', 'publicidad',
+    'patrocinado', 'sponsorisé', 'sponsorizzato', 'gesponsord', 'anzeige', 'reklam',
+    'reklama', 'sponsrad', 'sponsorerad', 'sponsorowana', 'বিজ্ঞাপন', 'প্রযোজিত', '광고'];
 
   function normalise(text) {
     // Strip the trailing "·   Sponsored"-style decorations and PUA glyphs.
@@ -109,9 +135,21 @@
   }
 
   function isAdLabel(text) {
-    var t = normalise(text);
-    if (!t || t.length > 48) return false;
+    var raw = (text || '').replace(/[\uE000-\uF8FF]/g, '').trim();
+    if (!raw) return false;
+    var t = normalise(raw);
+    if (!t) return false;
+
+    // "Ad · <advertiser>" / "Sponsored · <page>": the label is the first segment.
+    // Without this, every ad whose label carries the advertiser's name survives —
+    // which is most of them on the mobile site. Split the raw text: normalise()
+    // turns the separator into a space, so by then there is nothing left to split.
+    var head = normalise(raw.split(/[\u00b7\u2022\u30fb\u2027|]/)[0]);
+    if (head && head !== t && AD_WORDS.indexOf(head) !== -1) return true;
+
+    if (t.length > 48) return false;
     if (SPONSORED.indexOf(t) !== -1) return true;
+    if (AD_WORDS.indexOf(t) !== -1) return true;
     for (var i = 0; i < PAID.length; i++) {
       if (t.indexOf(PAID[i]) === 0) return true;
     }
@@ -139,12 +177,21 @@
       hide(postOf(node) || cardOf(node, 10));
     });
 
-    // 3. Any short text node that reads as an ad label.
-    each(document, 'span, div', function (node) {
+    // 3. Old structural markers that survived the redesigns.
+    each(document, '[data-ad-preview], [data-ad-comet-preview], [aria-label="Ad"]',
+      function (node) {
+        hide(unitOf(node));
+      });
+
+    // 4. Any short text node that reads as an ad label. The length guard comes
+    //    first: this runs on every sweep, and normalising a whole comment thread
+    //    to find out it is not a label would be the most expensive thing here.
+    each(document, 'span, div, a', function (node) {
       if (node.children.length > 2) return;
-      if (!isAdLabel(textOf(node))) return;
-      var post = postOf(node);
-      if (post) hide(post);
+      var raw = node.textContent || '';
+      if (raw.length > 60) return;
+      if (!isAdLabel(raw)) return;
+      hide(unitOf(node));
     });
   }
 
@@ -166,6 +213,20 @@
       }
       // A single reel card standing on its own.
       hide(postOf(anchor));
+    });
+
+    // The shelf as a card: a header that says Reels and a row of videos inside.
+    // The link-based rule above misses it when the shelf has not rendered its
+    // anchors yet, which is exactly what the mobile site does.
+    var REEL_HEADERS = ['reels', 'reel', 'reels and short videos', 'short videos', 'রিলস'];
+    each(document, 'span, div, h1, h2, h3', function (node) {
+      if (node.children.length > 1) return;
+      var raw = node.textContent || '';
+      if (raw.length > 40) return;
+      var t = normalise(raw);
+      if (REEL_HEADERS.indexOf(t) === -1) return;
+      var unit = unitOf(node);
+      if (unit && unit.querySelectorAll('video, a[href*="/reel/"]').length > 0) hide(unit);
     });
 
     // The Reels and Watch tabs.
@@ -252,7 +313,8 @@
   }
 
   function hideAi() {
-    var MARKERS = ['ai info', 'made with ai', 'ai-generated', 'imagined with ai', 'ai generated'];
+    var MARKERS = ['ai info', 'made with ai', 'created with ai', 'ai-generated',
+      'imagined with ai', 'ai generated', 'ai content', 'এআই'];
     each(document, 'span, div', function (node) {
       if (node.children.length > 2) return;
       var t = normalise(textOf(node));
@@ -307,6 +369,45 @@
       feed.appendChild(note);
       feed.setAttribute('data-zbook-emptied', '1');
     }
+  }
+
+  // ----------------------------------------------------------------- app promos
+  //
+  // Facebook injects "Open app" pills into the header and a full-width bar at the
+  // bottom of the mobile site whenever it thinks it is talking to a browser. In a
+  // wrapper they are dead weight — and the bottom one covers content.
+  var PROMO_TEXTS = ['open app', 'open in app', 'open the app', 'get the app',
+    'install app', 'install the app', 'download app', 'use the app', 'open facebook app'];
+
+  function promoBarOf(node) {
+    var el = node;
+    for (var i = 0; i < 8 && el && el !== document.body; i++) {
+      var position = '';
+      try {
+        position = window.getComputedStyle(el).position;
+      } catch (e) { /* keep climbing */ }
+      if (position === 'fixed' || position === 'sticky') return el;
+      el = el.parentElement;
+    }
+    // Not fixed: the pill itself plus its immediate box.
+    return node.closest('a, [role="button"], button') || node;
+  }
+
+  function hideAppPromo() {
+    // Only things that can actually be a promo: a deep link, a store link, or a
+    // button. Scanning every div on the page would make this the most expensive
+    // rule in the file and still find nothing.
+    each(document,
+      'a[href^="intent:"], a[href^="fb:"], a[href^="fb-"], a[href*="play.google.com"], ' +
+      'a[href*="apps.apple.com"], [role="button"], button',
+      function (node) {
+        if (node.children.length > 1) return;
+        var raw = node.textContent || '';
+        if (raw.length > 40) return;
+        if (PROMO_TEXTS.indexOf(normalise(raw)) === -1) return;
+        var bar = promoBarOf(node);
+        if (bar) hide(bar);
+      });
   }
 
   // -------------------------------------------------------------- link hygiene
@@ -375,6 +476,7 @@
         [F.hide_groups, hideGroups],
         [F.hide_marketplace, hideMarketplace],
         [F.hide_ai, hideAi],
+        [F.hide_app_promo, hideAppPromo],
         [F.hide_watch, hideWatchTab],
         [F.hide_badges, hideBadges],
         [F.hide_counts, hideCounts],
@@ -440,32 +542,76 @@
 
   // ------------------------------------------------------------------ long press
   //
-  // The app's long-press menu needs to know which picture is under the finger.
-  // Facebook's hit test reports "an image inside a link" without saying which
-  // image, and only the DOM can answer it — so ask here, where the page is.
-  // Returns an absolute URL, or '' when there is nothing to offer.
-  window.__zbookImageAt = function (x, y) {
-    try {
-      var start = document.elementFromPoint(x, y);
-      var el = start;
-      while (el && el.tagName !== 'IMG' && el.tagName !== 'VIDEO') el = el.parentElement;
-      if (el) return el.currentSrc || el.src || '';
-      // No replaced element: a cover photo is often a CSS background image.
-      el = start;
-      while (el && el !== document.documentElement) {
-        var bg = window.getComputedStyle(el).backgroundImage;
-        if (bg && bg.indexOf('url(') === 0) {
-          var url = bg.slice(4, bg.length - 1);
-          url = url.split('"').join('').split("'").join('');
-          if (url) return url;
-        }
-        el = el.parentElement;
+  // The app's sheet for pictures and videos. The gesture is detected here rather
+  // than with WebView's own long-press because that one is claimed by text
+  // selection on a real phone — which is exactly how the feature looked missing.
+  var pressTimer = null;
+  var pressOrigin = null;
+
+  function mediaUnder(el) {
+    var node = el;
+    for (var i = 0; i < 12 && node && node !== document.body; i++) {
+      if (node.tagName === 'IMG' || node.tagName === 'VIDEO') {
+        return { url: node.currentSrc || node.src || '', video: node.tagName === 'VIDEO' };
       }
-    } catch (e) {
-      // Nothing to offer; the menu simply omits the image actions.
+      var bg = '';
+      try {
+        bg = window.getComputedStyle(node).backgroundImage;
+      } catch (e) { /* keep climbing */ }
+      if (bg && bg.indexOf('url(') === 0) {
+        var url = bg.slice(4, bg.length - 1).split('"').join('').split("'").join('');
+        if (url) return { url: url, video: false };
+      }
+      node = node.parentElement;
     }
-    return '';
-  };
+    return null;
+  }
+
+  function reportMedia(el) {
+    var media = mediaUnder(el);
+    if (!media || !media.url) return;
+    var link = '';
+    try {
+      var anchor = el.closest && el.closest('a[href]');
+      if (anchor) link = anchor.href;
+    } catch (e) { /* no link is fine */ }
+    try {
+      if (window.zbookBridge && window.zbookBridge.mediaContext) {
+        window.zbookBridge.mediaContext(media.url, link, media.video);
+      }
+    } catch (e) { /* the bridge is optional */ }
+  }
+
+  function cancelPress() {
+    if (pressTimer) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+    pressOrigin = null;
+  }
+
+  document.addEventListener('touchstart', function (event) {
+    if (!event.touches || event.touches.length !== 1) return;
+    var target = event.target;
+    pressOrigin = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    if (pressTimer) clearTimeout(pressTimer);
+    pressTimer = setTimeout(function () {
+      pressTimer = null;
+      reportMedia(target);
+    }, 520);
+  }, { passive: true });
+
+  document.addEventListener('touchmove', function (event) {
+    if (!pressTimer || !pressOrigin || !event.touches || !event.touches.length) return;
+    var dx = event.touches[0].clientX - pressOrigin.x;
+    var dy = event.touches[0].clientY - pressOrigin.y;
+    // 10 px: a scroll, not a press.
+    if (dx * dx + dy * dy > 100) cancelPress();
+  }, { passive: true });
+
+  ['touchend', 'touchcancel'].forEach(function (name) {
+    document.addEventListener(name, cancelPress, { passive: true });
+  });
 
   function start() {
     if (running) return;
