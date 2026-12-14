@@ -115,6 +115,17 @@ public final class SelfTest {
         }
 
         WebView web = new WebView(context);
+        // Give it the size of a phone. Without this the WebView has no layout, every
+        // measured rectangle is zero, and the geometric rules — the ones that decide
+        // whether a story has been found or merely guessed — are untested by
+        // construction. The v0.15.0 "post under the ad stays visible" row failed for
+        // exactly this reason, and it read like a rule bug.
+        int w = Math.round(1080 * context.getResources().getDisplayMetrics().density / 3f);
+        int h = Math.round(1920 * context.getResources().getDisplayMetrics().density / 3f);
+        web.setLayoutParams(new android.view.ViewGroup.LayoutParams(w, h));
+        web.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY));
+        web.layout(0, 0, w, h);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);

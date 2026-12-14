@@ -551,8 +551,12 @@
       var raw = node.textContent || '';
       if (raw.length > 30) return;
       if (CTA_WORDS.indexOf(normalise(raw)) === -1) return;
-      var unit = serverUnit(node) || unitOf(node);
+      var unit = storyFor(node) || unitOf(node);
       if (!unit || unit === document.body) return;
+      if (window.innerHeight > 0) {
+        var ur = unit.getBoundingClientRect();
+        if (ur.height > window.innerHeight * 0.92) return;
+      }
       // The label is enough on its own…
       if (unitHasAdLabel(unit)) {
         hide(unit);
@@ -565,6 +569,24 @@
       // moved this from "label required" to "label or outbound button".
       if (outboundIn(node, unit)) hide(unit);
     });
+  }
+
+  /**
+   * The story a node belongs to, if the page has been laid out well enough to say.
+   *
+   * <p>Null means "do not guess": either no story-shaped box exists around the node
+   * or the viewport has not been measured yet. Callers fall back to measuring the
+   * story, or to doing nothing this sweep and asking again.
+   */
+  function storyFor(node) {
+    if (window.innerHeight <= 0) return null;
+    var unit = serverUnit(node) || unitOf(node);
+    if (!unit || unit === document.body || unit === document.documentElement) return null;
+    var rect = unit.getBoundingClientRect();
+    if (!rect || rect.height <= 120 || rect.height > window.innerHeight * 0.92) return null;
+    if (unit.querySelector('img, video') === null
+        && unit.getAttribute('role') !== 'article' && unit.tagName !== 'ARTICLE') return null;
+    return unit;
   }
 
   /** True when the button, or the unit around it, points off Facebook. */
