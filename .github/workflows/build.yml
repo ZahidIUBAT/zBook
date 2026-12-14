@@ -122,7 +122,7 @@ jobs:
             tests=$((tests + ${t:-0})); failures=$((failures + ${fa:-0})); errors=$((errors + ${er:-0}))
           done <<< "$(find app/build/test-results/testDebugUnitTest -name 'TEST-*.xml' 2>/dev/null || true)"
           echo "unit tests: $tests, failures: $failures, errors: $errors"
-          if [ "$tests" -lt 20 ] || [ "$failures" -ne 0 ] || [ "$errors" -ne 0 ]; then
+          if [ "$tests" -lt 30 ] || [ "$failures" -ne 0 ] || [ "$errors" -ne 0 ]; then
             echo "Unit tests missing or failing."
             exit 1
           fi
@@ -162,9 +162,33 @@ jobs:
           if grep -q "CN=Android Debug" /tmp/certs.txt; then
             echo "Refusing to publish a debug-signed APK"; exit 1
           fi
-          if "${BUILD_TOOLS}aapt2" dump badging "$APK" | grep -q "application-debuggable"; then
+          BADGING=$("${BUILD_TOOLS}aapt2" dump badging "$APK")
+          if echo "$BADGING" | grep -q "application-debuggable"; then
             echo "Refusing to publish a debuggable APK"; exit 1
           fi
+          if ! echo "$BADGING" | grep -q "sdkVersion:'34'"; then
+            echo "minSdk drifted away from 34:"; echo "$BADGING" | grep sdkVersion; exit 1
+          fi
+          # A missing permission is invisible at runtime until a feature quietly
+          # stops working: JobScheduler refuses setPersisted(true) without
+          # RECEIVE_BOOT_COMPLETED, and a microphone foreground service needs its
+          # own permission on Android 14. Assert them on the artefact itself.
+          PERMISSIONS=$("${BUILD_TOOLS}aapt2" dump permissions "$APK")
+          for needed in RECEIVE_BOOT_COMPLETED POST_NOTIFICATIONS \
+                         FOREGROUND_SERVICE_MICROPHONE MODIFY_AUDIO_SETTINGS \
+                         RECORD_AUDIO CAMERA; do
+            if ! echo "$PERMISSIONS" | grep -q "android.permission.$needed"; then
+              echo "The APK does not request $needed"; exit 1
+            fi
+          done
+          # The blockers only exist as assets; if packaging ever stops including
+          # them the app still launches and silently stops blocking anything.
+          for asset in assets/block.js assets/blocklist.txt assets/selftest/fixture.html; do
+            if ! unzip -l "$APK" | grep -q "$asset"; then
+              echo "The APK is missing $asset"; exit 1
+            fi
+          done
+          echo "permissions and assets verified"
           echo "path=$APK" >> "$GITHUB_OUTPUT"
           ls -lh "$APK"
 

@@ -34,7 +34,19 @@ public final class Injector {
     private Injector() {
     }
 
-    private static String script(Context context) {
+    /**
+     * Reads {@code block.js} on a background thread before it is needed.
+     *
+     * <p>It is a 20 KB asset read on the first page load otherwise — small, but it
+     * sits between the user's tap and the first frame, which is the one moment
+     * they would notice.
+     */
+    public static void preload(Context context) {
+        final Context app = context.getApplicationContext();
+        new Thread(() -> script(app), "zbook-preload").start();
+    }
+
+    private static synchronized String script(Context context) {
         if (script != null) return script;
         StringBuilder body = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(

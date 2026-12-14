@@ -6,8 +6,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
+
+import com.zahidiubat.zbook.data.Prefs;
 import android.webkit.CookieManager;
-import android.webkit.WebSettings;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -47,6 +48,11 @@ public final class Poll {
     private static final int JOB_ID = 4301;
     private static final String STORE = "zbook_notif";
     private static final int MAX_REDIRECTS = 4;
+    /** A catch-up check runs if the job has not managed one in this long. */
+    private static final long CATCH_UP_AFTER = 30 * 60 * 1000L;
+    private static final String FALLBACK_AGENT =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Chrome/140.0.0.0 Mobile Safari/537.36";
 
     /** False while the app is on screen: the badges are already in front of the user. */
     public static volatile boolean appVisible = true;
@@ -100,6 +106,35 @@ public final class Poll {
         } catch (IllegalArgumentException error) {
             Log.w(TAG, "the system refused the polling job", error);
         }
+    }
+
+    /** True when the system currently holds the periodic job. */
+    public static boolean jobScheduled(Context context) {
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        return scheduler != null && scheduler.getPendingJob(JOB_ID) != null;
+    }
+
+    /**
+     * Runs a check if the job has been quiet for a while.
+     *
+     * <p>HyperOS, MIUI and every other aggressive battery manager will postpone or
+     * drop periodic jobs; when they do, the first alert would otherwise arrive
+     * whenever the system felt like it. Opening the app is the one moment we know
+     * the phone is awake, so that is when a stale poll is refreshed — silently,
+     * because the app is on screen and the counts are already visible.
+     */
+    public static void maybeCatchUp(Context context) {
+        final Context app = context.getApplicationContext();
+        Prefs prefs = new Prefs(app);
+        if (!prefs.get(Prefs.NOTIF_POLL, true)) return;
+        if (System.currentTimeMillis() - prefs.lastPoll() < CATCH_UP_AFTER) return;
+        new Thread(() -> {
+            try {
+                check(app, true);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "catch-up poll failed", error);
+            }
+        }, "zbook-catchup").start();
     }
 
     /**
@@ -172,6 +207,9 @@ public final class Poll {
         }
         editor.putBoolean("primed", true);
         editor.apply();
+        // Only a real check counts as "we know the state of the inbox"; the
+        // diagnostics screen deliberately does not move this.
+        new Prefs(context).setLastPoll(System.currentTimeMillis());
     }
 
     /**
@@ -231,14 +269,16 @@ public final class Poll {
         return "facebook.com".equals(host) || host.endsWith(".facebook.com");
     }
 
+    /**
+     * The WebView's own user agent, remembered by the app when it creates one.
+     *
+     * <p>Deliberately not {@code WebSettings.getDefaultUserAgent} here: asking for
+     * it initialises the WebView provider, and this code runs on a job thread.
+     * Before the app has ever been opened there is no cached string — and no
+     * login either, which the caller checks first.
+     */
     private static String userAgent(Context context) {
-        try {
-            return WebSettings.getDefaultUserAgent(context);
-        } catch (RuntimeException error) {
-            // Without a WebView on this thread, a plain mobile Chrome identity
-            // still gets the mobile site.
-            return "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
-                    + "Chrome/140.0.0.0 Mobile Safari/537.36";
-        }
+        String cached = new Prefs(context).userAgent();
+        return cached == null || cached.isEmpty() ? FALLBACK_AGENT : cached;
     }
 }

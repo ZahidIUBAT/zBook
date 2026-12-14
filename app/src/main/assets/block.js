@@ -432,12 +432,28 @@
       try { installLinkHygiene(); } catch (e) { /* ignore */ }
     }
     try {
-      var observer = new MutationObserver(function () { sweep(); });
+      var observer = new MutationObserver(function () {
+        // A hidden page has nothing to hide: the sweep would walk the whole DOM
+        // for a feed nobody is looking at.
+        if (document.hidden) return;
+        sweep();
+      });
       observer.observe(ROOT, { childList: true, subtree: true });
     } catch (e) { /* no observer: the interval below still runs */ }
+
     // A slow safety net: Facebook occasionally replaces whole subtrees without
     // firing a mutation the observer sees (and it covers the observer failing).
-    setInterval(sweep, 1500);
+    // Skipped while the page is hidden — a timer that wakes the renderer every
+    // 1.5 s in the background is pure battery on a phone that is in a pocket.
+    setInterval(function () {
+      if (!document.hidden) sweep();
+    }, 1500);
+
+    // Coming back to a page that changed while it was hidden: one sweep, now.
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) sweep();
+    });
+
     sweep();
   }
 

@@ -23,6 +23,8 @@ public final class Prefs {
     public static final String HIDDEN_TOTAL = "stats_hidden";
     public static final String NOTIF_POLL = "notif_poll";
     public static final String AMOLED = "theme_amoled";
+    public static final String USER_AGENT = "webview_user_agent";
+    public static final String LAST_POLL = "notif_last_poll";
 
     private final SharedPreferences prefs;
 
@@ -59,8 +61,33 @@ public final class Prefs {
         prefs.edit().putBoolean(key, value).apply();
     }
 
-    public void bumpHidden() {
-        prefs.edit().putInt(HIDDEN_TOTAL, prefs.getInt(HIDDEN_TOTAL, 0) + 1).apply();
+    /** Batched: the script reports in blocks, not one write per hidden post. */
+    public void bumpHidden(int count) {
+        if (count <= 0) return;
+        prefs.edit().putInt(HIDDEN_TOTAL, prefs.getInt(HIDDEN_TOTAL, 0) + count).apply();
+    }
+
+    /**
+     * The WebView's own user agent, remembered so the polling job never has to
+     * touch a WebView off the main thread to ask for it.
+     */
+    public void rememberUserAgent(String userAgent) {
+        if (userAgent == null || userAgent.isEmpty()) return;
+        if (userAgent.equals(prefs.getString(USER_AGENT, null))) return;
+        prefs.edit().putString(USER_AGENT, userAgent).apply();
+    }
+
+    public String userAgent() {
+        return prefs.getString(USER_AGENT, null);
+    }
+
+    /** When the last successful check happened, for catch-up and diagnostics. */
+    public long lastPoll() {
+        return prefs.getLong(LAST_POLL, 0L);
+    }
+
+    public void setLastPoll(long when) {
+        prefs.edit().putLong(LAST_POLL, when).apply();
     }
 
     public int hiddenTotal() {

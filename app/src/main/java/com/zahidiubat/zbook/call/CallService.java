@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.util.Log;
 
 import com.zahidiubat.zbook.MainActivity;
 import com.zahidiubat.zbook.R;
@@ -28,9 +29,18 @@ public final class CallService extends Service {
     private static final String CHANNEL_ID = "zbook_call";
     private static final int NOTIFICATION_ID = 0x2B00C;
 
+    /**
+     * Android 14 refuses a microphone-typed foreground service that starts while
+     * the app is not visible ({@code ForegroundServiceStartNotAllowedException}).
+     * The call can still work while the screen is on, so a refusal is logged
+     * rather than thrown into the activity.
+     */
     public static void start(Context context) {
-        Intent intent = new Intent(context, CallService.class);
-        context.startForegroundService(intent);
+        try {
+            context.startForegroundService(new Intent(context, CallService.class));
+        } catch (RuntimeException refused) {
+            Log.w("zBook/CallService", "the system refused the call service", refused);
+        }
     }
 
     public static void stop(Context context) {

@@ -47,4 +47,5 @@
     <string name="media_not_downloadable">That video plays inside the page. Long-press a picture to save it, or open the post in your browser to download.</string>
     <string name="settings_amoled">AMOLED black</string>
     <string name="settings_amoled_desc">True black instead of near-black: on an OLED panel those pixels switch off. Changes zBook\'s own chrome; Facebook\'s pages keep their colours.</string>
+    <string name="call_speaker_only_in_call">Speaker applies to a call. Start the call first.</string>
 </resources>

@@ -206,7 +206,8 @@ public final class MediaSaver {
         return MediaName.mimeFor(name);
     }
 
-    static boolean isFacebookHost(String host) {
+    /** True for facebook.com and its subdomains; the cookie never leaves these. */
+    public static boolean isFacebookHost(String host) {
         if (host == null) return false;
         String lower = host.toLowerCase(Locale.ROOT);
         return lower.equals("facebook.com") || lower.endsWith(".facebook.com");

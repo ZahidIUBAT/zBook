@@ -4,6 +4,8 @@ import android.app.Application;
 import android.util.Log;
 import android.webkit.WebView;
 
+import com.zahidiubat.zbook.web.Injector;
+
 /**
  * Application entry point.
  *
@@ -20,6 +22,10 @@ public final class ZBookApp extends Application {
         super.onCreate();
         // Debug builds expose chrome://inspect; release builds must not.
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
+
+        // Warm the blocking script while the activity is still inflating, so the
+        // first page does not wait on an asset read.
+        Injector.preload(this);
 
         // A renderer that dies is recoverable; the default process-wide handler
         // is what turns it into an instant close of the app. Log it and let the

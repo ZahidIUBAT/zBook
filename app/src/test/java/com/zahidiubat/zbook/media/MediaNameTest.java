@@ -2,6 +2,7 @@ package com.zahidiubat.zbook.media;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -63,6 +64,27 @@ public class MediaNameTest {
         String name = MediaName.suggest("https://x.example/...hidden.jpg", "image/jpeg", 0);
         assertFalse(name.startsWith("."));
         assertTrue(name.endsWith(".jpg"));
+    }
+
+    @Test
+    public void twoSavesOfTheSameFileGetDifferentNames() {
+        String first = MediaName.disambiguate("video.mp4", 1_766_000_000_000L);
+        String second = MediaName.disambiguate("video.mp4", 1_766_000_060_000L);
+
+        assertNotEquals(first, second);
+        assertTrue(first.startsWith("video-"));
+        assertTrue(first.endsWith(".mp4"));
+        assertTrue(second.length() <= MediaName.MAX_LENGTH);
+    }
+
+    @Test
+    public void aDownloadWithoutANameStillGetsOne() {
+        String name = MediaName.disambiguate(null, 1_766_000_000_000L);
+        assertTrue(name.endsWith(".jpg"));
+        assertTrue(name.startsWith("zbook-"));
+
+        // No extension to preserve: the stamp is simply appended.
+        assertEquals("noext-000000", MediaName.disambiguate("noext", 0L));
     }
 
     @Test

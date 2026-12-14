@@ -155,6 +155,33 @@ public final class MediaName {
         return mimeFor(name).startsWith("video/");
     }
 
+    /**
+     * A name that will not collide with the file already in Downloads.
+     *
+     * <p>{@code DownloadManager} fails the whole download when the destination
+     * exists, so a second save of the same video used to do nothing and say
+     * nothing. The time of day is enough to separate them without a counter that
+     * would have to be stored.
+     */
+    public static String disambiguate(String fileName, long nowMillis) {
+        String stamp = shortStamp(nowMillis);
+        if (fileName == null || fileName.isEmpty()) {
+            return FALLBACK_PREFIX + timestamp(nowMillis) + ".jpg";
+        }
+        int dot = fileName.lastIndexOf('.');
+        String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+        String extension = dot > 0 ? fileName.substring(dot) : "";
+        String name = base + "-" + stamp + extension;
+        if (name.length() <= MAX_LENGTH) return name;
+        return name.substring(0, MAX_LENGTH - extension.length()) + extension;
+    }
+
+    private static String shortStamp(long nowMillis) {
+        SimpleDateFormat format = new SimpleDateFormat("HHmmss", Locale.US);
+        format.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return format.format(new Date(nowMillis));
+    }
+
     private static String timestamp(long nowMillis) {
         SimpleDateFormat format = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US);
         format.setTimeZone(TimeZone.getTimeZone("UTC"));

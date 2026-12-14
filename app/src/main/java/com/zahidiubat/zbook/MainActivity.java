@@ -39,11 +39,13 @@ import com.zahidiubat.zbook.call.CallAudio;
 import com.zahidiubat.zbook.call.CallService;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
+import com.zahidiubat.zbook.media.MediaName;
 import com.zahidiubat.zbook.media.MediaSaver;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.ui.SettingsActivity;
 import com.zahidiubat.zbook.ui.Sheet;
 import com.zahidiubat.zbook.ui.Ui;
+import com.zahidiubat.zbook.web.Bridge;
 import com.zahidiubat.zbook.web.Host;
 import com.zahidiubat.zbook.web.Injector;
 import com.zahidiubat.zbook.web.Net;
@@ -163,22 +165,27 @@ public final class MainActivity extends Activity implements Host {
         if (intent != null) loadIntent(intent);
     }
 
+    /**
+     * Every way into the app — a notification, a Facebook link from another app,
+     * a {@code fb://} deep link — lands here, because they all have to make the
+     * same decisions. The messages case matters most: the notification used to
+     * open the mobile messages page, which is exactly the page that tells you to
+     * install Messenger, so tapping it did nothing useful.
+     */
     private void loadIntent(Intent intent) {
-        String fromNotification = intent.getStringExtra(EXTRA_OPEN_URL);
-        if (fromNotification != null && web != null) {
-            web.loadUrl(fromNotification);
-            return;
+        String target = intent.getStringExtra(EXTRA_OPEN_URL);
+        if (target == null && intent.getData() != null) {
+            String raw = intent.getData().toString();
+            String https = Urls.fbSchemeToHttps(raw);
+            target = https != null ? https : raw;
         }
-        Uri data = intent.getData();
-        if (data == null) return;
-        String url = data.toString();
-        String https = Urls.fbSchemeToHttps(url);
-        if (https != null) url = https;
-        if (url.toLowerCase(Locale.ROOT).contains("/messages")) {
+        if (target == null || target.isEmpty()) return;
+
+        if (target.toLowerCase(Locale.ROOT).contains("/messages")) {
             openMessages();
             return;
         }
-        if (web != null) web.loadUrl(url);
+        if (web != null) web.loadUrl(target);
     }
 
     @Override
@@ -193,6 +200,11 @@ public final class MainActivity extends Activity implements Host {
             return;
         }
         if (web != null) web.onResume();
+        if (layerWeb != null) layerWeb.onResume();
+        // Whatever the battery manager did to the periodic job, opening the app is
+        // a good moment to refresh the counters — silently, since they are on
+        // screen anyway.
+        Poll.maybeCatchUp(this);
         if (settingsChanged()) applySettings();
     }
 
@@ -200,9 +212,13 @@ public final class MainActivity extends Activity implements Host {
     protected void onPause() {
         super.onPause();
         Poll.appVisible = false;
+        // One SharedPreferences commit for however many posts were hidden, instead
+        // of one per post.
+        Bridge.flush(prefs);
         // Pausing the WebView stops its media; a call must not stop when the
         // screen turns off, and the foreground service is what keeps it legal.
         if (web != null && !callActive) web.onPause();
+        if (layerWeb != null && !callActive) layerWeb.onPause();
     }
 
     @Override
@@ -421,6 +437,12 @@ public final class MainActivity extends Activity implements Host {
         TextView speaker = Ui.text(this, "Speaker", 13, Ui.ACCENT, false);
         speaker.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         speaker.setOnClickListener(v -> {
+            if (!callActive) {
+                // Outside a call this would put the whole phone's audio into
+                // communication mode, which is not what the button promises.
+                Toast.makeText(this, R.string.call_speaker_only_in_call, Toast.LENGTH_SHORT).show();
+                return;
+            }
             boolean on = !CallAudio.isSpeaker(this);
             CallAudio.setSpeaker(this, on);
             ((TextView) v).setTextColor(on ? Ui.ACCENT : Ui.TEXT_DIM);
@@ -461,7 +483,7 @@ public final class MainActivity extends Activity implements Host {
         boolean looksLikeCall = u.contains("/call")
                 || u.contains("videochat")
                 || u.contains("/vc/")
-                || u.contains("rtc")
+                || u.contains("/rtc")
                 || u.contains("messenger.com/t/") && u.contains("call");
         if (!looksLikeCall) return;
 
@@ -704,10 +726,21 @@ public final class MainActivity extends Activity implements Host {
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
+        String guessed = URLUtil.guessFileName(url, contentDisposition, mimeType);
+        // DownloadManager fails the whole download when the destination already
+        // exists, so a second save of the same file used to do nothing silently.
+        String fileName = MediaName.disambiguate(guessed, System.currentTimeMillis());
+
         DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
         request.setMimeType(mimeType);
-        request.addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url));
+        // The login cookie is Facebook's, and only Facebook gets it: a download
+        // URL handed to us by a page is not a reason to authenticate to a
+        // third-party host.
+        String host = Uri.parse(url).getHost();
+        if (MediaSaver.isFacebookHost(host)) {
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (cookie != null) request.addRequestHeader("Cookie", cookie);
+        }
         request.setNotificationVisibility(
                 DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
         request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);

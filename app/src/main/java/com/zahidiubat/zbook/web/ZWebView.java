@@ -65,6 +65,9 @@ public final class ZWebView extends WebView {
         s.setBuiltInZoomControls(prefs.get(Prefs.PINCH_ZOOM, false));
         s.setSupportZoom(prefs.get(Prefs.PINCH_ZOOM, false));
         s.setUserAgentString(desktop ? Urls.DESKTOP : Urls.mobileUserAgent(s.getUserAgentString()));
+        // The polling job runs on a background thread and must not initialise a
+        // WebView to ask what string to send; the real one is kept here instead.
+        prefs.rememberUserAgent(s.getUserAgentString());
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         // A renderer that is asked to keep running through a call is less likely
         // to be reaped by the system mid-call.
@@ -83,6 +86,9 @@ public final class ZWebView extends WebView {
     public static void applyLayout(ZWebView web, Prefs prefs, boolean desktop) {
         WebSettings s = web.getSettings();
         s.setUserAgentString(desktop ? Urls.DESKTOP : Urls.mobileUserAgent(s.getUserAgentString()));
+        // The polling job runs on a background thread and must not initialise a
+        // WebView to ask what string to send; the real one is kept here instead.
+        prefs.rememberUserAgent(s.getUserAgentString());
         s.setBuiltInZoomControls(prefs.get(Prefs.PINCH_ZOOM, false));
         s.setSupportZoom(prefs.get(Prefs.PINCH_ZOOM, false));
     }

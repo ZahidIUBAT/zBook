@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- setPersisted(true) on the polling job is refused without this, and the
+         refusal is an IllegalArgumentException that would leave notifications
+         silently dead. Android also needs it to restore the job after a reboot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- A tablet or a phone without a camera must still be able to install this. -->

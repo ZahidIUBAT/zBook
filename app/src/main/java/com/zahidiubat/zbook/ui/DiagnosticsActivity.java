@@ -103,6 +103,9 @@ public final class DiagnosticsActivity extends Activity {
         notifStatus.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         page.addView(notifStatus);
         page.addView(Ui.button(this, "Check notifications now", Ui.ACCENT, this::checkNotifications));
+        // The scheduling facts, not the counters: when the job is missing or the
+        // last check is hours old, that is the answer to "why was I not told?".
+        page.addView(Ui.text(this, pollingState(), 12.5f, Ui.TEXT_DIM, false));
 
         page.addView(Ui.header(this, "Environment"));
         page.addView(environment());
@@ -195,6 +198,32 @@ public final class DiagnosticsActivity extends Activity {
         line.addView(Ui.text(this, value, 13.5f, Ui.TEXT, false));
         box.addView(line);
         box.addView(Ui.divider(this));
+    }
+
+    /** What the system and the last poll actually did. */
+    private String pollingState() {
+        Prefs prefs = new Prefs(this);
+        StringBuilder state = new StringBuilder();
+        state.append("Polling job: ")
+                .append(Poll.jobScheduled(this) ? "scheduled" : "not scheduled");
+        long last = prefs.lastPoll();
+        if (last == 0) {
+            state.append("\nLast check: never");
+        } else {
+            long minutes = Math.max(0, (System.currentTimeMillis() - last) / 60000L);
+            state.append("\nLast check: ").append(minutes).append(" min ago");
+        }
+        state.append("\nWebView user agent remembered: ")
+                .append(prefs.userAgent() == null ? "not yet" : "yes");
+        state.append("\nNotification permission: ")
+                .append(checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ? "granted" : "not granted");
+        // On HyperOS the job also needs Autostart and "No restrictions", which the
+        // app cannot read; saying so here beats leaving it to guesswork.
+        state.append("\nIf checks stop happening, set Autostart on and battery saver "
+                + "to \"No restrictions\" for zBook.");
+        return state.toString();
     }
 
     private void checkNotifications() {
