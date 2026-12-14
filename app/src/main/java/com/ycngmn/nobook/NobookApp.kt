@@ -85,6 +85,10 @@ class NobookApp : Application() {
     }
 
     private fun installCrashHandler() {
+        // DIAGNOSTIC: keep a handle on the platform handler so a throw is loud
+        // (reported below, then rethrown to the default handler) instead of
+        // being swallowed into a permanently black screen.
+        val platformHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             val report = runCatching { buildReport(thread, throwable) }
                 .getOrElse { "${throwable.javaClass.name}: ${throwable.message}" }
@@ -96,6 +100,7 @@ class NobookApp : Application() {
                     "${throwable.javaClass.simpleName}: ${throwable.message ?: "no message"}"
                 )
             }
+            platformHandler?.unhandledException(thread, throwable)
         }
     }
 
