@@ -272,9 +272,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.13.0** carries exactly one
-  asset, `zBook-0.13.0.apk`, **188 KB** (192 730 bytes), and the self-test has
-  seventeen rows. Earlier: v0.12.0 (183 KB, 187 866 bytes), v0.11.0
+* `Build and release APK` completed green. Release **v0.14.0** carries exactly one
+  asset, `zBook-0.14.0.apk`, **189.8 KB** (194 346 bytes), and the self-test has
+  nineteen rows. Earlier: v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
+  v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
   179 734 bytes), v0.8.0 (174 KB, 178 610 bytes), v0.7.0 (172 KB, 175 834 bytes),
   v0.6.0 (167 KB, 170 834 bytes), v0.5.0 (161 KB), v0.4.0 (158 KB), v0.3.0
@@ -704,7 +705,51 @@ that complained about speed were taken on one.
 
 ---
 
-## 15. Sources
+## 15. v0.14.0 — the probe pays for itself in one paste
+
+Two releases of instrument, one paste to end six releases of guessing. The live page
+answered:
+
+```
+installed: true, hiddenNodes: 6, articles: 0, feedChildren: 0, adLike: 0
+label: <span class="f5">Ad</span><span class="f5" data-nosnippet="true">&#xF039B;&#xF1657;</span>
+```
+
+**There are no articles.** `m.facebook.com` serves Facebook's server-rendered mobile site, which
+has no `role="article"`, no `role="feed"` and no `data-ad-rendering-role`. Every rule in the
+blocker that began "find the article, then look inside it" was dead code on the page that
+mattered — and had been since v0.4.0. Six hidden nodes is what an entire rule set looks like when
+its roots do not exist.
+
+**The label is not a word.** "Ad" arrives followed by two glyphs from Facebook's icon font — the
+dot and the globe — and those glyphs are in Unicode's *supplementary* private-use plane
+(`U+F039B`, `U+F1657`). The sanitiser stripped `U+E000–U+F8FF`, the BMP range, and the two glyphs
+walked straight through it: `normalise("Ad󰞋󱙷")` returned `"ad󰞋󱙷"`, which matches no word list,
+which is why an ad carrying the word "Ad" survived every release that scanned for it.
+
+The fixes:
+
+* `stripGlyphs()` keeps letters, marks, digits and spaces and discards everything else
+  (`\p{L}\p{M}\p{N}`, with a range-based fallback for WebViews without property escapes), so
+  Bangla and Arabic survive and icon glyphs do not. `isAdLabel()` takes the first word of the
+  normalised text as the label.
+* `serverUnit(el)` finds a story with no roles at all: `[data-mcomponent="FeedUnit"]` when the
+  renderer provides it, else the nearest ancestor taller than 160 px and shorter than 92% of the
+  viewport that contains a picture.
+* `hideLabelledText()` hides the story around every short text that reads as a label — no role,
+  no outbound button, no `aria-label` required — guarded against hiding anything taller than 92%
+  of the viewport.
+* The CTA rule and the long-press sheet now try `serverUnit()` first, so both work there too.
+* Fixture rows `ad-percent` (the exact markup from the probe, glyphs and all) and
+  `normal-percent` (an ordinary post beside it, which must stay) — nineteen rows.
+
+Honest state: this is derived from the probe's own output and verified against a fixture built
+from it, not yet seen on the phone. If the next report still shows `hiddenNodes: 6`, the sweep is
+not reaching those nodes; if the ads are gone, the label rule was the whole story.
+
+---
+
+## 16. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

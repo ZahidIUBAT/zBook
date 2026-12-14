@@ -50,6 +50,9 @@ message anything that is not the Messenger app — and that includes every messa
 link tapped inside Facebook: an `https` link to `/messages` opens the Messages
 layer instead of the page that says "Use Messenger to keep chatting".
 
+**[The whole app and its story in one file](docs/ZBOOK-FULL.md)** — every source file, the
+release history, the architecture and the traps, written to be handed to another AI.
+
 **Diagnostics** (Settings → The app → Diagnostics) proves the blockers still work: it runs
 every filter against a fixture of Facebook's markup held inside the APK and shows
 one pass/fail row per feature, plus the phone's WebView version and whether that
