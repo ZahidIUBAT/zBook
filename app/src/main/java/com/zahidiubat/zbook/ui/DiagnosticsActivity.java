@@ -1,0 +1,208 @@
+package com.zahidiubat.zbook.ui;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.webkit.WebViewFeature;
+
+import com.zahidiubat.zbook.BuildConfig;
+import com.zahidiubat.zbook.R;
+import com.zahidiubat.zbook.data.Prefs;
+import com.zahidiubat.zbook.diagnostics.SelfTest;
+import com.zahidiubat.zbook.web.Net;
+
+import java.util.List;
+
+/**
+ * The screen that answers "is it still working?".
+ *
+ * <p>One row per blocker, checked against a fixture of Facebook's markup, plus
+ * what the environment actually is: which WebView the phone has, whether that
+ * WebView supports document-start injection (the difference between blocked
+ * before paint and blocked a moment later), and how many network rules loaded.
+ *
+ * <p>The rows that matter most are the red ones: each is a selector in
+ * {@code block.js} that no longer matches, which on a real phone looks like one
+ * specific kind of clutter coming back.
+ */
+public final class DiagnosticsActivity extends Activity {
+
+    private LinearLayout resultsBox;
+    private Prefs prefs;
+    private String lastReport = "";
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = new Prefs(this);
+        setContentView(build());
+        runSelfTest();
+    }
+
+    private View build() {
+        LinearLayout page = Ui.column(this);
+        page.setBackgroundColor(Ui.BG);
+        page.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 40));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
+        TextView back = Ui.text(this, "‹", 30, Ui.TEXT, false);
+        back.setPadding(0, 0, Ui.dp(this, 14), Ui.dp(this, 4));
+        back.setOnClickListener(v -> finish());
+        bar.addView(back);
+        bar.addView(Ui.text(this, "Diagnostics", 24, Ui.TEXT, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        page.addView(bar);
+
+        page.addView(Ui.header(this, "Blocking self-test"));
+        page.addView(Ui.text(this,
+                "Runs every blocker against a copy of Facebook's markup held inside the app. "
+                        + "If a row is red, a selector in block.js no longer matches the real site — "
+                        + "that is the row that explains a kind of clutter coming back.",
+                12.5f, Ui.TEXT_DIM, false));
+
+        resultsBox = Ui.column(this);
+        resultsBox.setPadding(0, Ui.dp(this, 10), 0, 0);
+        page.addView(resultsBox);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, Ui.dp(this, 18), 0, 0);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        half.rightMargin = Ui.dp(this, 8);
+        actions.addView(Ui.button(this, "Run again", Ui.ACCENT, this::runSelfTest), half);
+        actions.addView(Ui.button(this, "Copy report", Ui.TEXT, this::copyReport), half);
+        page.addView(actions);
+
+        page.addView(Ui.header(this, "Environment"));
+        page.addView(environment());
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.setFillViewport(true);
+        scroll.addView(page);
+        return scroll;
+    }
+
+    private void runSelfTest() {
+        resultsBox.removeAllViews();
+        resultsBox.addView(Ui.text(this, "Checking…", 14, Ui.TEXT_DIM, false));
+        SelfTest.run(this, results -> {
+            if (isFinishing() || isDestroyed()) return;
+            resultsBox.removeAllViews();
+            StringBuilder report = new StringBuilder("zBook " + BuildConfig.VERSION_NAME
+                    + " self-test\n");
+            for (SelfTest.Result result : results) {
+                resultsBox.addView(row(result.title, result.pass ? "pass" : "FAIL",
+                        result.detail, result.pass));
+                resultsBox.addView(Ui.divider(this));
+                report.append(result.pass ? "PASS " : "FAIL ").append(result.title)
+                        .append(" — ").append(result.detail).append('\n');
+            }
+            lastReport = report.toString();
+        });
+    }
+
+    private View row(String title, String status, String detail, boolean ok) {
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.VERTICAL);
+        line.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(Ui.text(this, title, 14.5f, Ui.TEXT, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(Ui.text(this, status, 12.5f, ok ? Ui.ACCENT : Ui.DANGER, true));
+        line.addView(top);
+
+        TextView sub = Ui.text(this, detail, 12, Ui.TEXT_DIM, false);
+        sub.setPadding(0, Ui.dp(this, 2), 0, 0);
+        line.addView(sub);
+        return line;
+    }
+
+    private View environment() {
+        LinearLayout box = Ui.column(this);
+
+        PackageInfo info = null;
+        try {
+            info = getPackageManager().getPackageInfo(getPackageName(), 0);
+        } catch (Exception ignored) {
+            // The version rows below are informational only.
+        }
+        add(box, "App", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
+                + (info == null ? "" : ", target " + info.applicationInfo.targetSdkVersion));
+
+        android.content.pm.PackageInfo webViewPackage = WebView.getCurrentWebViewPackage();
+        add(box, "WebView provider", webViewPackage == null
+                ? "unknown"
+                : webViewPackage.packageName + " " + webViewPackage.versionName);
+
+        String agent;
+        try {
+            agent = WebSettings.getDefaultUserAgent(this);
+        } catch (RuntimeException error) {
+            agent = "unavailable: " + error.getClass().getSimpleName();
+        }
+        add(box, "WebView user agent", agent);
+
+        boolean documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+        add(box, "Blocking before first paint", documentStart
+                ? "yes — document-start injection is supported"
+                : "no — the script is injected as soon as the page paints");
+
+        add(box, "Network filter", Net.ruleCount() + " rules loaded");
+        add(box, "Items hidden so far", String.valueOf(prefs.hiddenTotal()));
+        return box;
+    }
+
+    private void add(LinearLayout box, String label, String value) {
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.VERTICAL);
+        line.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        line.addView(Ui.text(this, label, 13, Ui.TEXT_DIM, false));
+        line.addView(Ui.text(this, value, 13.5f, Ui.TEXT, false));
+        box.addView(line);
+        box.addView(Ui.divider(this));
+    }
+
+    private void copyReport() {
+        StringBuilder report = new StringBuilder(lastReport);
+        report.append('\n').append(environmentText());
+        ClipboardManager clipboard =
+                (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) return;
+        clipboard.setPrimaryClip(ClipData.newPlainText("zBook diagnostics", report.toString()));
+        Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show();
+    }
+
+    private String environmentText() {
+        List<SelfTest.Result> results = SelfTest.lastResults();
+        return "app " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n"
+                + "webview " + describeWebView() + "\n"
+                + "network rules " + Net.ruleCount() + "\n"
+                + "results " + (results == null ? "none" : results.size());
+    }
+
+    private String describeWebView() {
+        android.content.pm.PackageInfo info = WebView.getCurrentWebViewPackage();
+        return info == null ? "unknown" : info.packageName + " " + info.versionName;
+    }
+}

@@ -1,0 +1,95 @@
+<!doctype html>
+<!--
+  zBook self-test fixture.
+
+  A miniature of the markup zBook's blocking script targets, built from the
+  shapes Facebook actually ships: a post is an element carrying
+  data-tracking-duration-id / aria-posinset / role="article"; an ad is either
+  labelled ("Sponsored ·") or structurally marked with data-ad-rendering-role;
+  a story tray and a reels shelf are rows of links to /stories/ and /reel/.
+
+  The self-test loads this page into a hidden WebView with every blocker switch
+  forced on, then asks each id below whether it ended up hidden. If a selector
+  stops matching, one row goes red here instead of the ad coming back silently
+  on a phone. #normal-post is the control: it MUST stay visible, which catches a
+  filter that has become too greedy.
+
+  Keep this file free of scripts and external references: it is loaded from
+  memory, with file access disabled.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>zBook self-test</title>
+</head>
+<body>
+<div role="main">
+
+    <!-- Control: an ordinary post. Must remain visible. -->
+    <div id="normal-post" role="article" aria-posinset="1" data-tracking-duration-id="p1">
+        <div>Rahim Uddin</div>
+        <div>Hello world, this is an ordinary post from a friend.</div>
+    </div>
+
+    <!-- Labelled ad, the shape the mobile site uses most. -->
+    <div id="ad-labelled" role="article" aria-posinset="2" data-tracking-duration-id="p2">
+        <div><span>Sponsored · </span></div>
+        <div>Buy this thing you did not ask for.</div>
+    </div>
+
+    <!-- Structural ad: no text label at all, marked by rendering roles. -->
+    <div id="ad-structural" role="article" aria-posinset="3" data-tracking-duration-id="p3">
+        <div data-ad-rendering-role="profile_name">Some Shop</div>
+        <div data-ad-rendering-role="story_message">A great deal today</div>
+        <a data-ad-rendering-role="cta-button" href="#">Shop now</a>
+    </div>
+
+    <!-- Stories tray: a row of story links. -->
+    <div id="stories-tray">
+        <a href="/stories/101">Ayesha</a>
+        <a href="/stories/102">Karim</a>
+        <a href="/stories/103">Nadia</a>
+        <a href="/stories/104">Tanvir</a>
+    </div>
+
+    <!-- Reels shelf: a row of reel links. -->
+    <div id="reels-shelf">
+        <a href="/reel/201">reel one</a>
+        <a href="/reel/202">reel two</a>
+        <a href="/reel/203">reel three</a>
+    </div>
+
+    <!-- Reels tab in the navigation bar. -->
+    <div role="tablist">
+        <div role="tab" aria-label="Home"><a href="/">Home</a></div>
+        <div role="tab" id="reels-tab" aria-label="Reels"><a href="/reel/">Reels</a></div>
+    </div>
+
+    <!-- Suggested for you. -->
+    <div id="suggested-post" role="article" aria-posinset="4" data-tracking-duration-id="p4">
+        <div><span>Suggested for you</span></div>
+        <div>Because you liked a page once, two years ago.</div>
+    </div>
+
+    <!-- People you may know. -->
+    <div id="pymk-card" role="article">
+        <div><span>People you may know</span></div>
+        <a href="/someone.else">Add friend</a>
+    </div>
+
+    <!-- Suggested groups. -->
+    <div id="groups-card" role="article">
+        <div><span>Suggested groups</span></div>
+        <a href="/groups/4242">Join</a>
+    </div>
+
+    <!-- AI content label. -->
+    <div id="ai-post" role="article" aria-posinset="5" data-tracking-duration-id="p5">
+        <div><span>AI info</span></div>
+        <div>An imagined picture of a cat.</div>
+    </div>
+
+</div>
+</body>
+</html>

@@ -97,6 +97,12 @@
             android:label="@string/settings"
             android:parentActivityName=".MainActivity" />
 
+        <activity
+            android:name=".ui.DiagnosticsActivity"
+            android:exported="false"
+            android:label="Diagnostics"
+            android:parentActivityName=".MainActivity" />
+
         <!-- Holds the call alive while the screen is off or the app is in the
              background: Android 14 kills microphone access of a background app
              unless a microphone-typed foreground service is running. -->

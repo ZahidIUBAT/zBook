@@ -49,6 +49,12 @@ public final class Net {
         enabledInBuild = enabled;
     }
 
+    /** How many rules the bundled list parsed into; shown in diagnostics. */
+    public static int ruleCount() {
+        List<Rule> current = rules;
+        return current == null ? 0 : current.size();
+    }
+
     public static boolean shouldBlock(Uri uri, boolean isMainFrame) {
         if (!enabledInBuild || isMainFrame || uri == null) return false;
         String host = uri.getHost();

@@ -7,7 +7,6 @@ import android.webkit.WebView;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
-import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
 
 import java.io.BufferedReader;
@@ -22,7 +21,7 @@ import java.util.Map;
  * <p>Document-start injection (if the installed WebView supports it) is what
  * separates "no ads" from "ads that vanish a moment later": the script is
  * registered before the document is parsed, so the first frame already has the
- * Ad containers hidden. On a WebView without the feature the script is injected
+ * ad containers hidden. On a WebView without the feature the script is injected
  * at {@code onPageCommitVisible} and again at {@code onPageFinished}, which
  * still gets there before most of the feed has painted.
  */
@@ -52,7 +51,16 @@ public final class Injector {
 
     /** Registers the script for every document loaded in this WebView. */
     public static void install(WebView web, Prefs prefs) {
-        String source = source(web.getContext(), prefs);
+        installFor(web, prefs.allFeatures(), prefs.hiddenTotal());
+    }
+
+    /**
+     * Registers the script with an explicit flag set. The self-test uses this to
+     * run every blocker as if the user had switched it on, regardless of what
+     * they actually chose.
+     */
+    public static void installFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart) {
+        String source = source(web.getContext(), flags, hiddenAtStart);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
                 WebViewCompat.addDocumentStartJavaScript(web, source, Collections.singleton("*"));
@@ -67,15 +75,18 @@ public final class Injector {
 
     /** Used by the fallback path, and after a settings change reload. */
     public static void injectNow(WebView web, Prefs prefs) {
+        injectNowFor(web, prefs.allFeatures(), prefs.hiddenTotal());
+    }
+
+    public static void injectNowFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart) {
         try {
-            web.evaluateJavascript(source(web.getContext(), prefs), null);
+            web.evaluateJavascript(source(web.getContext(), flags, hiddenAtStart), null);
         } catch (RuntimeException error) {
             Log.w(TAG, "injection failed", error);
         }
     }
 
-    private static String source(Context context, Prefs prefs) {
-        Map<String, Boolean> flags = prefs.allFeatures();
+    private static String source(Context context, Map<String, Boolean> flags, int hiddenAtStart) {
         StringBuilder json = new StringBuilder("{");
         boolean first = true;
         for (Map.Entry<String, Boolean> entry : flags.entrySet()) {
@@ -85,7 +96,6 @@ public final class Injector {
         }
         json.append('}');
 
-        int hidden = prefs.hiddenTotal();
-        return PREFIX + json + ",hiddenAtStart:" + hidden + "};\n" + script(context);
+        return PREFIX + json + ",hiddenAtStart:" + hiddenAtStart + "};\n" + script(context);
     }
 }

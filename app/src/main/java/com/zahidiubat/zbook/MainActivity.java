@@ -223,6 +223,7 @@ public final class MainActivity extends Activity implements Host {
         menu.getMenu().add(0, 2, 1, R.string.reload);
         menu.getMenu().add(0, 3, 2, desktop ? R.string.desktop_mode_on : R.string.desktop_mode_off);
         menu.getMenu().add(0, 4, 3, R.string.settings);
+        menu.getMenu().add(0, 5, 4, "Diagnostics");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -242,6 +243,9 @@ public final class MainActivity extends Activity implements Host {
                     return true;
                 case 4:
                     startActivity(new Intent(this, SettingsActivity.class));
+                    return true;
+                case 5:
+                    startActivity(new Intent(this, com.zahidiubat.zbook.ui.DiagnosticsActivity.class));
                     return true;
                 default:
                     return false;
@@ -357,6 +361,11 @@ public final class MainActivity extends Activity implements Host {
             ((TextView) v).setTextColor(on ? Ui.ACCENT : Ui.TEXT_DIM);
         });
         bar.addView(speaker);
+
+        TextView messenger = Ui.text(this, "Messenger", 12.5f, Ui.TEXT_DIM, false);
+        messenger.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10));
+        messenger.setOnClickListener(v -> openExternal("https://m.me/"));
+        bar.addView(messenger);
 
         TextView close = Ui.text(this, "✕", 20, Ui.TEXT_DIM, false);
         close.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));

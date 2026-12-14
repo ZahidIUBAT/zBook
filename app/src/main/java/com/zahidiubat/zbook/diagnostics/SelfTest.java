@@ -1,0 +1,248 @@
+package com.zahidiubat.zbook.diagnostics;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import com.zahidiubat.zbook.data.Feature;
+import com.zahidiubat.zbook.web.Injector;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Proves, on this phone, that the blocking script still matches Facebook's
+ * markup.
+ *
+ * <p>It loads {@code assets/selftest/fixture.html} — a miniature of the real
+ * markup — into a hidden WebView with every blocker forced on, then asks the
+ * page which elements ended up hidden. One row per selector, one control row for
+ * a normal post that must stay visible.
+ *
+ * <p>Why this exists: a wrapper's whole value is a set of selectors, and
+ * Facebook changes them without telling anyone. Without this, the first sign
+ * that they moved is an ad in the feed a week later.
+ */
+public final class SelfTest {
+
+    private static final String TAG = "zBook/SelfTest";
+    private static final String BASE_URL = "https://zbook.invalid/";
+
+    /** id in the fixture, what it is called in the UI, and whether it must be hidden. */
+    private static final String[][] EXPECTATIONS = {
+            {"normal-post", "Ordinary post stays visible", "visible"},
+            {"ad-labelled", "Sponsored post (text label)", "hidden"},
+            {"ad-structural", "Sponsored post (structural marker)", "hidden"},
+            {"stories-tray", "Stories tray", "hidden"},
+            {"reels-shelf", "Reels shelf", "hidden"},
+            {"reels-tab", "Reels tab", "hidden"},
+            {"suggested-post", "Suggested for you", "hidden"},
+            {"pymk-card", "People you may know", "hidden"},
+            {"groups-card", "Suggested groups", "hidden"},
+            {"ai-post", "AI content label", "hidden"},
+    };
+
+    public static final class Result {
+        public final String title;
+        public final boolean pass;
+        public final String detail;
+
+        Result(String title, boolean pass, String detail) {
+            this.title = title;
+            this.pass = pass;
+            this.detail = detail;
+        }
+    }
+
+    public interface Listener {
+        void onDone(List<Result> results);
+    }
+
+    private static volatile List<Result> lastResults;
+
+    private SelfTest() {
+    }
+
+    /** The most recent run, or null if none has finished yet. */
+    public static List<Result> lastResults() {
+        return lastResults;
+    }
+
+    public static void run(Context context, Listener listener) {
+        // The caller's context is used as-is (an activity, in practice): a
+        // WebView is happiest in a context with a display, and this one is
+        // destroyed as soon as it has answered.
+        Handler handler = new Handler(Looper.getMainLooper());
+
+        Map<String, Boolean> flags = new LinkedHashMap<>();
+        for (Feature feature : Feature.values()) {
+            // The empty-feed option would wipe the fixture itself.
+            flags.put(feature.key, feature != Feature.EMPTY_FEED);
+        }
+
+        String html = read(context, "selftest/fixture.html");
+        if (html == null) {
+            finish(listener, Collections.singletonList(
+                    new Result("Self-test fixture", false, "assets/selftest/fixture.html is missing")));
+            return;
+        }
+
+        WebView web = new WebView(context);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        Injector.installFor(web, flags, 0);
+
+        boolean[] done = {false};
+        Runnable timeout = () -> {
+            if (done[0]) return;
+            done[0] = true;
+            Log.w(TAG, "self-test timed out");
+            try {
+                web.destroy();
+            } catch (RuntimeException ignored) {
+                // Destroying a WebView that never loaded can throw; irrelevant here.
+            }
+            finish(listener, Collections.singletonList(
+                    new Result("Self-test", false, "the fixture never finished loading")));
+        };
+        handler.postDelayed(timeout, 12000);
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                // Also covers WebViews without document-start support, and gives
+                // the script's sweep a moment to run.
+                Injector.injectNowFor(view, flags, 0);
+                handler.postDelayed(() -> {
+                    if (done[0]) return;
+                    evaluate(view, results -> {
+                        done[0] = true;
+                        try {
+                            view.destroy();
+                        } catch (RuntimeException ignored) {
+                            // Same as above.
+                        }
+                        finish(listener, results);
+                    });
+                }, 900);
+            }
+        });
+
+        web.loadDataWithBaseURL(BASE_URL, html, "text/html", "utf-8", null);
+    }
+
+    private interface Results {
+        void got(List<Result> results);
+    }
+
+    private static void evaluate(WebView web, Results callback) {
+        try {
+            web.evaluateJavascript(checkScript(), value -> {
+                List<Result> results = parse(value);
+                if (results.isEmpty()) {
+                    results = Collections.singletonList(
+                            new Result("Self-test", false, "the page returned nothing"));
+                }
+                callback.got(results);
+            });
+        } catch (RuntimeException error) {
+            Log.w(TAG, "evaluateJavascript failed", error);
+            callback.got(Collections.singletonList(
+                    new Result("Self-test", false, "could not query the page: " + error)));
+        }
+    }
+
+    private static void finish(Listener listener, List<Result> results) {
+        lastResults = results;
+        if (listener != null) listener.onDone(results);
+    }
+
+    /**
+     * Hidden means "hidden by an ancestor or itself", checked without layout so
+     * it works in a WebView that is not attached to a window. block.js marks what
+     * it hides with the zbook-hidden class and an inline display:none.
+     */
+    private static String checkScript() {
+        StringBuilder ids = new StringBuilder("[");
+        for (int i = 0; i < EXPECTATIONS.length; i++) {
+            if (i > 0) ids.append(',');
+            ids.append("{\"id\":\"").append(EXPECTATIONS[i][0])
+                    .append("\",\"title\":\"").append(EXPECTATIONS[i][1])
+                    .append("\",\"want\":\"").append(EXPECTATIONS[i][2]).append("\"}");
+        }
+        ids.append(']');
+
+        return "(function(){"
+                + "var specs=" + ids + ";"
+                + "function hidden(el){"
+                + "  while(el && el.nodeType===1){"
+                + "    if(el.classList && el.classList.contains('zbook-hidden')) return true;"
+                + "    var cs=window.getComputedStyle(el);"
+                + "    if(cs && cs.display==='none') return true;"
+                + "    el=el.parentElement;"
+                + "  }"
+                + "  return false;"
+                + "}"
+                + "var out=[];"
+                + "for(var i=0;i<specs.length;i++){"
+                + "  var el=document.getElementById(specs[i].id);"
+                + "  if(!el){ out.push({title:specs[i].title,pass:false,detail:'element not found in the fixture'}); continue; }"
+                + "  var h=hidden(el);"
+                + "  var want=specs[i].want==='hidden';"
+                + "  out.push({title:specs[i].title,pass:h===want,"
+                + "            detail:(h?'hidden':'visible')+' (expected '+(want?'hidden':'visible')+')'});"
+                + "}"
+                + "return JSON.stringify(out);"
+                + "})()";
+    }
+
+    private static List<Result> parse(String evaluated) {
+        List<Result> results = new ArrayList<>();
+        if (evaluated == null || evaluated.equals("null")) return results;
+        try {
+            // evaluateJavascript hands back a JSON-encoded value: a JSON string
+            // holding the JSON array.
+            String json = new JSONArray("[" + evaluated + "]").getString(0);
+            JSONArray array = new JSONArray(json);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject row = array.getJSONObject(i);
+                results.add(new Result(
+                        row.optString("title", "?"),
+                        row.optBoolean("pass", false),
+                        row.optString("detail", "")));
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "could not parse the self-test result", error);
+            results.add(new Result("Self-test", false, "unreadable result: " + evaluated));
+        }
+        return results;
+    }
+
+    private static String read(Context context, String asset) {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(context.getAssets().open(asset)))) {
+            StringBuilder text = new StringBuilder();
+            char[] buffer = new char[8192];
+            int count;
+            while ((count = reader.read(buffer)) > 0) text.append(buffer, 0, count);
+            return text.toString();
+        } catch (IOException error) {
+            Log.e(TAG, "asset missing: " + asset, error);
+            return null;
+        }
+    }
+}
