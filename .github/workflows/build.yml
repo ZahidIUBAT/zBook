@@ -203,13 +203,17 @@ jobs:
             echo '```'
           } > /tmp/report.md
 
-          # The APK verification writes its own verdicts; print them when present.
+          # The APK verification writes its own verdicts; append them when present.
+          # (Appended to the report file — echoing here would go to the step log,
+          # which is exactly the thing this step exists to avoid depending on.)
           if [ -s /tmp/apk-check.log ]; then
-            echo
-            echo "### APK verification"
-            echo '```'
-            cat /tmp/apk-check.log
-            echo '```'
+            {
+              echo
+              echo "### APK verification"
+              echo '```'
+              cat /tmp/apk-check.log
+              echo '```'
+            } >> /tmp/report.md
           fi
 
           # "There were failing tests" is not a bug report: read the assertion out
