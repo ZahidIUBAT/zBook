@@ -162,12 +162,12 @@ jobs:
           PERMISSIONS=$("${BUILD_TOOLS}aapt2" dump permissions "$APK" 2>&1 || true)
           echo "$PERMISSIONS" | tee -a "$LOG"
           for needed in RECEIVE_BOOT_COMPLETED POST_NOTIFICATIONS \
-                         FOREGROUND_SERVICE_MICROPHONE MODIFY_AUDIO_SETTINGS \
-                         RECORD_AUDIO CAMERA; do
+                         FOREGROUND_SERVICE_MICROPHONE FOREGROUND_SERVICE_MEDIA_PLAYBACK \
+                         MODIFY_AUDIO_SETTINGS RECORD_AUDIO CAMERA; do
             echo "$PERMISSIONS" | grep -q "android.permission.$needed" \
               || fail "the APK does not request $needed"
           done
-          say "permissions: all six present"
+          say "permissions: all seven present"
 
           unzip -l "$APK" > /tmp/apk-contents.txt
           for asset in assets/block.js assets/blocklist.txt assets/selftest/fixture.html; do

@@ -3,16 +3,23 @@ package com.zahidiubat.zbook;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
+import android.app.PendingIntent;
+import android.app.PictureInPictureParams;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Icon;
+import android.app.RemoteAction;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.util.Log;
+import android.util.Rational;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -39,6 +46,7 @@ import com.zahidiubat.zbook.call.CallAudio;
 import com.zahidiubat.zbook.call.CallService;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
+import com.zahidiubat.zbook.media.BackgroundAudio;
 import com.zahidiubat.zbook.media.MediaName;
 import com.zahidiubat.zbook.media.MediaSaver;
 import com.zahidiubat.zbook.notify.Poll;
@@ -49,12 +57,14 @@ import com.zahidiubat.zbook.web.Bridge;
 import com.zahidiubat.zbook.web.Host;
 import com.zahidiubat.zbook.web.Injector;
 import com.zahidiubat.zbook.web.Net;
+import com.zahidiubat.zbook.web.Playback;
 import com.zahidiubat.zbook.web.Urls;
 import com.zahidiubat.zbook.web.ZChromeClient;
 import com.zahidiubat.zbook.web.ZWebView;
 import com.zahidiubat.zbook.web.ZWebViewClient;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -98,6 +108,7 @@ public final class MainActivity extends Activity implements Host {
     private FrameLayout pageHost;
     private ZWebView web;
     private ProgressBar progress;
+    private TextView menuButton;
     private View errorView;
 
     private Dialog layer;
@@ -145,6 +156,12 @@ public final class MainActivity extends Activity implements Host {
         // permission Android 13+ needs before any of it can be seen.
         Poll.schedule(this, prefs.get(Prefs.NOTIF_POLL, true));
         ensureNotificationPermissionOnce();
+
+        // Playback changes arrive from the page; both consumers are UI.
+        Playback.setListener(playing -> {
+            updatePip();
+            if (!playing) BackgroundAudio.stop(this);
+        });
 
         Intent intent = getIntent();
         if (intent != null && (intent.getData() != null
@@ -201,11 +218,13 @@ public final class MainActivity extends Activity implements Host {
         }
         if (web != null) web.onResume();
         if (layerWeb != null) layerWeb.onResume();
+        BackgroundAudio.stop(this);
         // Whatever the battery manager did to the periodic job, opening the app is
         // a good moment to refresh the counters — silently, since they are on
         // screen anyway.
         Poll.maybeCatchUp(this);
         if (settingsChanged()) applySettings();
+        updatePip();
     }
 
     @Override
@@ -215,10 +234,20 @@ public final class MainActivity extends Activity implements Host {
         // One SharedPreferences commit for however many posts were hidden, instead
         // of one per post.
         Bridge.flush(prefs);
-        // Pausing the WebView stops its media; a call must not stop when the
-        // screen turns off, and the foreground service is what keeps it legal.
-        if (web != null && !callActive) web.onPause();
-        if (layerWeb != null && !callActive) layerWeb.onPause();
+        // Three reasons not to suspend the page: a call is running, the page is
+        // in a picture-in-picture window (still visible, just smaller), or the
+        // user asked for audio to keep playing.
+        boolean keepAudio = prefs.get(Prefs.BACKGROUND_AUDIO, false)
+                && Playback.isPlaying() && !isInPictureInPictureMode();
+        // A playing video under picture-in-picture must survive this pause too:
+        // the small window is about to be created, and a suspended page has
+        // nothing to show in it.
+        boolean keepPage = callActive || isInPictureInPictureMode() || keepAudio
+                || (Playback.isPlaying() && prefs.get(Prefs.PIP, true));
+
+        if (web != null && !keepPage) web.onPause();
+        if (layerWeb != null && !keepPage) layerWeb.onPause();
+        if (keepAudio) BackgroundAudio.start(this);
     }
 
     @Override
@@ -228,6 +257,9 @@ public final class MainActivity extends Activity implements Host {
             pendingFileCallback.onReceiveValue(null);
             pendingFileCallback = null;
         }
+        Playback.setListener(null);
+        Playback.detach();
+        BackgroundAudio.stop(this);
         closeLayer();
         if (web != null) {
             pageHost.removeView(web);
@@ -271,13 +303,13 @@ public final class MainActivity extends Activity implements Host {
         progressParams.gravity = Gravity.TOP;
         root.addView(progress, progressParams);
 
-        TextView menu = Ui.floatingButton(this, "⋯");
+        menuButton = Ui.floatingButton(this, "⋯");
         FrameLayout.LayoutParams menuParams = new FrameLayout.LayoutParams(
                 Ui.dp(this, 46), Ui.dp(this, 46));
         menuParams.gravity = Gravity.BOTTOM | Gravity.END;
         menuParams.setMargins(0, 0, Ui.dp(this, 16), Ui.dp(this, 24));
-        menu.setOnClickListener(this::showMenu);
-        root.addView(menu, menuParams);
+        menuButton.setOnClickListener(this::showMenu);
+        root.addView(menuButton, menuParams);
 
         setContentView(root);
     }
@@ -334,6 +366,7 @@ public final class MainActivity extends Activity implements Host {
         hideError();
 
         web = ZWebView.create(this, prefs, desktop);
+        Playback.attach(web);
         web.setWebViewClient(new ZWebViewClient(this));
         web.setWebChromeClient(new ZChromeClient(this) {
             @Override
@@ -411,6 +444,8 @@ public final class MainActivity extends Activity implements Host {
 
         layer = dialog;
         layerWeb = view;
+        // A call or the Messages screen must never become a floating video.
+        updatePip();
 
         dialog.show();
         Window window = dialog.getWindow();
@@ -467,6 +502,90 @@ public final class MainActivity extends Activity implements Host {
             Dialog closing = layer;
             layer = null;
             closing.dismiss();
+            updatePip();
+        }
+    }
+
+    // ------------------------------------------------------------ picture in picture
+
+    /**
+     * Tells the system whether pressing Home should shrink the page into a small
+     * window instead of pausing it.
+     *
+     * <p>{@code setAutoEnterEnabled} is what makes this feel native: the system
+     * animates into the small window by itself, without the app detecting a Home
+     * press. It is only enabled while something is actually playing — otherwise
+     * Home would shrink a page the user wanted to leave.
+     */
+    private void updatePip() {
+        if (web == null) return;
+        boolean allowed = prefs.get(Prefs.PIP, true) && Playback.isPlaying() && layer == null;
+        PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
+                .setAspectRatio(new Rational(16, 9))
+                .setSeamlessResizeEnabled(true)
+                .setAutoEnterEnabled(allowed)
+                .setActions(pipActions());
+        try {
+            Rect bounds = new Rect();
+            if (web.getGlobalVisibleRect(bounds)) builder.setSourceRectHint(bounds);
+        } catch (RuntimeException ignored) {
+            // The hint only smooths the animation; the transition works without it.
+        }
+        try {
+            setPictureInPictureParams(builder.build());
+        } catch (RuntimeException error) {
+            Log.w(TAG, "could not set the picture-in-picture parameters", error);
+        }
+    }
+
+    private List<RemoteAction> pipActions() {
+        Intent pause = new Intent(this, BackgroundAudio.class)
+                .setAction(BackgroundAudio.ACTION_PAUSE);
+        PendingIntent pending = PendingIntent.getService(this, 1, pause,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Icon icon = Icon.createWithResource(this, R.drawable.ic_pause);
+        return Collections.singletonList(new RemoteAction(icon,
+                getString(R.string.audio_pause), getString(R.string.audio_pause), pending));
+    }
+
+    /**
+     * Home is pressed while something plays: enter the small window explicitly.
+     *
+     * <p>{@code setAutoEnterEnabled} already asks the system to do this, but only
+     * on a device whose launcher supports it. Doing it here as well costs one
+     * method and makes the feature work everywhere — and it happens before
+     * {@code onPause}, which is what lets the page keep running.
+     */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (layer != null || web == null) return;
+        if (!prefs.get(Prefs.PIP, true) || !Playback.isPlaying()) return;
+        try {
+            updatePip();
+            enterPictureInPictureMode(new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(16, 9))
+                    .setActions(pipActions())
+                    .build());
+        } catch (RuntimeException error) {
+            Log.w(TAG, "could not enter picture-in-picture", error);
+        }
+    }
+
+    /**
+     * In the small window the app's own chrome is noise: the floating menu would
+     * cover a third of the video and the progress bar is a hairline of nothing.
+     */
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, Configuration configuration) {
+        super.onPictureInPictureModeChanged(inPip, configuration);
+        if (menuButton != null) menuButton.setVisibility(inPip ? View.GONE : View.VISIBLE);
+        if (progress != null) {
+            progress.setVisibility(inPip ? View.GONE : View.INVISIBLE);
+        }
+        if (!inPip) {
+            if (web != null) web.onResume();
+            updatePip();
         }
     }
 

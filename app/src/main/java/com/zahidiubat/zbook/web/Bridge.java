@@ -37,6 +37,16 @@ public final class Bridge {
         if (PENDING.incrementAndGet() >= FLUSH_AT) flush(prefs);
     }
 
+    /**
+     * The page started or stopped playing. Drives picture-in-picture and the
+     * background-audio service; the argument is a plain boolean, so a page cannot
+     * make the app do anything except know it is playing.
+     */
+    @JavascriptInterface
+    public void media(boolean playing) {
+        Playback.report(playing);
+    }
+
     @JavascriptInterface
     public int hiddenTotal() {
         return prefs.hiddenTotal() + PENDING.get();

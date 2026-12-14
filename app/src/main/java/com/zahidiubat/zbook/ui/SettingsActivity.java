@@ -82,6 +82,14 @@ public final class SettingsActivity extends Activity {
                 }));
         page.addView(Ui.divider(this));
 
+        page.addView(Ui.header(this, "Playback"));
+        page.addView(toggle(Prefs.PIP, getString(R.string.settings_pip),
+                getString(R.string.settings_pip_desc), true));
+        page.addView(Ui.divider(this));
+        page.addView(toggle(Prefs.BACKGROUND_AUDIO, getString(R.string.settings_background_audio),
+                getString(R.string.settings_background_audio_desc), false));
+        page.addView(Ui.divider(this));
+
         page.addView(Ui.header(this, "Notifications"));
         page.addView(notificationRow());
         page.addView(Ui.divider(this));

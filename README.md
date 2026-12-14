@@ -107,6 +107,19 @@ one is how a wrapper ends up with an upload that hangs at 0%; and the
 photo picker cannot be opened twice by a composer that fires two file inputs,
 which is the bug people report as "it uploaded my photo twice".
 
+## Video
+
+Press Home while a video plays and it keeps playing in a small window, with a
+**Pause** action and without the floating menu covering a third of the frame.
+**Keep audio playing in the background** is off by default; turned on, leaving
+zBook keeps the sound going behind a notification with its own pause button,
+backed by a `mediaPlayback` foreground service so HyperOS does not kill it
+mid-sentence.
+
+What it will not do is put Facebook's video on a lock-screen media widget: a
+WebView playing someone else's video has no `MediaSession`, and faking one to
+grab the system's media controls is a bug report waiting to happen.
+
 ## What it deliberately does not do
 
 * **No push notifications.** See above: the polling above is the closest a third

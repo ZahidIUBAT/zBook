@@ -25,6 +25,8 @@ public final class Prefs {
     public static final String AMOLED = "theme_amoled";
     public static final String USER_AGENT = "webview_user_agent";
     public static final String LAST_POLL = "notif_last_poll";
+    public static final String PIP = "playback_pip";
+    public static final String BACKGROUND_AUDIO = "playback_background_audio";
 
     private final SharedPreferences prefs;
 

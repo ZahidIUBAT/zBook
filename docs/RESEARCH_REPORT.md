@@ -355,8 +355,17 @@ install over the previous build because the signing key never changes.
    `BlockRules` was extracted from `Net` so the filter's decisions are pure Java
    and unit-tested (nine cases: look-alike hosts, the page never blocking itself,
    uploads passing, beacons still dying).
-6. **Next:** multi-account, PiP/lock-screen audio, and a live version of the
-   diagnostics (per-feature counts measured against the real site).
+6. ~~Picture-in-picture and background audio~~ — **done in v0.6**: the page
+   reports its own playback through the bridge (`play`/`pause`/`ended` events in
+   `block.js`, no polling), which drives `setAutoEnterEnabled` and an explicit
+   `onUserLeaveHint` entry for launchers that do not implement the former. The PiP
+   window carries a Pause action and hides the floating menu. Background audio is
+   a `mediaPlayback` foreground service with its own notification, **off by
+   default** because most people want a page to stop when they leave it. Both
+   declarations are asserted by an instrumented test — a missing manifest
+   attribute is the failure mode neither the compiler nor a human sees.
+7. **Next:** multi-account, and a live version of the diagnostics (per-feature
+   counts measured against the real site).
 
 ---
 

@@ -396,6 +396,48 @@
 
   window.__zbookSweep = sweep;
 
+  // ---------------------------------------------------------------------- media
+  //
+  // The app has to know whether something is playing: that is what decides
+  // whether pressing Home means "keep watching in a small window" or "pause".
+  // Events only — a poll would cost more than the feature is worth.
+
+  var mediaPlaying = false;
+
+  function refreshMedia() {
+    var playing = false;
+    try {
+      var nodes = document.querySelectorAll('video, audio');
+      for (var i = 0; i < nodes.length && !playing; i++) {
+        var m = nodes[i];
+        if (!m.paused && !m.ended && m.readyState >= 2) playing = true;
+      }
+    } catch (e) {
+      playing = false;
+    }
+    if (playing === mediaPlaying) return;
+    mediaPlaying = playing;
+    try {
+      if (window.zbookBridge && window.zbookBridge.media) window.zbookBridge.media(playing);
+    } catch (e) { /* the bridge is an optimisation, never a dependency */ }
+  }
+
+  // Used by the picture-in-picture action and the notification.
+  window.__zbookMediaPause = function () {
+    try {
+      var nodes = document.querySelectorAll('video, audio');
+      for (var i = 0; i < nodes.length; i++) {
+        if (!nodes[i].paused) nodes[i].pause();
+      }
+    } catch (e) { /* nothing playing */ }
+  };
+
+  var MEDIA_EVENTS = ['play', 'playing', 'pause', 'ended', 'emptied', 'abort'];
+  for (var e = 0; e < MEDIA_EVENTS.length; e++) {
+    document.addEventListener(MEDIA_EVENTS[e], refreshMedia, true);
+  }
+  document.addEventListener('visibilitychange', refreshMedia);
+
   // ------------------------------------------------------------------ long press
   //
   // The app's long-press menu needs to know which picture is under the finger.

@@ -48,4 +48,13 @@
     <string name="settings_amoled">AMOLED black</string>
     <string name="settings_amoled_desc">True black instead of near-black: on an OLED panel those pixels switch off. Changes zBook\'s own chrome; Facebook\'s pages keep their colours.</string>
     <string name="call_speaker_only_in_call">Speaker applies to a call. Start the call first.</string>
+    <string name="audio_channel_name">Background audio</string>
+    <string name="audio_channel_desc">Shown while a video keeps playing after you leave zBook.</string>
+    <string name="audio_playing_title">Audio still playing</string>
+    <string name="audio_playing_body">Tap to return to zBook, or pause here.</string>
+    <string name="audio_pause">Pause</string>
+    <string name="settings_pip">Picture in picture</string>
+    <string name="settings_pip_desc">Pressing Home while a video plays keeps it in a small window instead of pausing it.</string>
+    <string name="settings_background_audio">Keep audio playing in the background</string>
+    <string name="settings_background_audio_desc">Without this, leaving the app pauses the page — which is what most people expect. With it, a notification appears and the audio continues.</string>
 </resources>
