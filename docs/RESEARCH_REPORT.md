@@ -271,9 +271,9 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.5.0** carries exactly one
-  asset, `zBook-0.5.0.apk`, **161 KB**. Earlier: v0.4.0 (158 KB), v0.3.0
-  (146 KB), v0.2.0 (137 KB). Earlier: v0.3.0 (146 KB), v0.2.0
+* `Build and release APK` completed green. Release **v0.6.0** carries exactly one
+  asset, `zBook-0.6.0.apk`, **167 KB**. Earlier: v0.5.0 (161 KB), v0.4.0
+  (158 KB), v0.3.0 (146 KB), v0.2.0 (137 KB). Earlier: v0.3.0 (146 KB), v0.2.0
   (137 KB), v0.1.1, v0.1.0.
 * The build now also refuses to publish an APK whose manifest has drifted: it
   asserts `minSdk 34`, six permissions the features depend on, and the presence of
@@ -294,13 +294,15 @@ install over the previous build because the signing key never changes.
 * The pipeline verifies its own output: `apksigner verify` must show the project
   key (not `CN=Android Debug`) and `aapt2` must show the APK is not debuggable,
   or the job fails.
-* `Launch smoke test` booted an **Android 14 emulator** and ran **two**
-  instrumented tests, both green:
+* `Launch smoke test` booted an **Android 14 emulator** and ran **three**
+  instrumented tests, all green:
   1. `LaunchSmokeTest` — the app opens and is still alive four seconds later (the
      question the previous build in this repository failed).
   2. `SelfTestInstrumentedTest` — every blocker selector still matches the
      fixture markup, ten rows, including the control that must stay visible.
-  The workflow asserts on the JUnit XML (tests ≥ 2, failures = 0, errors = 0), so
+  3. `PlaybackDeclaredTest` — the background-audio service really is typed
+     `mediaPlayback`, and the page's play/pause events reach the app's state.
+  The workflow asserts on the JUnit XML (tests ≥ 3, failures = 0, errors = 0), so
   "the emulator step was green" can never be mistaken for "the tests ran".
 * The self-test was also hardened after a CI run showed the race it was hiding:
   whether the sweep has run by `onPageFinished` is up to the WebView provider, so
