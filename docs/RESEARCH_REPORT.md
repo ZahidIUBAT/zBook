@@ -616,7 +616,45 @@ bar is gone, because the bottom bar already is that shortcut.
 
 ---
 
-## 13. Sources
+## 13. v0.12.0 — a rule that cannot be wrong, and motion
+
+**The same ad survived a fifth time.** Five releases went into inferring, from a
+screenshot, what Facebook's markup means. v0.12.0 stops inferring and adds the one
+rule that cannot be wrong, because its input comes from the person looking at the
+screen: **long-press a post** and the sheet offers
+
+* **Hide this post** — gone now, for this page load;
+* **Hide posts from <name>** — remembered in the settings file, applied by the
+  script on every page from then on, and undoable in **Settings → The app** with
+  the count on the row.
+
+The post's author path (`/liberate.labs`) is the key: it is the link the post's
+own header points at, it survives reloads, and silencing a page is what a person
+actually means when they say "I never want to see this again". The bridge call
+that used to carry only a media URL now carries the unit's author as well, so the
+same gesture serves both purposes.
+
+Automatic detection did get one more fix: the label on that ad reads
+`Ad · Worldwide audience` — the globe's tooltip is part of the text — so the
+text-node walker now accepts up to sixty characters and the label scan up to
+twelve children. But the honest summary is that v0.12.0 ships the manual answer
+because the automatic one kept being one redesign behind.
+
+**Motion.** A sheet now rises 170 ms instead of appearing, the Messages screen
+180 ms, a page fades in over 180 ms, and a settings row presses back. Small, and
+the point of all of them is the same: a screen that moves reads as an app, a screen
+that blinks reads as a page load.
+
+**The white band and the flicker.** The band was Facebook painting cards with an
+inline `background: #fff` that no class-based rule could reach; AMOLED now
+repaints those to `#0c0c0c`, near-black so a card still reads as a card. The
+flicker while scrolling is Facebook's own re-render followed by our hide pass, and
+it cannot be removed from outside the page. Caching cannot fix the rest either:
+the screenshots that reported it were taken at 0.4–0.5 KB/s.
+
+---
+
+## 14. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
