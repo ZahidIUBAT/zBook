@@ -271,8 +271,8 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.4.0** carries exactly one
-  asset, `zBook-0.4.0.apk`, **158 KB**. Earlier: v0.3.0 (146 KB), v0.2.0
+* `Build and release APK` completed green. Release **v0.5.0** carries exactly one
+  asset, `zBook-0.5.0.apk`. Earlier: v0.4.0 (158 KB). Earlier: v0.3.0 (146 KB), v0.2.0
   (137 KB), v0.1.1, v0.1.0.
 * Two of the twenty-seven unit tests earned their place during this release by
   failing first: the filter let a POSTed `/tr` beacon through, and the filter's
@@ -353,7 +353,48 @@ install over the previous build because the signing key never changes.
 
 ---
 
-## 7. Sources
+## 7. Audit (v0.5.0): what was actually wrong
+
+The whole tree was re-read against four questions: does each feature really work
+on a phone, can a page or a URL make the app leak something, does anything run
+when nobody is looking, and does the build prove any of it.
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 1 | **critical** | `RECEIVE_BOOT_COMPLETED` was never declared. `JobScheduler` refuses `setPersisted(true)` without it, so `Poll.schedule` threw `IllegalArgumentException` on every device, the catch swallowed it, and notification polling **never ran at all** — the feature looked shipped and did nothing | permission declared; CI now asserts it on the APK |
+| 2 | high | a messages notification opened `m.facebook.com/messages/` — the page whose entire content is "install Messenger". `loadIntent` returned before the `/messages` router | every entry point (notification, link, `fb://`) goes through one router |
+| 3 | high | `DownloadManager` was handed the Facebook login cookie for *any* download URL a page produced | cookie only for `facebook.com` hosts, same rule as the picture saver |
+| 4 | medium | the polling job asked `WebSettings.getDefaultUserAgent` on a `JobService` thread — that initialises a WebView off the main thread | the real string is remembered when the app creates its WebView; the job reads the pref and never touches a WebView |
+| 5 | medium | `Bridge.hidden()` wrote `SharedPreferences` once per hidden post — twenty commits per sweep on a busy feed | counted in memory, flushed when the app goes to the background or every 40 |
+| 6 | medium | `CallService.start` could throw `ForegroundServiceStartNotAllowedException` on Android 14 if the app was not visible | logged and ignored; the call continues while the screen is on |
+| 7 | low | the Speaker button changed the phone's global audio routing outside a call | it explains itself instead |
+| 8 | low | `block.js` walked the DOM every 1.5 s even with the page hidden | the timer and the observer both skip hidden pages; one sweep runs on return |
+| 9 | low | `block.js` (20 KB) was read from assets during the first page load | preloaded on a background thread in `Application.onCreate` |
+| 10 | low | call detection matched `rtc` anywhere in a URL (`…/particles…`) | matches `/rtc` as a path |
+
+Two of these were only found because the build now asks the artefact questions
+instead of the source: the missing permission and the asset that would silently
+stop blocking if packaging ever dropped it.
+
+### Tuned for this phone (Redmi Note 13 Pro 5G, HyperOS 3, Android 14)
+
+* **Catch-up poll.** HyperOS postpones or drops periodic jobs; the app now runs a
+  silent check when it is opened and the last one is more than 30 minutes old, so
+  the stored counts stay honest even when the system starves the job.
+* **Diagnostics says why.** Menu → Diagnostics → Notifications shows whether the
+  job is scheduled, how long ago the last check ran, whether the WebView user
+  agent is cached and whether the notification permission is granted — and it
+  names the two HyperOS settings the app cannot read (Autostart, "No
+  restrictions").
+* **AMOLED.** True `#000000` chrome; the WebView background follows the palette,
+  so the gap between pages is off rather than near-black.
+* **Static cost.** No polling timers, no background DOM walking, batched counter
+  writes, no foreground service outside a call. The app does nothing between page
+  loads except one HTTPS request every 15 minutes.
+
+---
+
+## 8. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

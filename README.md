@@ -73,6 +73,11 @@ This is polling, so it is never instant: Meta's servers only push to Meta's own
 apps. It is in no way hidden — the switch is in Settings, and Diagnostics has a
 **Check notifications now** button that reports exactly what the poll sees.
 
+HyperOS postpones background jobs, so opening the app also refreshes a check that
+is more than half an hour old. Diagnostics → Notifications states whether the job
+is scheduled and how long ago the last check ran — the two facts that answer "why
+was I not told?".
+
 ## Pictures and links
 
 Long-press a picture for **Save image** and **Copy image address**; long-press a
