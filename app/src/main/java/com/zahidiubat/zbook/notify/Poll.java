@@ -162,15 +162,17 @@ public final class Poll {
         }
 
         Map<Counts.Kind, Integer> now = Counts.parse(html);
+        java.util.Set<Counts.Kind> present = Counts.tabsPresent(html);
         if (now.isEmpty()) {
             return new Report(true, false, Collections.emptyMap(), "No counters on the page.");
         }
 
-        if (alert) apply(context, now);
+        if (alert) apply(context, now, present);
         return new Report(true, true, now, "ok");
     }
 
-    private static void apply(Context context, Map<Counts.Kind, Integer> now) {
+    private static void apply(Context context, Map<Counts.Kind, Integer> now,
+                              java.util.Set<Counts.Kind> present) {
         SharedPreferences store = context.getSharedPreferences(STORE, Context.MODE_PRIVATE);
         boolean primed = store.getBoolean("primed", false);
 
@@ -179,12 +181,18 @@ public final class Poll {
             before.put(kind, store.getInt(kind.tab, 0));
         }
 
-        // A tab with nothing unread carries no "N new" at all, so absence means
-        // zero here — not "unknown". "Unknown" was already handled above, by the
-        // check that the page was the mobile site at all.
+        // Two different absences. A tab that is on the page and carries no "N new"
+        // has nothing unread: that is a real zero, and a notification for it should
+        // go. A tab that is not on the page at all is unknown: keep what we had and
+        // leave its notification alone, because we did not see it — and never infer
+        // a zero from a missing element.
         Map<Counts.Kind, Integer> complete = new EnumMap<>(Counts.Kind.class);
         for (Counts.Kind kind : Counts.Kind.values()) {
-            complete.put(kind, now.containsKey(kind) ? now.get(kind) : 0);
+            if (!present.contains(kind)) {
+                complete.put(kind, before.containsKey(kind) ? before.get(kind) : 0);
+            } else {
+                complete.put(kind, now.containsKey(kind) ? now.get(kind) : 0);
+            }
         }
 
         Map<Counts.Kind, Counts.Action> actions = Counts.decide(before, complete, primed);
@@ -203,8 +211,12 @@ public final class Poll {
         }
 
         SharedPreferences.Editor editor = store.edit();
-        for (Map.Entry<Counts.Kind, Integer> entry : complete.entrySet()) {
-            editor.putInt(entry.getKey().tab, entry.getValue());
+        for (Counts.Kind kind : Counts.Kind.values()) {
+            // Only a tab we saw may be written: an unseen tab must not have its
+            // stored count replaced by a value we inferred.
+            if (!present.contains(kind)) continue;
+            Integer value = complete.get(kind);
+            if (value != null) editor.putInt(kind.tab, value);
         }
         editor.putBoolean("primed", true);
         editor.apply();

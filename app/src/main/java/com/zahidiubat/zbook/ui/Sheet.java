@@ -48,7 +48,9 @@ public final class Sheet {
         final Dialog dialog = new Dialog(activity);
         LinearLayout box = Ui.column(activity);
         box.setBackground(topRounded(activity, Ui.SURFACE, 22));
-        box.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 24));
+        // Bottom padding arrives from the window insets instead (see below): a fixed
+        // 24 dp sat under the gesture bar and behind the keyboard.
+        Ui.inset(box, 0, 8, 0, 24);
 
         if (title != null && !title.isEmpty()) {
             TextView header = Ui.text(activity, title, 12, Ui.TEXT_DIM, true);
@@ -71,6 +73,9 @@ public final class Sheet {
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             window.setGravity(Gravity.BOTTOM);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                window.setDecorFitsSystemWindows(false);
+            }
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(0.55f);

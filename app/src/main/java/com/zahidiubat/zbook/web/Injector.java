@@ -29,6 +29,19 @@ import java.util.Set;
 public final class Injector {
 
     private static final String TAG = "zBook/Inject";
+
+    /**
+     * Where the blocker may run, as document-start origins.
+     *
+     * <p>It was {@code "*"} — every page, including whatever a link dragged into
+     * this WebView. Facebook and Messenger only; anything else is opened outside.
+     */
+    private static final java.util.List<String> SCRIPTS_INTO =
+            java.util.Collections.unmodifiableList(java.util.Arrays.asList(
+                    "https://facebook.com",
+                    "https://*.facebook.com",
+                    "https://messenger.com",
+                    "https://*.messenger.com"));
     private static final String PREFIX = "window.zbook = {flags:";
     private static String script;
 
@@ -83,7 +96,7 @@ public final class Injector {
         String source = source(web.getContext(), flags, hiddenAtStart, amoled, profiles);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
-                WebViewCompat.addDocumentStartJavaScript(web, source, Collections.singleton("*"));
+                WebViewCompat.addDocumentStartJavaScript(web, source, SCRIPTS_INTO);
                 return;
             } catch (RuntimeException error) {
                 Log.w(TAG, "document-start registration refused, falling back", error);
@@ -141,15 +154,16 @@ public final class Injector {
     }
 
     /** JSON string quoting for the one value that comes from the user. */
+    /**
+     * A JSON string literal, produced by a JSON encoder.
+     *
+     * <p>This used to be hand-written, which meant it dropped a line feed instead of
+     * escaping it and knew nothing about U+2028/U+2029 — the two characters that end
+     * a JavaScript string but not a JSON one. Profile paths reach this function, and
+     * profile paths come from a page.
+     */
     private static String quote(String value) {
-        StringBuilder out = new StringBuilder("\"");
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c == '"' || c == '\\') out.append('\\');
-            if (c == '\n') continue;
-            out.append(c);
-        }
-        out.append('"');
-        return out.toString();
+        if (value == null) return "\"\"";
+        return org.json.JSONObject.quote(value);
     }
 }

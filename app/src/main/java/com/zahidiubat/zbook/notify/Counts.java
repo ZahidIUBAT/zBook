@@ -94,6 +94,28 @@ public final class Counts {
         return found;
     }
 
+    /**
+     * Which tabs the page actually rendered.
+     *
+     * <p>This is the difference between "no unread messages" and "the messages tab
+     * is not on this page at all". Both produce no "N new" match, so a parser that
+     * treats absence as zero will clear a notification the moment Facebook changes
+     * one tab's markup — and will never clear one when every count really reaches
+     * zero, because an empty map reads as "no information".
+     */
+    public static java.util.Set<Kind> tabsPresent(String html) {
+        java.util.Set<Kind> present = java.util.EnumSet.noneOf(Kind.class);
+        if (html == null || html.isEmpty()) return present;
+        String text = html.replaceAll(BIDI, "");
+        for (Kind kind : Kind.values()) {
+            if (Pattern.compile("aria-label=\\"" + kind.tab + "[\",]",
+                    Pattern.CASE_INSENSITIVE).matcher(text).find()) {
+                present.add(kind);
+            }
+        }
+        return present;
+    }
+
     /** True when the page is the mobile site's shell rather than a login/error page. */
     public static boolean looksLikeMobileSite(String html) {
         return html != null && (html.contains("role=\"tablist\"") || html.contains("role='tablist'"));

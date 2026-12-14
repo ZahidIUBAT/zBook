@@ -457,7 +457,8 @@
       // Measured once. Facebook re-renders by building new nodes; re-measuring the
       // same ones every sweep is exactly the kind of work that makes a slow phone
       // feel slow.
-      if (node.getAttribute('data-zbook-scanned') === '1') continue;
+      if (node.getAttribute('data-zbook-scanned') === '1'
+          && node.getAttribute('data-zbook-pale') !== 'recheck') continue;
       node.setAttribute('data-zbook-scanned', '1');
       var pale = false;
       try {
@@ -590,23 +591,49 @@
   }
 
   /** True when the button, or the unit around it, points off Facebook. */
+  /**
+   * True when the button itself leaves Facebook.
+   *
+   * <p>It used to scan every anchor in the story, which meant an ordinary post that
+   * shared a link was sponsored the moment its caption also said "Shop now". The
+   * button is the thing that carries the call to action, so the button is what is
+   * checked. Hosts are compared after parsing, not by substring: "facebook.com.evil"
+   * contains "facebook.com" and is not Facebook.
+   */
   function outboundIn(node, unit) {
-    if (isOutbound(node.getAttribute && node.getAttribute('href'))) return true;
-    var links = unit.querySelectorAll('a[href]');
-    for (var i = 0; i < links.length; i++) {
-      if (isOutbound(links[i].getAttribute('href'))) return true;
+    var own = node.getAttribute && node.getAttribute('href');
+    if (isOutbound(own)) return true;
+    var inner = node.querySelectorAll('a[href]');
+    for (var i = 0; i < inner.length && i < 3; i++) {
+      if (isOutbound(inner[i].getAttribute('href'))) return true;
     }
     return false;
   }
 
   function isOutbound(href) {
     if (!href) return false;
-    if (href.indexOf('https://l.facebook.com/l.php') === 0) return true;
-    if (href.indexOf('https://lm.facebook.com/l.php') === 0) return true;
-    if (href.charAt(0) === '/' || href.charAt(0) === '#') return false;
-    if (href.indexOf('http://') !== 0 && href.indexOf('https://') !== 0) return false;
-    return href.indexOf('facebook.com') === -1 && href.indexOf('fbcdn.net') === -1
-      && href.indexOf('messenger.com') === -1;
+    if (href.charAt(0) === '#' || href.charAt(0) === '/') return false;
+    var url;
+    try {
+      url = new URL(href, location.href);
+    } catch (e) {
+      return false;
+    }
+    if (url.protocol !== 'https:') return false;
+    var host = (url.hostname || '').toLowerCase();
+    if (!host) return false;
+    // Facebook's own redirector is an outbound link: l.php?u=… .
+    if (host === 'l.facebook.com' || host === 'lm.facebook.com' || host === 'l.messenger.com') {
+      return true;
+    }
+    return !isFacebookHost(host);
+  }
+
+  function isFacebookHost(host) {
+    return host === 'facebook.com' || host.slice(-13) === '.facebook.com'
+      || host === 'fbcdn.net' || host.slice(-10) === '.fbcdn.net'
+      || host === 'messenger.com' || host.slice(-14) === '.messenger.com'
+      || host === 'fbsbx.com' || host.slice(-10) === '.fbsbx.com';
   }
 
   function hideReels() {
@@ -1131,7 +1158,7 @@
         var url = media && savable(media.url) ? media.url : '';
         var best = media && media.best && savable(media.best) ? media.best : url;
         window.zbookBridge.mediaContext(url, link, media ? media.video : false,
-          ctx.profile, ctx.name, best);
+          ctx.profile, ctx.name, best, media ? media.url : '');
       }
     } catch (e) { /* the bridge is optional */ }
   }
@@ -1145,6 +1172,12 @@
   }
 
   document.addEventListener('touchstart', function (event) {
+    // A second finger ends any pending press: this is a pinch or a scroll, not a
+    // long press. It used to return early and leave the timer armed.
+    if (event.touches && event.touches.length > 1) {
+      cancelPress();
+      return;
+    }
     if (!event.touches || event.touches.length !== 1) return;
     var target = event.target;
     pressOrigin = { x: event.touches[0].clientX, y: event.touches[0].clientY };
@@ -1174,13 +1207,28 @@
       try { installLinkHygiene(); } catch (e) { /* ignore */ }
     }
     try {
-      var observer = new MutationObserver(function () {
+      var observer = new MutationObserver(function (records) {
         // A hidden page has nothing to hide: the sweep would walk the whole DOM
         // for a feed nobody is looking at.
         if (document.hidden) return;
+        // A re-render that only changes a class or an inline style can turn a
+        // black card pale again. Unmark the changed node so the blackout pass
+        // measures it once more, then sweep.
+        for (var i = 0; i < records.length; i++) {
+          var record = records[i];
+          if (record.type !== 'attributes' || !record.target) continue;
+          if (record.target.getAttribute('data-zbook-pale') !== '1') continue;
+          record.target.removeAttribute('data-zbook-pale');
+          record.target.removeAttribute('data-zbook-scanned');
+        }
         sweep();
       });
-      observer.observe(ROOT, { childList: true, subtree: true });
+      observer.observe(ROOT, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'style']
+      });
     } catch (e) { /* no observer: the interval below still runs */ }
 
     // A slow safety net: Facebook occasionally replaces whole subtrees without
@@ -1199,12 +1247,14 @@
     sweep();
   }
 
+  // Nothing is hidden until the document has been parsed and laid out.
+  //
+  // This used to sweep immediately and then call start(), which swept again — the
+  // exact "hide before layout" defect the project wrote down as a lesson in v0.1.0
+  // and then reintroduced. A zero-height rectangle is not evidence that a node is
+  // safe to hide.
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', start, { once: true });
-    // Do not wait for the document to finish before the first pass: the ad rows
-    // are usually in the first chunk of markup.
-    sweep();
-    start();
   } else {
     start();
   }

@@ -107,16 +107,49 @@ public final class Urls {
      * a per-link identifier that tells Facebook where the tap came from.
      */
     public static String unwrap(String url) {
+        return unwrap(url, 0, new LinkedHashSet<String>());
+    }
+
+    /**
+     * Bounded on purpose: a page can hand us {@code l.php?u=…l.php?u=…} as deep as
+     * it likes, and an unbounded recursion ends in a StackOverflowError on a phone.
+     * Four hops is more than Facebook's own redirector ever produces.
+     */
+    private static String unwrap(String url, int depth, Set<String> seen) {
         if (url == null) return null;
+        if (depth >= 4 || !seen.add(url)) return url;
         Uri uri = Uri.parse(url);
         String host = uri.getHost();
         if (host == null) return url;
         String h = host.toLowerCase(Locale.ROOT);
         if (h.equals("l.facebook.com") || h.equals("lm.facebook.com") || h.equals("l.messenger.com")) {
             String target = uri.getQueryParameter("u");
-            if (target != null && !target.isEmpty()) return unwrap(target);
+            if (target != null && !target.isEmpty()) return unwrap(target, depth + 1, seen);
         }
         return url;
+    }
+
+    /**
+     * May this address be loaded into the WebView that owns the zBook bridge?
+     *
+     * <p>That WebView has native code behind it and a script injected at document
+     * start. An exported activity accepting an arbitrary {@code EXTRA_OPEN_URL}
+     * would let any installed app put its own page in front of both, so the test
+     * is a host allow-list, not a scheme check.
+     */
+    public static boolean isTrustedWeb(String url) {
+        if (url == null) return false;
+        String trimmed = url.trim();
+        if (trimmed.isEmpty()) return false;
+        Uri uri;
+        try {
+            uri = Uri.parse(trimmed);
+        } catch (RuntimeException error) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || !scheme.equalsIgnoreCase("https")) return false;
+        return staysInside(uri.getHost());
     }
 
     /**

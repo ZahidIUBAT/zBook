@@ -41,8 +41,20 @@ public final class Playback {
         web = new WeakReference<>(view);
     }
 
+    /**
+     * Forget the view and its state together.
+     *
+     * <p>Leaving {@code playing} true after a detach meant a rebuilt WebView could
+     * inherit "still playing" from a page that no longer exists — and keep the
+     * picture-in-picture and background-audio logic alive with it.
+     */
     public static void detach() {
         web = new WeakReference<>(null);
+        if (playing) {
+            playing = false;
+            final Listener current = listener;
+            if (current != null) MAIN.post(() -> current.onPlaybackChanged(false));
+        }
     }
 
     public static void setListener(Listener value) {

@@ -19,6 +19,27 @@ import java.util.Map;
  */
 public class CountsTest {
 
+    @Test
+    public void aTabWithoutABadgeIsPresentAndCountsZero() {
+        String html = "<div role=\"tablist\">"
+                + "<div role=\"tab\" aria-label=\"messages\">Messages</div>"
+                + "<div role=\"tab\" aria-label=\"notifications, 2 new, 2 of 6\">Alerts</div>"
+                + "</div>";
+        java.util.Set<Counts.Kind> present = Counts.tabsPresent(html);
+        assertTrue(present.contains(Counts.Kind.MESSAGES));
+        assertTrue(present.contains(Counts.Kind.NOTIFICATIONS));
+        // Not on the page at all: unknown, not zero.
+        assertFalse(present.contains(Counts.Kind.FRIENDS));
+        assertEquals(Integer.valueOf(2), Counts.parse(html).get(Counts.Kind.NOTIFICATIONS));
+        assertFalse(Counts.parse(html).containsKey(Counts.Kind.MESSAGES));
+    }
+
+    @Test
+    public void aLoginPageHasNoTabs() {
+        assertTrue(Counts.tabsPresent("<html><body>Log in to Facebook</body></html>").isEmpty());
+        assertTrue(Counts.tabsPresent(null).isEmpty());
+    }
+
     // Shaped like the tab bar of m.facebook.com: an aria-label per tab, the
     // unread part present only when there is something unread, and bidi marks
     // around the label.

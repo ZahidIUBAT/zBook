@@ -54,14 +54,19 @@ public final class DiagnosticsActivity extends Activity {
         super.onCreate(savedInstanceState);
         Ui.applyTheme(this);
         prefs = new Prefs(this);
-        setContentView(build());
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
+        View root = build();
+        setContentView(root);
+        Ui.inset(root, 0, 0, 0, 0);
         runSelfTest();
     }
 
     private View build() {
         LinearLayout page = Ui.column(this);
         page.setBackgroundColor(Ui.BG);
-        page.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 40));
+        page.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 24));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);

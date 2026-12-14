@@ -57,6 +57,7 @@
     <string name="menu_hide_profile_done">Hidden. Undo in Settings → The app.</string>
     <string name="restore_pages_desc">Brings back every page you silenced with a long press.</string>
     <string name="restore_pages_done">Restored. The feed reloads when you go back.</string>
+    <string name="media_copy_stream">Copy stream address (cannot be saved as one file)</string>
     <string name="media_copy_link">Copy link</string>
     <string name="media_open_browser">Open in browser</string>
     <string name="media_saving">Saving…</string>

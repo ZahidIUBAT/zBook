@@ -32,8 +32,8 @@ public final class Bridge {
          * @param name     the post author's name as rendered, or ""
          * @param bestUrl  the same file asked for at full size, or "" for none
          */
-        void onMedia(String mediaUrl, String linkUrl, boolean video, String profile, String name,
-                     String bestUrl);
+        void onMedia(android.webkit.WebView source, String mediaUrl, String linkUrl, boolean video,
+                     String profile, String name, String bestUrl, String streamUrl);
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -55,9 +55,12 @@ public final class Bridge {
     private static final int FLUSH_AT = 40;
 
     private final Prefs prefs;
+    /** The view this bridge belongs to; every callback carries it back. */
+    private final java.lang.ref.WeakReference<android.webkit.WebView> owner;
 
-    public Bridge(Prefs prefs) {
+    public Bridge(Prefs prefs, android.webkit.WebView view) {
         this.prefs = prefs;
+        this.owner = new java.lang.ref.WeakReference<>(view);
     }
 
     @JavascriptInterface
@@ -84,11 +87,20 @@ public final class Bridge {
      * before fetching anything.
      */
     @JavascriptInterface
+    /**
+     * @param streamUrl the page's own media address when it cannot be saved as one
+     *                  file (an HLS/DASH manifest or a blob), for "copy address"
+     */
     public void mediaContext(String mediaUrl, String linkUrl, boolean video,
-                             String profile, String name, String bestUrl) {
+                             String profile, String name, String bestUrl, String streamUrl) {
         final MediaListener listener = mediaListener;
         if (listener == null) return;
-        MAIN.post(() -> listener.onMedia(mediaUrl, linkUrl, video, profile, name, bestUrl));
+        // The view that asked is part of the message: the app has a feed, a Messages
+        // layer and a call window, and acting on the wrong one is how a long-press in
+        // the layer hid a post in the feed.
+        final android.webkit.WebView source = owner == null ? null : owner.get();
+        MAIN.post(() -> listener.onMedia(source, mediaUrl, linkUrl, video, profile, name,
+                bestUrl, streamUrl));
     }
 
     @JavascriptInterface

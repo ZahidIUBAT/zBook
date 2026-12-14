@@ -59,6 +59,33 @@ public final class Ui {
         activity.getWindow().setNavigationBarColor(BG);
     }
 
+    /**
+     * Pads a root view for the status bar, the cutout and the keyboard.
+     *
+     * <p>The feed and the Messages layer have done this since v0.11.0; Settings,
+     * Diagnostics and the sheet still used fixed padding, which is why the bottom
+     * of the sheet could sit under the gesture bar and the top of Diagnostics under
+     * the status bar. One helper, applied at the root of every surface.
+     */
+    public static void inset(final View root, final float baseLeft, final float baseTop,
+                             final float baseRight, final float baseBottom) {
+        if (root == null) return;
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars()
+                            | android.view.WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+            Context context = view.getContext();
+            int left = dp(context, baseLeft) + bars.left;
+            int top = dp(context, baseTop) + bars.top;
+            int right = dp(context, baseRight) + bars.right;
+            int bottom = dp(context, baseBottom) + Math.max(bars.bottom, ime.bottom);
+            view.setPadding(left, top, right, bottom);
+            return insets;
+        });
+        root.requestApplyInsets();
+    }
+
     public static int dp(Context context, float value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }

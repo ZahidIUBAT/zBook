@@ -44,6 +44,10 @@ public final class MediaSaver {
     private static final String TAG = "zBook/Save";
     private static final long MAX_BYTES = 64L * 1024 * 1024;
     private static final int MAX_REDIRECTS = 4;
+
+    /** Two saves at a time: a tap is a person, and three taps are still a person. */
+    private static final java.util.concurrent.ExecutorService SAVES =
+            java.util.concurrent.Executors.newFixedThreadPool(2);
     private static final String FACEBOOK_HOME = "https://www.facebook.com/";
 
     /** Reported on the caller's thread, which is <b>not</b> the UI thread. */
@@ -73,13 +77,14 @@ public final class MediaSaver {
         final Context app = context.getApplicationContext();
         final String agent = userAgent == null ? "Mozilla/5.0" : userAgent;
         final String[] candidates = candidates(url, fallback);
-        new Thread(() -> {
+        SAVES.execute(() -> {
             String message = "There was nothing to save.";
             for (String candidate : candidates) {
                 try {
                     Saved result = download(app, candidate, agent);
                     if (listener != null) {
-                        listener.done(true, "Saved to " + result.folder + " as " + result.name);
+                        listener.done(true, "Saved to " + result.folder + " as " + result.name
+                                + " (" + (result.bytes / 1024) + " KB)");
                     }
                     return;
                 } catch (IOException error) {
@@ -91,7 +96,7 @@ public final class MediaSaver {
                 }
             }
             if (listener != null) listener.done(false, message);
-        }, "zbook-save").start();
+        });
     }
 
     private static String[] candidates(String url, String fallback) {
@@ -129,6 +134,46 @@ public final class MediaSaver {
         }
     }
 
+    /**
+     * Where a save is allowed to fetch from.
+     *
+     * <p>The address comes from the page, and the page is Facebook — but "the page
+     * said so" is not a security boundary. A media URL that pointed at a router, a
+     * local server or an arbitrary host would turn a long-press into a request the
+     * app makes on someone else's behalf. Meta's media families only, HTTPS only.
+     */
+    /** True when a page-supplied address may be fetched: https, allowed host, no port. */
+    public static boolean isAllowedMediaUrl(String url) {
+        if (url == null) return false;
+        try {
+            requireAllowed(new URL(url));
+            return true;
+        } catch (IOException | RuntimeException error) {
+            return false;
+        }
+    }
+
+    private static boolean isAllowedMediaHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        return h.equals("facebook.com") || h.endsWith(".facebook.com")
+                || h.equals("fbcdn.net") || h.endsWith(".fbcdn.net")
+                || h.equals("fbsbx.com") || h.endsWith(".fbsbx.com");
+    }
+
+    private static URL requireAllowed(URL url) throws IOException {
+        if (!"https".equalsIgnoreCase(url.getProtocol())) {
+            throw new IOException("Only https media addresses are saved.");
+        }
+        if (url.getUserInfo() != null) throw new IOException("That address carries credentials.");
+        int port = url.getPort();
+        if (port != -1 && port != 443) throw new IOException("That address uses an unexpected port.");
+        if (!isAllowedMediaHost(url.getHost())) {
+            throw new IOException("That address is not a Facebook media host.");
+        }
+        return url;
+    }
+
     private static Saved download(Context context, String url, String agent) throws IOException {
         if (url == null || url.isEmpty()) throw new IOException("There was no image to save.");
         String lower = url.toLowerCase(Locale.ROOT);
@@ -137,7 +182,7 @@ public final class MediaSaver {
         }
 
         String cookie = CookieManager.getInstance().getCookie(FACEBOOK_HOME);
-        URL current = new URL(url);
+        URL current = requireAllowed(new URL(url));
 
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             HttpURLConnection connection = (HttpURLConnection) current.openConnection();
@@ -156,7 +201,9 @@ public final class MediaSaver {
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String location = connection.getHeaderField("Location");
                     if (location == null) throw new IOException("The server sent an empty redirect.");
-                    current = new URL(current, location);
+                    // Every hop is checked, not just the first: a redirect is the
+                    // easiest way to leave an allow-list.
+                    current = requireAllowed(new URL(current, location));
                     continue;
                 }
                 if (code != 200) throw new IOException("Facebook answered " + code + ".");
@@ -174,8 +221,9 @@ public final class MediaSaver {
 
     private static Saved store(Context context, String url, String contentType, InputStream input)
             throws IOException {
+        InputStream buffered = input.markSupported() ? input : new java.io.BufferedInputStream(input);
         String name = MediaName.suggest(url, contentType, System.currentTimeMillis());
-        String mime = mimeOf(contentType, name);
+        String mime = mimeOf(buffered, contentType, name);
         boolean video = mime.startsWith("video/");
         Uri collection = video
                 ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
@@ -199,7 +247,7 @@ public final class MediaSaver {
         try {
             OutputStream out = resolver.openOutputStream(target);
             if (out == null) throw new IOException("The gallery would not open the file.");
-            try (InputStream in = input; OutputStream sink = out) {
+            try (InputStream in = buffered; OutputStream sink = out) {
                 byte[] buffer = new byte[16 * 1024];
                 int read;
                 while ((read = in.read(buffer)) > 0) {
@@ -220,16 +268,71 @@ public final class MediaSaver {
 
         ContentValues ready = new ContentValues();
         ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
-        resolver.update(target, ready, null, null);
+        int published = resolver.update(target, ready, null, null);
+        if (published != 1) {
+            // Still pending means invisible to the gallery: a row that says "saved"
+            // and a file nobody can open.
+            try {
+                resolver.delete(target, null, null);
+            } catch (RuntimeException ignored) {
+                // Nothing left to clean up.
+            }
+            throw new IOException("The gallery would not publish the file.");
+        }
         return new Saved(name, folder, total);
     }
 
-    private static String mimeOf(String contentType, String name) {
-        if (contentType != null) {
-            String type = contentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
-            if (type.startsWith("image/") || type.startsWith("video/")) return type;
+    /**
+     * The type of the bytes, or a refusal.
+     *
+     * <p>{@code mimeOf} used to fall back to the file extension when the server sent
+     * no type — so a login page or an error document could be written to the gallery
+     * as {@code .jpg}. A declared type must be a media type; an absent one is
+     * sniffed from the first bytes, and an unknown body is refused rather than
+     * guessed.
+     */
+    private static String mimeOf(InputStream input, String contentType, String name)
+            throws IOException {
+        String declared = contentType == null ? "" : contentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
+        if (!declared.isEmpty()) {
+            if (declared.startsWith("image/") || declared.startsWith("video/")) return declared;
+            throw new IOException("The server sent " + declared + ", not an image or video.");
         }
-        return MediaName.mimeFor(name);
+        String sniffed = sniff(input);
+        if (sniffed != null) return sniffed;
+        throw new IOException("The server did not say what kind of file this is.");
+    }
+
+    /** The first bytes, classified. Null when they are none of the known signatures. */
+    private static String sniff(InputStream input) throws IOException {
+        if (!input.markSupported()) return null;
+        input.mark(24);
+        byte[] head = new byte[16];
+        int read = 0;
+        while (read < head.length) {
+            int step = input.read(head, read, head.length - read);
+            if (step < 0) break;
+            read += step;
+        }
+        input.reset();
+        if (read < 12) return null;
+
+        int b0 = head[0] & 0xFF;
+        int b1 = head[1] & 0xFF;
+        int b2 = head[2] & 0xFF;
+        if (b0 == 0xFF && b1 == 0xD8 && b2 == 0xFF) return "image/jpeg";
+        if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4E) return "image/png";
+        if (b0 == 0x47 && b1 == 0x49 && b2 == 0x46) return "image/gif";
+        if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && head[8] == 'W' && head[9] == 'E') {
+            return "image/webp";
+        }
+        if (head[4] == 'f' && head[5] == 't' && head[6] == 'y' && head[7] == 'p') {
+            // ISO base media: mp4, 3gp, m4a and HEIC all start this way.
+            char brand = (char) head[8];
+            return brand == 'h' || brand == 'm' ? "image/heic" : "video/mp4";
+        }
+        if (b0 == 0x1A && b1 == 0x45 && b2 == 0xDF) return "video/webm";
+        return null;
     }
 
     /** True for facebook.com and its subdomains; the cookie never leaves these. */

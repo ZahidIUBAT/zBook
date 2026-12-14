@@ -41,9 +41,9 @@ public interface Host {
 
     void leaveFullscreen();
 
-    void onRendererCrash();
+    void onRendererCrash(android.webkit.WebView failed);
 
-    void onLoadError();
+    void onLoadError(android.webkit.WebView failed);
 
     void download(String url, String userAgent, String contentDisposition, String mimeType, long length);
 }

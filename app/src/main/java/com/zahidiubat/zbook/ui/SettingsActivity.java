@@ -47,7 +47,7 @@ public final class SettingsActivity extends Activity {
 
         LinearLayout page = Ui.column(this);
         page.setBackgroundColor(Ui.BG);
-        page.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 40));
+        page.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 24));
 
         page.addView(topBar());
         page.addView(Ui.text(this, getString(R.string.settings_subtitle), 12.5f, Ui.TEXT_DIM, false));
@@ -104,8 +104,7 @@ public final class SettingsActivity extends Activity {
         page.addView(toggle(Prefs.PINCH_ZOOM, getString(R.string.settings_pinch_zoom),
                 "Allows zooming pages with two fingers.", false));
         page.addView(Ui.divider(this));
-        page.addView(toggle(Prefs.OPEN_EXTERNAL, getString(R.string.settings_open_external),
-                "A link to another site opens in your browser; a Facebook link stays here.", true));
+
 
         page.addView(Ui.header(this, "Look"));
         page.addView(Ui.toggleRow(this, getString(R.string.settings_amoled),
@@ -154,6 +153,11 @@ public final class SettingsActivity extends Activity {
         scroll.setFillViewport(true);
         scroll.addView(page);
         setContentView(scroll);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
+        // The status bar, the cutout and the keyboard, at the one root there is.
+        Ui.inset(scroll, 0, 0, 0, 0);
     }
 
     private View topBar() {

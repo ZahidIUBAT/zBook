@@ -21,6 +21,11 @@ public final class Prefs {
     public static final String DESKTOP_MODE = "layout_desktop";
     public static final String KEEP_SCREEN_ON_CALLS = "call_keep_screen_on";
     public static final String PINCH_ZOOM = "layout_pinch_zoom";
+    /**
+     * Retired: a non-Facebook link always opens in the browser now (see
+     * ZWebViewClient.route). Kept so an old install's stored value is not
+     * reinterpreted as some other switch.
+     */
     public static final String OPEN_EXTERNAL = "layout_open_external";
     public static final String HIDDEN_TOTAL = "stats_hidden";
     public static final String HIDDEN_PROFILES = "hidden_profiles";
@@ -106,7 +111,11 @@ public final class Prefs {
     public void addHiddenProfile(String path) {
         if (path == null) return;
         String clean = path.trim();
-        if (clean.isEmpty() || clean.length() > 120) return;
+        // A newline would smuggle a second entry into a newline-separated store, and
+        // anything that is not a plain path neither matches a link nor belongs here.
+        if (!clean.matches("/[A-Za-z0-9._/-]{1,100}") || clean.contains("..") || clean.contains("//")) {
+            return;
+        }
         Set<String> all = hiddenProfiles();
         if (!all.add(clean)) return;
         prefs.edit().putString(HIDDEN_PROFILES, join(all)).apply();

@@ -74,11 +74,11 @@ public final class ZWebViewClient extends WebViewClient {
                     }
                     return false; // load it here
                 }
-                if (host.prefs().get(Prefs.OPEN_EXTERNAL, true)) {
-                    host.openExternal(cleaned);
-                    return true;
-                }
-                view.loadUrl(cleaned);
+                // Always out. Loading a third-party page here used to be an option,
+                // but this WebView carries zbookBridge and the injected script, and
+                // a page can reach both from any frame — so the option is gone
+                // rather than merely discouraged.
+                host.openExternal(cleaned);
                 return true;
             }
             case "about":
@@ -136,13 +136,13 @@ public final class ZWebViewClient extends WebViewClient {
             // Kept for Diagnostics: a black screen with no text is either this or
             // a dead renderer, and the two need different answers.
             PageHealth.noteError(error.getDescription() + " — " + request.getUrl());
-            host.onLoadError();
+            host.onLoadError(view);
         }
     }
 
     @Override
     public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-        host.onRendererCrash();
+        host.onRendererCrash(view);
         // Returning true tells the framework we dealt with it. The WebView must
         // then be destroyed and replaced — touching it is what throws.
         return true;

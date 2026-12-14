@@ -99,7 +99,7 @@ public final class ZWebView extends WebView {
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, true);
 
-        web.addJavascriptInterface(new Bridge(prefs), "zbookBridge");
+        web.addJavascriptInterface(new Bridge(prefs, web), "zbookBridge");
         Injector.install(web, prefs);
         return web;
     }

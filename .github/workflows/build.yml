@@ -84,7 +84,7 @@ jobs:
           # seconds if it is wrong, long before R8 runs.
           ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleRelease \
             -PzbookVersionName="${{ steps.version.outputs.name }}" \
-            -PzbookVersionCode="${{ steps.version.outputs.version_code }}" \
+            -PzbookVersionCode="${{ steps.version.outputs.code }}" \
             2>&1 | tee build-output.log
 
       # A red unit test should say which assertion failed. Gradle's own output is
@@ -146,7 +146,12 @@ jobs:
           BUILD_TOOLS=$(ls -d "${ANDROID_HOME}"/build-tools/*/ | sort -V | tail -n 1)
           say "build-tools: $BUILD_TOOLS"
 
-          "${BUILD_TOOLS}apksigner" verify --print-certs "$APK" > /tmp/certs.txt 2>&1 || true
+          # Fatal on purpose. This used to end with "|| true", which meant an
+          # unsigned or malformed APK could pass verification and be published.
+          if ! "${BUILD_TOOLS}apksigner" verify --print-certs "$APK" > /tmp/certs.txt 2>&1; then
+            say "$(cat /tmp/certs.txt)"
+            fail "the APK does not verify"
+          fi
           say "$(cat /tmp/certs.txt)"
           grep -q "CN=Android Debug" /tmp/certs.txt && fail "signed with the debug key"
           say "signature: project key"
@@ -158,6 +163,13 @@ jobs:
           echo "$BADGING" | grep -q "application-debuggable" && fail "the APK is debuggable"
           echo "$BADGING" | grep -qi "sdkversion:'34'" || fail "minSdk is not 34"
           say "badging: not debuggable, minSdk 34"
+
+          WANT_CODE="${{ steps.version.outputs.code }}"
+          if [ -n "$WANT_CODE" ]; then
+            echo "$BADGING" | grep -q "versionCode='$WANT_CODE'" \
+              || fail "the APK versionCode is not $WANT_CODE"
+            say "badging: versionCode $WANT_CODE"
+          fi
 
           PERMISSIONS=$("${BUILD_TOOLS}aapt2" dump permissions "$APK" 2>&1 || true)
           echo "$PERMISSIONS" | tee -a "$LOG"

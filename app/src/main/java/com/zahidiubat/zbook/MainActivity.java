@@ -113,6 +113,7 @@ public final class MainActivity extends Activity implements Host {
     private FrameLayout content;
     private LinearLayout navBar;
     private LinearLayout layerNavBar;
+    private boolean pinchSnapshot;
     /** The Messages screen, kept alive between opens: recreating it cost a load. */
     private ZWebView cachedLayerWeb;
     /** The Speaker control: only meaningful while a call is running. */
@@ -179,6 +180,7 @@ public final class MainActivity extends Activity implements Host {
         ensureNotificationPermissionOnce();
 
         Bridge.setMediaListener(this::showMediaSheet);
+        pinchSnapshot = prefs.get(Prefs.PINCH_ZOOM, false);
         // Playback changes arrive from the page; both consumers are UI.
         Playback.setListener(playing -> {
             updatePip();
@@ -205,7 +207,10 @@ public final class MainActivity extends Activity implements Host {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent != null) loadIntent(intent);
+        if (intent != null) {
+            setIntent(intent);
+            loadIntent(intent);
+        }
     }
 
     /**
@@ -223,9 +228,18 @@ public final class MainActivity extends Activity implements Host {
             target = https != null ? https : raw;
         }
         if (target == null || target.isEmpty()) return;
+        target = Urls.unwrap(target);
 
         if (target.toLowerCase(Locale.ROOT).contains("/messages")) {
             openMessages();
+            return;
+        }
+        // This activity is exported: any installed app can hand us a URL, and the
+        // WebView it would land in owns a native bridge and a document-start script.
+        // Only Facebook and Messenger pages may load there; everything else goes to
+        // the browser, which has neither.
+        if (!Urls.isTrustedWeb(target)) {
+            openExternal(target);
             return;
         }
         if (web != null) web.loadUrl(target);
@@ -310,6 +324,16 @@ public final class MainActivity extends Activity implements Host {
     }
 
     private boolean settingsChanged() {
+        // Pinch zoom is applied in place: it changes a WebSettings flag, not the
+        // injected script, so rebuilding the WebView for it would be a page reload
+        // for nothing (and a reload is what makes the app feel like a browser).
+        boolean pinchNow = prefs.get(Prefs.PINCH_ZOOM, false);
+        if (pinchNow != pinchSnapshot) {
+            pinchSnapshot = pinchNow;
+            if (web != null) ZWebView.applyLayout(web, prefs, desktop);
+            if (layerWeb != null) ZWebView.applyLayout(layerWeb, prefs, desktop);
+            if (cachedLayerWeb != null) ZWebView.applyLayout(cachedLayerWeb, prefs, desktop);
+        }
         boolean desktopNow = prefs.get(Prefs.DESKTOP_MODE, false);
         Map<String, Boolean> flagsNow = prefs.allFeatures();
         if (desktopNow != desktop || !flagsNow.equals(flagsSnapshot)) {
@@ -1003,8 +1027,24 @@ public final class MainActivity extends Activity implements Host {
     }
 
     @Override
-    public void onRendererCrash() {
+    public void onRendererCrash(android.webkit.WebView failed) {
         PageHealth.noteCrash();
+        // Which view died decides what to rebuild. Rebuilding the feed because the
+        // Messages layer crashed leaves a dead layer on the screen and throws away a
+        // feed that was fine.
+        if (failed != null && failed != web) {
+            Log.w(TAG, "a layer's renderer died; closing the layer");
+            if (failed == layerWeb) closeLayer();
+            if (failed == cachedLayerWeb) {
+                try {
+                    failed.destroy();
+                } catch (RuntimeException ignored) {
+                    // Already torn down.
+                }
+                cachedLayerWeb = null;
+            }
+            return;
+        }
         String url = web != null ? web.getUrl() : (lastUrl != null ? lastUrl : null);
         Log.w(TAG, "WebView renderer died " + PageHealth.crashes() + "x; url=" + url);
 
@@ -1036,7 +1076,13 @@ public final class MainActivity extends Activity implements Host {
     }
 
     @Override
-    public void onLoadError() {
+    public void onLoadError(android.webkit.WebView failed) {
+        if (failed != null && failed != web) {
+            // A layer that failed to load is a layer problem, not a dead feed.
+            Log.w(TAG, "a layer failed to load");
+            closeLayer();
+            return;
+        }
         if (web != null) revealPage(web);
         showError();
     }
@@ -1047,6 +1093,12 @@ public final class MainActivity extends Activity implements Host {
         if (url == null || url.startsWith("blob:") || url.startsWith("data:")) {
             Toast.makeText(this, R.string.media_not_downloadable,
                     Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // Same rule as MediaSaver: the address comes from a page, and a page does
+        // not get to aim the downloader at an arbitrary host.
+        if (!MediaSaver.isAllowedMediaUrl(url)) {
+            Toast.makeText(this, R.string.media_not_downloadable, Toast.LENGTH_SHORT).show();
             return;
         }
         String guessed = URLUtil.guessFileName(url, contentDisposition, mimeType);
@@ -1082,8 +1134,12 @@ public final class MainActivity extends Activity implements Host {
      * a URL, and {@code data:}/{@code blob:}/{@code javascript:} have no business
      * reaching the downloader.
      */
-    private void showMediaSheet(String mediaUrl, String linkUrl, boolean video,
-                                String profile, String name, String bestUrl) {
+    private void showMediaSheet(android.webkit.WebView source, String mediaUrl, String linkUrl,
+                                boolean video, String profile, String name, String bestUrl,
+                                String streamUrl) {
+        // Only the feed's own long-press opens a sheet. A press inside the Messages
+        // layer used to open one too, and every action in it ran against the feed.
+        if (source != null && source != web) return;
         String media = safeMedia(mediaUrl);
         String best = safeMedia(bestUrl);
         String link = safeLink(linkUrl);
@@ -1105,6 +1161,15 @@ public final class MainActivity extends Activity implements Host {
                     () -> saveMedia(best != null ? best : media, media)));
             rows.add(new Sheet.Row(getString(video ? R.string.media_copy_video : R.string.media_copy_image),
                     () -> MediaSaver.copy(this, media)));
+        }
+        if (media == null) {
+            // A manifest or a blob cannot be saved as one file, but the address is
+            // still the thing a person can hand to something that can.
+            String stream = safeLink(streamUrl);
+            if (stream != null) {
+                rows.add(new Sheet.Row(getString(R.string.media_copy_stream),
+                        () -> MediaSaver.copy(this, stream)));
+            }
         }
         if (link != null) {
             rows.add(new Sheet.Row(getString(R.string.media_copy_link),
