@@ -46,11 +46,29 @@ public final class Urls {
      * Android version, Chromium version) is left intact so pages keep getting
      * the right capabilities.
      */
+    /**
+     * What to send when no WebView string is available, or when the one at hand is
+     * a desktop identity. A desktop user agent cannot be made mobile by editing
+     * it: Facebook answers it with the desktop site and redirects
+     * {@code m.facebook.com} to {@code www.facebook.com}, where the tab bar the
+     * notification poll reads does not exist.
+     */
+    public static final String MOBILE_FALLBACK =
+            "Mozilla/5.0 (Linux; Android 14; SM-A065F) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Chrome/140.0.0.0 Mobile Safari/537.36";
+
     public static String mobileUserAgent(String webViewDefault) {
-        if (webViewDefault == null) return DESKTOP;
+        if (webViewDefault == null) return MOBILE_FALLBACK;
+        if (webViewDefault.indexOf("Android") < 0) return MOBILE_FALLBACK;
         String ua = webViewDefault.replace("; wv", "");
         ua = ua.replace("Version/4.0 ", "");
         return ua;
+    }
+
+    /** True when the string is a desktop identity rather than an Android one. */
+    public static boolean looksDesktop(String userAgent) {
+        if (userAgent == null || userAgent.isEmpty()) return false;
+        return userAgent.indexOf("Android") < 0;
     }
 
     public static boolean isFacebookWeb(String host) {

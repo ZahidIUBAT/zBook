@@ -64,10 +64,16 @@ public final class ZWebView extends WebView {
         s.setDisplayZoomControls(false);
         s.setBuiltInZoomControls(prefs.get(Prefs.PINCH_ZOOM, false));
         s.setSupportZoom(prefs.get(Prefs.PINCH_ZOOM, false));
-        s.setUserAgentString(desktop ? Urls.DESKTOP : Urls.mobileUserAgent(s.getUserAgentString()));
+        String mobile = Urls.mobileUserAgent(s.getUserAgentString());
+        s.setUserAgentString(desktop ? Urls.DESKTOP : mobile);
         // The polling job runs on a background thread and must not initialise a
         // WebView to ask what string to send; the real one is kept here instead.
-        prefs.rememberUserAgent(s.getUserAgentString());
+        //
+        // Always the *mobile* one, even when this WebView was built for the
+        // desktop Messages layout: reading the tab bar out of m.facebook.com with
+        // a Windows user agent is how the poll ended up reporting "not the mobile
+        // site" for a whole release.
+        prefs.rememberUserAgent(mobile);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         // A renderer that is asked to keep running through a call is less likely
         // to be reaped by the system mid-call.
@@ -85,10 +91,12 @@ public final class ZWebView extends WebView {
     /** Re-applies the settings that a layout switch changes. */
     public static void applyLayout(ZWebView web, Prefs prefs, boolean desktop) {
         WebSettings s = web.getSettings();
-        s.setUserAgentString(desktop ? Urls.DESKTOP : Urls.mobileUserAgent(s.getUserAgentString()));
-        // The polling job runs on a background thread and must not initialise a
-        // WebView to ask what string to send; the real one is kept here instead.
-        prefs.rememberUserAgent(s.getUserAgentString());
+        // The remembered string is the mobile identity; deriving it from the
+        // current one would turn a desktop user agent "mobile" by deleting "wv".
+        String mobile = prefs.userAgent();
+        if (mobile == null || mobile.isEmpty()) mobile = Urls.mobileUserAgent(s.getUserAgentString());
+        s.setUserAgentString(desktop ? Urls.DESKTOP : mobile);
+        prefs.rememberUserAgent(mobile);
         s.setBuiltInZoomControls(prefs.get(Prefs.PINCH_ZOOM, false));
         s.setSupportZoom(prefs.get(Prefs.PINCH_ZOOM, false));
     }

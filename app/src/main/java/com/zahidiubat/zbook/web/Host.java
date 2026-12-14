@@ -27,6 +27,9 @@ public interface Host {
 
     void openMessages();
 
+    /** True for the feed's WebView, false for the Messages screen and call window. */
+    boolean isMain(android.webkit.WebView view);
+
     /** A {@code window.open} child — in practice, a Messenger call page. */
     void openCallWindow(ZWebView child);
 

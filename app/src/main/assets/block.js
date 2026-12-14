@@ -136,7 +136,13 @@
 
   function normalise(text) {
     // Strip the trailing "·   Sponsored"-style decorations and PUA glyphs.
+    //
+    // The zero-width and bidi characters are not cosmetic: Facebook writes
+    // "Ad\u200b" with one behind the word, and "Ad" stops being "ad" the moment
+    // the comparison is exact — which is why a labelled ad survived on a phone
+    // while the fixture, written by hand, passed.
     return (text || '')
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]/g, '')
       .replace(/[\u00b7\u2022\u30fb\u2027]/g, ' ')
       .replace(/[\uE000-\uF8FF]/g, '')
       .replace(/\s+/g, ' ')
@@ -176,8 +182,11 @@
     each(document, '[data-ad-rendering-role="profile_name"]', function (node) {
       var post = postOf(node) || cardOf(node, 10);
       if (!post) return;
-      if (post.querySelector('[data-ad-rendering-role="story_message"]') &&
-          post.querySelector('[data-ad-rendering-role^="cta-"]')) {
+      // The mobile site sometimes ships the advertiser name and the CTA without
+      // the story message in between.
+      var story = post.querySelector('[data-ad-rendering-role="story_message"]');
+      var cta = post.querySelector('[data-ad-rendering-role^="cta-"]');
+      if (cta && (story || post.querySelector('[data-ad-rendering-role="profile_name"]'))) {
         hide(post);
       }
     });
@@ -197,11 +206,21 @@
     //    first: this runs on every sweep, and normalising a whole comment thread
     //    to find out it is not a label would be the most expensive thing here.
     each(document, 'span, div, a', function (node) {
-      if (node.children.length > 2) return;
       var raw = node.textContent || '';
       if (raw.length > 60) return;
+      // "Ad ·" wrapped around two icons is still the label: a short string is
+      // allowed more children, a paragraph is not.
+      if (node.children.length > 2 && raw.length > 10) return;
       if (!isAdLabel(raw)) return;
       hide(unitOf(node));
+    });
+
+    // 5. The label as an accessible name. Some units render "Ad" as an icon and
+    //    leave only aria-label behind.
+    each(document, '[aria-label]', function (node) {
+      var label = node.getAttribute('aria-label');
+      if (!label || label.length > 24) return;
+      if (isAdLabel(label)) hide(unitOf(node));
     });
   }
 
@@ -236,7 +255,14 @@
       var t = normalise(raw);
       if (REEL_HEADERS.indexOf(t) === -1) return;
       var unit = unitOf(node);
-      if (unit && unit.querySelectorAll('video, a[href*="/reel/"]').length > 0) hide(unit);
+      if (!unit) return;
+      // A card whose header says Reels and which holds a player, a reel link or a
+      // poster with a play control is the shelf; a card that says Reels and holds
+      // nothing but a caption is not. The size cap keeps a whole page out of it.
+      var player = unit.querySelectorAll(
+        'video, a[href*="/reel/"], [aria-label*="Reel"], [aria-label*="reel"]').length > 0;
+      var text = (unit.textContent || '').length;
+      if ((player || text < 200) && text < 400) hide(unit);
     });
 
     // The Reels and Watch tabs.

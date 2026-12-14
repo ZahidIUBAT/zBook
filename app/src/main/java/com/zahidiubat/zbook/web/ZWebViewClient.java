@@ -57,6 +57,16 @@ public final class ZWebViewClient extends WebViewClient {
                         ? Urls.stripParams(Urls.unwrap(uri.toString()))
                         : Urls.unwrap(uri.toString());
 
+                // m.facebook.com/messages answers "Use Messenger to keep chatting";
+                // the tab is the only place that screen belongs. Any https link to
+                // it from the feed is the Messages layer instead.
+                String path = Uri.parse(cleaned).getPath();
+                if (path != null && (path.equals("/messages") || path.startsWith("/messages/"))
+                        && Urls.isFacebookWeb(Uri.parse(cleaned).getHost()) && host.isMain(view)) {
+                    host.openMessages();
+                    return true;
+                }
+
                 if (Urls.staysInside(Uri.parse(cleaned).getHost())) {
                     if (!cleaned.equals(uri.toString())) {
                         view.loadUrl(cleaned);

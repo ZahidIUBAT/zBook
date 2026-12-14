@@ -506,6 +506,11 @@ public final class MainActivity extends Activity implements Host {
     // ------------------------------------------------------------------ layers
 
     @Override
+    public boolean isMain(WebView view) {
+        return view != null && view == web;
+    }
+
+    @Override
     public void openMessages() {
         openLayer(MESSAGES_URL);
     }

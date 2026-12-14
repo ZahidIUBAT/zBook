@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.util.Log;
 
 import com.zahidiubat.zbook.data.Prefs;
+import com.zahidiubat.zbook.web.Urls;
 import android.webkit.CookieManager;
 
 import java.io.BufferedReader;
@@ -279,6 +280,9 @@ public final class Poll {
      */
     private static String userAgent(Context context) {
         String cached = new Prefs(context).userAgent();
-        return cached == null || cached.isEmpty() ? FALLBACK_AGENT : cached;
+        if (cached == null || cached.isEmpty()) return FALLBACK_AGENT;
+        // A desktop string cached by an older build gets m.facebook.com redirected
+        // to www.facebook.com, where there is no tab bar to read.
+        return Urls.looksDesktop(cached) ? Urls.MOBILE_FALLBACK : cached;
     }
 }
