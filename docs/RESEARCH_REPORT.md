@@ -267,17 +267,22 @@ A ground-up rewrite, not a rescue of the old tree:
 Installing: download the APK, open it, allow the install source once. Updates
 install over the previous build because the signing key never changes.
 
-**Verified on 2026-12-14:** run
-[`Build and release APK`](https://github.com/ZahidIUBAT/zBook/actions) completed
-green; release `v0.1.0` was published with one asset, `zBook-0.1.0.apk`,
-**126 KB**, `apksigner verify` passed and confirmed it is not debug-signed, and
-`aapt2` confirmed it is not marked debuggable.
+**Verified on 2026-12-14, by running it:**
 
-A second workflow (`.github/workflows/smoke.yml`) boots an Android 14 emulator,
-installs the app and opens it, failing the run if the activity is gone four
-seconds later. It is separate from the release pipeline so a slow emulator can
-never block shipping an APK, but it is the check that answers "does it actually
-open?" — the question the previous build in this repository failed.
+* `Build and release APK` completed green; release **v0.1.1** was published with
+  exactly one asset, `zBook-0.1.1.apk`, **128 KB**.
+* The workflow refused nothing: `apksigner verify` confirmed the project key (not
+  the debug key) signed it, and `aapt2` confirmed it is not marked debuggable.
+* `Launch smoke test` booted an **Android 14 emulator**, installed the debug
+  build, opened `MainActivity`, waited four seconds, and passed — the activity was
+  still alive and the WebView had attached. The run also asserts on the JUnit XML
+  (`tests="1" failures="0" errors="0"`), so "the emulator step was green" can
+  never be mistaken for "the test ran".
+
+That second workflow is the direct answer to the previous attempt in this
+repository, which installed and closed immediately. It runs on every push and is
+separate from the release pipeline, so a slow emulator can never block shipping an
+APK.
 
 ---
 
