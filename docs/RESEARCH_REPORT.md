@@ -655,7 +655,55 @@ the screenshots that reported it were taken at 0.4–0.5 KB/s.
 
 ---
 
-## 14. Sources
+## 14. v0.13.0 — stop guessing, and start asking the page
+
+Six screenshots, three advertisers, and the same sentence each time: the ads are
+still there. At that point the honest conclusion is not "another selector" — it is
+that the app and this report had no way to see the page the phone sees. v0.13.0
+builds that instrument first and uses it for everything else.
+
+**Diagnostics → Inspect the live page.** A probe that runs in the feed's own
+WebView and answers: the URL, how many articles the page has, whether the script
+is installed, how many nodes it has hidden, and the HTML of up to four elements
+whose text looks like an ad label. The answer is shown and copied to the
+clipboard. It does not depend on block.js — it has to work when block.js is the
+thing that is wrong. This is the first thing in the project that can tell "the
+rule is wrong" apart from "the rule never ran", and every ad question from here on
+starts with that paste.
+
+**Ads, three changes that do not need the label to be parseable.**
+
+* A call to action whose target leaves Facebook now hides the unit on its own.
+  Every ad's button is a tracked outbound link (`l.facebook.com/l.php?u=…`); an
+  organic post that merely shares a link has a preview, not a button that sells
+  something. Six rounds of label parsing is what moved this rule from "label
+  required" to "label or outbound button".
+* The label scan, the text-node walker and the aria-label scan from the previous
+  two releases stay, because they are right when the label is a word at all.
+* Fixture row `ad-outbound` is the label-free shape, checked on an emulator.
+
+**The pale band between posts.** It was not the darkening failing: it was
+Facebook painting containers with an inline white that no class rule reaches. A
+throttled pass now walks the page and repaints exactly the pale surfaces — 200
+nodes per sweep, each measured once, so it costs a phone nothing after the first
+screen and follows new content as the feed grows.
+
+**Media, at the size the file actually is.** The CDN hands the WebView a
+thumbnailed URL (`stp=dst-jpg_s600x600`); the picture behind it is usually larger,
+and the CDN serves it when asked. A save now asks for `s2048x2048` first and falls
+back to the URL on screen if the CDN refuses, so the worst case is the old
+behaviour and the usual case is a full-resolution file.
+
+**Caching that was actually missing.** The Messages screen used to be built and
+destroyed on every open — a full page load for a place you visit ten times an
+hour. It is now kept alive between opens and destroyed with the activity, which is
+the single largest perceived-speed change in this release. The rest is the
+WebView's own HTTP cache, and no APK can outrun a 0.4 KB/s link; the screenshots
+that complained about speed were taken on one.
+
+---
+
+## 15. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

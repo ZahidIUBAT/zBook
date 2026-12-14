@@ -50,12 +50,16 @@ message anything that is not the Messenger app — and that includes every messa
 link tapped inside Facebook: an `https` link to `/messages` opens the Messages
 layer instead of the page that says "Use Messenger to keep chatting".
 
-**Diagnostics** (menu → Diagnostics) proves the blockers still work: it runs
+**Diagnostics** (Settings → The app → Diagnostics) proves the blockers still work: it runs
 every filter against a fixture of Facebook's markup held inside the APK and shows
 one pass/fail row per feature, plus the phone's WebView version and whether that
 WebView supports blocking before first paint. A red row names the selector that
 stopped matching — that is what "reels are back" looks like before it reaches
-your feed. **Page health** is there too: how many times the page's process was
+your feed. **Inspect the live page** asks the page on the screen right now the
+same question in a different way — how many posts it has, whether the script is
+installed in it, and the HTML of anything that looks like an ad label — and copies
+the answer, which is what turns "the ad is still there" into something fixable.
+**Page health** is there too: how many times the page's process was
 killed and the last main-frame error, because "it went black" is otherwise two
 different problems wearing the same face.
 

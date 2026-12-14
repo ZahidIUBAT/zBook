@@ -272,7 +272,7 @@
   var PALE = ['rgb(255, 255, 255)', 'rgb(240, 242, 245)', 'rgb(242, 242, 242)',
     'rgb(250, 250, 250)', 'rgba(255, 255, 255, 1)'];
   var blackoutCursor = 0;
-  var BLACKOUT_BATCH = 120;
+  var BLACKOUT_BATCH = 200;
 
   function blackoutPass() {
     if (Z.amoled !== true) return;
@@ -281,7 +281,11 @@
     var limit = Math.min(nodes.length, blackoutCursor + BLACKOUT_BATCH);
     for (var i = blackoutCursor; i < limit; i++) {
       var node = nodes[i];
-      if (node.getAttribute('data-zbook-pale') === '1') continue;
+      // Measured once. Facebook re-renders by building new nodes; re-measuring the
+      // same ones every sweep is exactly the kind of work that makes a slow phone
+      // feel slow.
+      if (node.getAttribute('data-zbook-scanned') === '1') continue;
+      node.setAttribute('data-zbook-scanned', '1');
       var pale = false;
       try {
         pale = PALE.indexOf(window.getComputedStyle(node).backgroundColor) !== -1;
