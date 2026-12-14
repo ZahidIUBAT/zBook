@@ -88,6 +88,9 @@ public final class MainActivity extends Activity implements Host {
     /** Extra a poll's notification uses to say which page to open. */
     public static final String EXTRA_OPEN_URL = "zbook_open_url";
 
+    /** The page in front of the user, kept across a rotation or a theme change. */
+    private static final String STATE_URL = "state_url";
+
     private Prefs prefs;
     private FrameLayout root;
     private FrameLayout pageHost;
@@ -133,7 +136,7 @@ public final class MainActivity extends Activity implements Host {
         flagsSnapshot = prefs.allFeatures();
 
         buildUi();
-        installWebView(null);
+        installWebView(savedInstanceState != null ? savedInstanceState.getString(STATE_URL) : null);
         registerBackCallback();
 
         // Notification polling: a job the system runs, plus a one-time ask for the
@@ -146,6 +149,12 @@ public final class MainActivity extends Activity implements Host {
                 || intent.getStringExtra(EXTRA_OPEN_URL) != null)) {
             loadIntent(intent);
         }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (web != null && web.getUrl() != null) out.putString(STATE_URL, web.getUrl());
     }
 
     @Override
