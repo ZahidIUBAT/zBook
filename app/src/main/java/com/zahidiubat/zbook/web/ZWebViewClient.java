@@ -123,6 +123,9 @@ public final class ZWebViewClient extends WebViewClient {
     @Override
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
         if (request.isForMainFrame()) {
+            // Kept for Diagnostics: a black screen with no text is either this or
+            // a dead renderer, and the two need different answers.
+            PageHealth.noteError(error.getDescription() + " — " + request.getUrl());
             host.onLoadError();
         }
     }

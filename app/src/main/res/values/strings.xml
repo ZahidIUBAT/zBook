@@ -12,6 +12,7 @@
     <string name="offline_body">zBook needs a network to load Facebook. Check your connection and try again.</string>
     <string name="retry">Retry</string>
     <string name="crashed_title">The page process crashed</string>
+    <string name="loading_page">Loading…</string>
     <string name="crashed_body">Facebook’s page renderer stopped unexpectedly. Reloading usually fixes it; nothing is lost.</string>
     <string name="loading">Loading Facebook…</string>
     <string name="messages_closed">Close</string>

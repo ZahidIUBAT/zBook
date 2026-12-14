@@ -24,6 +24,7 @@ import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.diagnostics.SelfTest;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.web.Net;
+import com.zahidiubat.zbook.web.PageHealth;
 
 import java.util.List;
 
@@ -107,6 +108,30 @@ public final class DiagnosticsActivity extends Activity {
         // last check is hours old, that is the answer to "why was I not told?".
         page.addView(Ui.text(this, pollingState(), 12.5f, Ui.TEXT_DIM, false));
 
+        page.addView(Ui.header(this, "Page health"));
+        page.addView(Ui.text(this,
+                "A page that never arrived and a page whose process was killed both look like a "
+                        + "black screen; they need different answers. The shell counts them, so a "
+                        + "screenshot can be explained instead of guessed at.",
+                12.5f, Ui.TEXT_DIM, false));
+
+        int crashes = PageHealth.crashes();
+        page.addView(row("Renderer crashes", String.valueOf(crashes),
+                crashes == 0
+                        ? "None since the app started."
+                        : "Last one " + ago(PageHealth.lastCrashAt())
+                        + (crashes > 1 ? "; the page is rebuilt once, then Retry is offered."
+                        : "; the page was rebuilt automatically."),
+                crashes == 0));
+        page.addView(Ui.divider(this));
+
+        String error = PageHealth.lastError();
+        page.addView(row("Last page error", error.isEmpty() ? "none" : "recorded",
+                error.isEmpty()
+                        ? "No main-frame load has failed since the app started."
+                        : error,
+                error.isEmpty()));
+
         page.addView(Ui.header(this, "Environment"));
         page.addView(environment());
 
@@ -134,6 +159,16 @@ public final class DiagnosticsActivity extends Activity {
             }
             lastReport = report.toString();
         });
+    }
+
+    /** "4 min ago", "2 h ago" — enough for a person reading a screenshot. */
+    private static String ago(long when) {
+        if (when <= 0) return "never";
+        long seconds = (System.currentTimeMillis() - when) / 1000L;
+        if (seconds < 90) return seconds + " s ago";
+        long minutes = seconds / 60;
+        if (minutes < 90) return minutes + " min ago";
+        return (minutes / 60) + " h ago";
     }
 
     private View row(String title, String status, String detail, boolean ok) {

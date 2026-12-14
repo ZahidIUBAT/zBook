@@ -45,6 +45,15 @@
   function hide(node) {
     if (!node || node.nodeType !== 1) return false;
     if (node.classList && node.classList.contains(HIDDEN)) return false;
+    // Nothing in this file may hide the page itself. A wrapper only measures
+    // this tall when the page is still a skeleton — precisely the moment a rule
+    // is most likely to be wrong, and the moment a wrong answer looks like the
+    // feed going black.
+    var rect = node.getBoundingClientRect();
+    if (rect.height > 0 && window.innerHeight > 0 &&
+        rect.height > window.innerHeight * 0.95) {
+      return false;
+    }
     if (node.classList) node.classList.add(HIDDEN);
     node.style.setProperty('display', 'none', 'important');
     report();
@@ -97,6 +106,7 @@
       var siblings = el.querySelectorAll('[role="article"], [aria-posinset], article').length;
       if (siblings > 1) break;
       var rect = el.getBoundingClientRect();
+      if (window.innerHeight > 0 && rect.height > window.innerHeight * 0.85) break;
       if (rect.height > 80 && rect.width > 0) best = el;
       el = el.parentElement;
     }
@@ -409,8 +419,21 @@
       var box = null;
       var pinned = pinnedAncestor(node);
       if (pinned) {
+        var rect = pinned.getBoundingClientRect();
         var controls = pinned.querySelectorAll('a, button, [role="button"]').length;
-        if (controls <= 2 && (pinned.textContent || '').length <= 80) box = pinned;
+        // A bar, not the page: thin, two controls at most, no landmark inside.
+        // Facebook's app shell is pinned too, and hiding it is the difference
+        // between "the promo is gone" and "the app went black".
+        // When height cannot answer the question — a detached WebView has no
+        // layout at all — the control and landmark tests decide instead. On a
+        // phone the measurement is always available, so the guard always bites.
+        var measurable = rect.height > 0 && window.innerHeight > 0;
+        var thin = !measurable || rect.height <= 160;
+        var landmark = pinned.querySelector(
+          'header, nav, main, [role="banner"], [role="navigation"], [role="article"], [role="feed"]');
+        if (thin && controls <= 2 && !landmark && (pinned.textContent || '').length <= 80) {
+          box = pinned;
+        }
       }
 
       if (box) {
@@ -473,6 +496,9 @@
   // mid-range phone. 300 ms is faster than the eye and far cheaper than every
   // frame.
   var MIN_GAP = 300;
+  // Text scans: see runJobs below.
+  var TEXT_GAP = 1200;
+  var lastText = 0;
 
   function sweep() {
     if (pending) return;
@@ -481,33 +507,50 @@
     pending = true;
     var run = function () {
       pending = false;
-      var jobs = [
-        [F.hide_sponsored, hideSponsored],
-        [F.hide_reels, hideReels],
-        [F.hide_stories, hideStories],
-        [F.hide_suggested, hideSuggested],
-        [F.hide_pymk, hidePeopleYouMayKnow],
-        [F.hide_groups, hideGroups],
-        [F.hide_marketplace, hideMarketplace],
-        [F.hide_ai, hideAi],
-        [F.hide_app_promo, hideAppPromo],
-        [F.hide_watch, hideWatchTab],
-        [F.hide_badges, hideBadges],
-        [F.hide_counts, hideCounts],
-        [F.empty_feed, emptyFeed]
-      ];
-      for (var i = 0; i < jobs.length; i++) {
-        if (!jobs[i][0]) continue;
-        try {
-          jobs[i][1]();
-        } catch (e) {
-          // One broken feature must not stop the others.
-          if (window.console && console.debug) console.debug('zBook: ' + i, e);
-        }
+      runJobs(CHEAP);
+      // Document-wide text scans are the expensive half on a slow phone: every
+      // span and div on the page, normalised. Twice a second is faster than the
+      // eye; four times a second bought nothing but heat.
+      if (Date.now() - lastText >= TEXT_GAP) {
+        lastText = Date.now();
+        runJobs(TEXT);
       }
     };
     if (window.requestAnimationFrame) requestAnimationFrame(run);
     else setTimeout(run, 16);
+  }
+
+  // Structural lookups: a handful of selectors, no text.
+  var CHEAP = [
+    ['hide_stories', hideStories],
+    ['hide_marketplace', hideMarketplace],
+    ['hide_watch', hideWatchTab],
+    ['empty_feed', emptyFeed]
+  ];
+
+  // Everything that reads text or every aria-label on the page.
+  var TEXT = [
+    ['hide_sponsored', hideSponsored],
+    ['hide_reels', hideReels],
+    ['hide_suggested', hideSuggested],
+    ['hide_pymk', hidePeopleYouMayKnow],
+    ['hide_groups', hideGroups],
+    ['hide_ai', hideAi],
+    ['hide_app_promo', hideAppPromo],
+    ['hide_badges', hideBadges],
+    ['hide_counts', hideCounts]
+  ];
+
+  function runJobs(jobs) {
+    for (var i = 0; i < jobs.length; i++) {
+      if (!F[jobs[i][0]]) continue;
+      try {
+        jobs[i][1]();
+      } catch (e) {
+        // One broken feature must not stop the others.
+        if (window.console && console.debug) console.debug('zBook: ' + jobs[i][0], e);
+      }
+    }
   }
 
   window.__zbookSweep = sweep;

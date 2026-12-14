@@ -57,6 +57,7 @@ import com.zahidiubat.zbook.web.Bridge;
 import com.zahidiubat.zbook.web.Host;
 import com.zahidiubat.zbook.web.Injector;
 import com.zahidiubat.zbook.web.Net;
+import com.zahidiubat.zbook.web.PageHealth;
 import com.zahidiubat.zbook.web.Playback;
 import com.zahidiubat.zbook.web.Urls;
 import com.zahidiubat.zbook.web.ZChromeClient;
@@ -107,6 +108,10 @@ public final class MainActivity extends Activity implements Host {
     private FrameLayout root;
     private FrameLayout content;
     private LinearLayout navBar;
+    private LinearLayout layerNavBar;
+    private TextView loading;
+    /** The last URL the page reported, so Retry reopens *this* page. */
+    private String lastUrl;
     private FrameLayout pageHost;
     private ZWebView web;
     private ProgressBar progress;
@@ -328,7 +333,17 @@ public final class MainActivity extends Activity implements Host {
         menuButton.setOnClickListener(this::showMenu);
         content.addView(menuButton, menuParams);
 
-        navBar = (LinearLayout) navBar();
+        loading = Ui.text(this, getString(R.string.loading_page), 12.5f, Ui.TEXT_DIM, false);
+        loading.setBackground(Ui.rounded(this, Ui.SURFACE, 14, false));
+        loading.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+        FrameLayout.LayoutParams loadingParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        loadingParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        loadingParams.setMargins(0, 0, 0, Ui.dp(this, 18));
+        loading.setVisibility(View.GONE);
+        content.addView(loading, loadingParams);
+
+        navBar = navBar(false);
         column.addView(navBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -350,8 +365,14 @@ public final class MainActivity extends Activity implements Host {
         setContentView(root);
     }
 
-    /** Feed, Messenger, Settings: the three places this app is actually used. */
-    private View navBar() {
+    /**
+     * Feed, Messenger, Settings: the three places this app is actually used.
+     *
+     * <p>{@code inMessenger} builds the same bar for the Messages layer, with that
+     * tab lit and Feed closing the layer instead of reloading the feed — the
+     * bottom edge of the app should not change when a screen opens on top of it.
+     */
+    private LinearLayout navBar(boolean inMessenger) {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(Ui.SURFACE);
@@ -359,27 +380,29 @@ public final class MainActivity extends Activity implements Host {
 
         LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        bar.addView(navItem(R.drawable.ic_home, "Feed", this::showFeed), item);
-        bar.addView(navItem(R.drawable.ic_chat, "Messenger", this::openMessages), item);
+        bar.addView(navItem(R.drawable.ic_home, "Feed",
+                inMessenger ? this::closeLayer : this::showFeed, false), item);
+        bar.addView(navItem(R.drawable.ic_chat, "Messenger",
+                inMessenger ? () -> { } : this::openMessages, inMessenger), item);
         bar.addView(navItem(R.drawable.ic_gear, "Settings",
-                () -> startActivity(new Intent(this, SettingsActivity.class))), item);
+                () -> startActivity(new Intent(this, SettingsActivity.class)), false), item);
         return bar;
     }
 
-    private View navItem(int icon, String label, Runnable action) {
+    private View navItem(int icon, String label, Runnable action, boolean active) {
         LinearLayout item = Ui.column(this);
         item.setGravity(Gravity.CENTER);
         item.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 7));
 
         android.widget.ImageView image = new android.widget.ImageView(this);
         image.setImageResource(icon);
-        image.setColorFilter(Ui.TEXT_DIM);
+        image.setColorFilter(active ? Ui.ACCENT : Ui.TEXT_DIM);
         LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(
                 Ui.dp(this, 22), Ui.dp(this, 22));
         imageParams.gravity = Gravity.CENTER_HORIZONTAL;
         item.addView(image, imageParams);
 
-        TextView text = Ui.text(this, label, 11, Ui.TEXT_DIM, false);
+        TextView text = Ui.text(this, label, 11, active ? Ui.ACCENT : Ui.TEXT_DIM, false);
         text.setGravity(Gravity.CENTER);
         text.setPadding(0, Ui.dp(this, 2), 0, 0);
         item.addView(text);
@@ -388,8 +411,8 @@ public final class MainActivity extends Activity implements Host {
             image.setColorFilter(Ui.ACCENT);
             text.setTextColor(Ui.ACCENT);
             item.postDelayed(() -> {
-                image.setColorFilter(Ui.TEXT_DIM);
-                text.setTextColor(Ui.TEXT_DIM);
+                image.setColorFilter(active ? Ui.ACCENT : Ui.TEXT_DIM);
+                text.setTextColor(active ? Ui.ACCENT : Ui.TEXT_DIM);
             }, 260);
             action.run();
         });
@@ -398,7 +421,13 @@ public final class MainActivity extends Activity implements Host {
 
     private void showFeed() {
         if (layer != null) closeLayer();
-        if (web != null) web.loadUrl(desktop ? HOME_DESKTOP : HOME_MOBILE);
+        if (web == null) {
+            // Nothing on screen: the renderer took the page down and the rebuild
+            // gave up. Feed is a fair way to ask for it again.
+            installWebView(lastUrl);
+            return;
+        }
+        web.loadUrl(desktop ? HOME_DESKTOP : HOME_MOBILE);
     }
 
     private void showMenu(View anchor) {
@@ -459,7 +488,13 @@ public final class MainActivity extends Activity implements Host {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 progress.setProgress(newProgress);
-                progress.setVisibility(newProgress >= 100 ? View.INVISIBLE : View.VISIBLE);
+                boolean busy = newProgress < 100;
+                progress.setVisibility(busy ? View.VISIBLE : View.INVISIBLE);
+                // A black rectangle is not an answer to "is it loading?": say so
+                // until the page is painted.
+                if (loading != null && view == web && !isInPictureInPictureMode()) {
+                    loading.setVisibility(busy ? View.VISIBLE : View.GONE);
+                }
             }
         });
         web.setDownloadListener((downloadUrl, userAgent, contentDisposition, mimeType, length) ->
@@ -477,7 +512,7 @@ public final class MainActivity extends Activity implements Host {
 
     @Override
     public void openCallWindow(ZWebView child) {
-        openLayerWith(child);
+        openLayerWith(child, true);
     }
 
     private void openLayer(String url) {
@@ -486,12 +521,12 @@ public final class MainActivity extends Activity implements Host {
         ZWebView view = ZWebView.create(this, prefs, true);
         view.setWebViewClient(new ZWebViewClient(this));
         view.setWebChromeClient(new ZChromeClient(this));
-        openLayerWith(view);
+        openLayerWith(view, false);
         layerWeb.loadUrl(url);
     }
 
-    private void openLayerWith(ZWebView view) {
-        layerIsCall = false;
+    private void openLayerWith(ZWebView view, boolean isCall) {
+        layerIsCall = isCall;
         callActive = false;
 
         Dialog dialog = new Dialog(this, R.style.Theme_ZBook_Layer);
@@ -505,6 +540,14 @@ public final class MainActivity extends Activity implements Host {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         shell.addView(body, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        // Not in a call window: that one owns the whole screen and has its own bar.
+        // The Messages screen keeps the app's bottom edge; a call window does not —
+        // Feed there would end the call by closing the window under it.
+        layerNavBar = isCall ? null : navBar(true);
+        if (layerNavBar != null) {
+            shell.addView(layerNavBar, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         dialog.setContentView(shell);
         dialog.setCanceledOnTouchOutside(false);
@@ -573,6 +616,7 @@ public final class MainActivity extends Activity implements Host {
     }
 
     private void closeLayer() {
+        layerNavBar = null;
         if (layer != null) {
             Dialog closing = layer;
             layer = null;
@@ -684,6 +728,8 @@ public final class MainActivity extends Activity implements Host {
 
         callActive = true;
         layerIsCall = true;
+        // A call that started inside Messages: drop the bar that could close it.
+        if (layerNavBar != null) layerNavBar.setVisibility(View.GONE);
         CallAudio.begin(this);
         ensureNotificationPermission();
         CallService.start(this);
@@ -732,6 +778,7 @@ public final class MainActivity extends Activity implements Host {
 
     @Override
     public void onPageVisible(WebView view) {
+        if (view == web) lastUrl = view.getUrl();
         Injector.injectNow(view, prefs);
         maybeBeginCall(view, view.getUrl());
     }
@@ -902,8 +949,26 @@ public final class MainActivity extends Activity implements Host {
 
     @Override
     public void onRendererCrash() {
-        Log.w(TAG, "WebView renderer died; rebuilding");
-        String url = web != null ? web.getUrl() : null;
+        PageHealth.noteCrash();
+        String url = web != null ? web.getUrl() : (lastUrl != null ? lastUrl : null);
+        Log.w(TAG, "WebView renderer died " + PageHealth.crashes() + "x; url=" + url);
+
+        if (PageHealth.crashesRecently() >= 2) {
+            // Twice inside a minute is not a fluke: rebuilding again would loop,
+            // and the loop is what leaves a black rectangle on the screen. Stop,
+            // explain, and let Retry do it once more by hand.
+            if (web != null) {
+                pageHost.removeView(web);
+                try {
+                    web.destroy();
+                } catch (RuntimeException ignored) {
+                    // Already torn down.
+                }
+                web = null;
+            }
+            showError();
+            return;
+        }
         installWebView(url);
         Toast.makeText(this, R.string.crashed_title, Toast.LENGTH_SHORT).show();
     }
@@ -1022,7 +1087,7 @@ public final class MainActivity extends Activity implements Host {
         box.addView(body);
 
         box.addView(Ui.button(this, getString(R.string.retry), Ui.ACCENT,
-                () -> installWebView(null)));
+                () -> installWebView(lastUrl)));
 
         errorView = box;
         content.addView(errorView, new FrameLayout.LayoutParams(
