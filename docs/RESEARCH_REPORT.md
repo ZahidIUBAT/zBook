@@ -272,11 +272,11 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.9.0** carries exactly one
-  asset, `zBook-0.9.0.apk`, **175 KB** (179 734 bytes). Earlier: v0.8.0 (174 KB,
-  178 610 bytes), v0.7.0 (172 KB, 175 834 bytes), v0.6.0 (167 KB, 170 834 bytes),
-  v0.5.0 (161 KB), v0.4.0 (158 KB), v0.3.0 (146 KB), v0.2.0 (137 KB), v0.1.1,
-  v0.1.0.
+* `Build and release APK` completed green. Release **v0.10.0** carries exactly one
+  asset, `zBook-0.10.0.apk`, **179 KB** (183 774 bytes). Earlier: v0.9.0 (175 KB,
+  179 734 bytes), v0.8.0 (174 KB, 178 610 bytes), v0.7.0 (172 KB, 175 834 bytes),
+  v0.6.0 (167 KB, 170 834 bytes), v0.5.0 (161 KB), v0.4.0 (158 KB), v0.3.0
+  (146 KB), v0.2.0 (137 KB), v0.1.1, v0.1.0.
 * The build now also refuses to publish an APK whose manifest has drifted: it
   asserts `minSdk 34`, six permissions the features depend on, and the presence of
   `block.js`, `blocklist.txt` and the self-test fixture inside the archive. Each
@@ -537,7 +537,49 @@ selectors match *a* fixture, the phone proved which fixture is the right one.
 
 ---
 
-## 11. Sources
+## 11. v0.10.0 — a button instead of a guess, and chrome that is not a browser
+
+Four things from one screenshot of an ad, plus the way the app felt.
+
+**The ad still survived, and this time the label was not the problem.** The
+"NovaCart — Ad · 🌐 — Order now" unit should have been caught by v0.9.0's label
+rules and was not. Rather than guess a fifth time at how Facebook arranges a
+label, v0.10.0 adds a second, orthogonal signal: the **call-to-action button**.
+Ads have one ("Order now", "Shop now", "Learn more", "Sign up", "Send message");
+organic posts have like/comment/share and nothing else. A CTA word, plus an ad
+label *anywhere* in the same unit, hides the unit — and the label is now found by
+walking **text nodes**, which does not care how many spans, icons or wrappers it
+arrived in. `hideUnitOf` also falls back from the unit to a wider card when the
+first attempt finds nothing to hide. The phone's exact shape is fixture row
+`ad-cta`, so it is checked on an emulator from now on.
+
+**AMOLED stopped at the chrome.** The setting turned the bottom bar black and left
+Facebook's page white, which is the wrong half. The app now asks the WebView for
+**algorithmic darkening** — Android's own colour rewrite, not a pixel inversion,
+so photographs and contrast survive — whenever AMOLED is on, and the injected
+script forces the page's backdrop to true `#000000` on top of it. Honest limit:
+darkening quality is the WebView's, it varies by version, and Facebook's own dark
+mode (in Facebook's settings) still gives the cleanest result. Nothing here can be
+verified from a desktop.
+
+**The floating ⋯ is gone.** It was a glyph with no label holding four actions, and
+the honest reading of "I hate it" is that it was in the wrong place. Reload, copy
+this page's link and Diagnostics are now rows in **Settings → The app**, each with
+an icon and a sentence; desktop mode is the switch below them. A button in
+Settings tells the stopped feed to act through a one-shot command
+(`Shell`), consumed on resume, so nothing is left running to listen.
+
+**It felt like a browser.** Some of that is true and cannot be fixed: the
+screenshots show 10–40 KB/s, and no amount of caching makes Facebook's own
+JavaScript arrive faster. The parts that were the app's fault are fixed: the page
+fades in over 180 ms instead of snapping from black, an opened screen rises 24 dp
+into place, the scroll glow and scrollbar gutter are gone, and a settings change
+that touches nothing re-injects rather than rebuilding the page. The Loading pill
+stays, because a black rectangle is not progress.
+
+---
+
+## 12. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
