@@ -272,10 +272,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.7.0** carries exactly one
-  asset, `zBook-0.7.0.apk`, **172 KB** (175 834 bytes). Earlier: v0.6.0 (167 KB,
-  170 834 bytes), v0.5.0 (161 KB), v0.4.0 (158 KB), v0.3.0 (146 KB), v0.2.0
-  (137 KB), v0.1.1, v0.1.0.
+* `Build and release APK` completed green. Release **v0.8.0** carries exactly one
+  asset, `zBook-0.8.0.apk`, **174 KB** (178 610 bytes). Earlier: v0.7.0 (172 KB,
+  175 834 bytes), v0.6.0 (167 KB, 170 834 bytes), v0.5.0 (161 KB), v0.4.0
+  (158 KB), v0.3.0 (146 KB), v0.2.0 (137 KB), v0.1.1, v0.1.0.
 * The build now also refuses to publish an APK whose manifest has drifted: it
   asserts `minSdk 34`, six permissions the features depend on, and the presence of
   `block.js`, `blocklist.txt` and the self-test fixture inside the archive. Each
