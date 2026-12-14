@@ -42,6 +42,7 @@ android {
         targetSdk = 36
         versionCode = vCode
         versionName = vName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -109,4 +110,7 @@ android {
 
 dependencies {
     implementation(libs.androidx.webkit)
+
+    // Only the smoke test uses these; they are not in the APK.
+    androidTestImplementation(libs.androidx.test.junit)
 }
