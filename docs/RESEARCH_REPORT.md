@@ -271,20 +271,20 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green; release **v0.1.1** was published with
-  exactly one asset, `zBook-0.1.1.apk`, **128 KB**.
-* The workflow refused nothing: `apksigner verify` confirmed the project key (not
-  the debug key) signed it, and `aapt2` confirmed it is not marked debuggable.
-* `Launch smoke test` booted an **Android 14 emulator**, installed the debug
-  build, opened `MainActivity`, waited four seconds, and passed — the activity was
-  still alive and the WebView had attached. The run also asserts on the JUnit XML
-  (`tests="1" failures="0" errors="0"`), so "the emulator step was green" can
-  never be mistaken for "the test ran".
-
-That second workflow is the direct answer to the previous attempt in this
-repository, which installed and closed immediately. It runs on every push and is
-separate from the release pipeline, so a slow emulator can never block shipping an
-APK.
+* `Build and release APK` completed green. Release **v0.2.0** carries exactly one
+  asset, `zBook-0.2.0.apk`, **137 KB** (the stale 1.4 MB APK from the previous
+  attempt that shared the tag was removed).
+* The pipeline verifies its own output: `apksigner verify` must show the project
+  key (not `CN=Android Debug`) and `aapt2` must show the APK is not debuggable,
+  or the job fails.
+* `Launch smoke test` booted an **Android 14 emulator** and ran **two**
+  instrumented tests, both green:
+  1. `LaunchSmokeTest` — the app opens and is still alive four seconds later (the
+     question the previous build in this repository failed).
+  2. `SelfTestInstrumentedTest` — every blocker selector still matches the
+     fixture markup, ten rows, including the control that must stay visible.
+  The workflow asserts on the JUnit XML (tests ≥ 2, failures = 0, errors = 0), so
+  "the emulator step was green" can never be mistaken for "the tests ran".
 
 ---
 
