@@ -272,9 +272,9 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.15.0** carries exactly one
-  asset, `zBook-0.15.0.apk`, **192.9 KB** (197 542 bytes), and the self-test has
-  twenty-one rows. Earlier: v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
+* `Build and release APK` completed green. Release **v0.16.0** carries exactly one
+  asset, `zBook-0.16.0.apk`, **196.7 KB** (201 370 bytes); 45 unit tests and the
+  same twenty-one self-test rows. Earlier: v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
   179 734 bytes), v0.8.0 (174 KB, 178 610 bytes), v0.7.0 (172 KB, 175 834 bytes),
@@ -797,7 +797,79 @@ fixture is loaded. That is a permanent change to what the gate proves.
 
 ---
 
-## 17. Sources
+## 17. v0.16.0 — the audit, answered
+
+An external audit read the v0.14.0 handoff and found what a device never would:
+the app trusted its own inputs. Everything below is fixed in this release unless
+the paragraph says otherwise.
+
+**Security (P0).** `MainActivity` is exported and accepted an arbitrary
+`EXTRA_OPEN_URL`, and the WebView it landed in owns a native bridge and a
+document-start script — any installed app could put its own page in front of both.
+Every entry point now runs through `Urls.isTrustedWeb` (https, facebook.com,
+messenger.com), and anything else opens in the browser. Document-start injection
+was registered for `"*"`; it is now four Facebook and Messenger origins. The
+"open external links inside zBook" toggle is gone with the mode it controlled —
+it is now a security boundary, not a preference. `Urls.unwrap` recursed without a
+limit (a nested redirect chain was a StackOverflowError); four hops, cycle-safe.
+
+**Media.** The saver followed any http(s) URL the page handed it, on redirects too,
+and could write a login page to the gallery as `.jpg` because the type fell back to
+the file extension. Now: HTTPS only, Meta media hosts only, no ports, no
+credentials, every redirect re-checked, a declared type must be image/video, an
+absent type is sniffed from the first bytes, and an unknown body is refused. The
+`MediaStore` publish result is checked (a row that never leaves `IS_PENDING` is
+invisible — it now deletes and fails instead of reporting success), two saves run
+at a time instead of one thread per tap, and the confirmation says how large the
+file is. The DownloadManager path applies the same host policy.
+
+**Blocking.** The script swept *and* started before `DOMContentLoaded` — the
+pre-layout hiding this project wrote down as a lesson in v0.1.0 and reintroduced.
+It now waits. The observed 0.15.0 label path is unchanged, but the outbound-CTA
+test no longer scans the whole story (an organic shared link plus "Shop now" hid
+posts) and compares parsed hostnames rather than substrings — `facebook.com.evil`
+contains `facebook.com` and is not Facebook. A second finger no longer leaves a
+long-press timer armed, and a card that is re-styled pale after being measured is
+measured again (the MutationObserver watches `class` and `style`).
+
+**Runtime.** The media bridge was one static listener for three WebViews: a
+long-press in Messages acted on the feed. Every callback now carries the view that
+sent it, and only the feed's own long-press opens a sheet. A renderer crash says
+which view died, so a dead layer closes instead of rebuilding a healthy feed.
+`Playback.detach()` clears the playing state it used to leave behind, a new intent
+becomes the activity's current intent, and pinch zoom is applied in place instead
+of waiting for an unrelated setting to rebuild the page.
+
+**Surfaces.** Settings, Diagnostics and the bottom sheet now inset for the status
+bar, cutout, gesture bar and keyboard through one `Ui.inset` helper — the last
+screens that still used fixed padding, and the requirement the user has repeated
+since v0.1.0.
+
+**Notifications.** A tab that is on the page without a badge (a real zero) and a
+tab that is not on the page at all (unknown) were the same thing to the parser, so
+notifications either never cleared or cleared on a page that had not been read.
+`Counts.tabsPresent` separates them, `Poll` keeps the previous value for an unseen
+tab, and only a tab that was seen may be written.
+
+**Build.** CI passed `steps.version.outputs.version_code`, which did not exist, so
+every release was `versionCode = 1` and could not be installed over its
+predecessor; it now passes the real output and asserts the value in the built APK.
+`apksigner verify` ended in `|| true`, so an unsigned artifact could be published;
+it is fatal now.
+
+**Tests.** 45 unit tests (was 38): five for the media host policy, two for the
+tab-presence distinction.
+
+**Not done, and said so:** the audit's structural suggestion to split
+`MainActivity` into controllers; its `WebMessageListener` migration (the injection
+allow-list and external routing close the hole it was for, but the bridge is still
+the legacy interface); lint as a gate; a versionCode/tag scheme with a
+`versionName` check inside the APK (the code is checked, the name is not); and
+segmented HLS/DASH saving, which remains a separate feature rather than a fix.
+
+---
+
+## 18. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

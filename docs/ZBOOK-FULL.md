@@ -1,12 +1,12 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.15.0 · **APK:** 192.9 KB (`zBook-0.15.0.apk`, 197 542 bytes) ·
+**Version:** 0.16.0 · **APK:** 196.7 KB (`zBook-0.16.0.apk`, 201 370 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 8.0+ (minSdk 26), compiled against Android 16, no third-party libraries at all.
 
 This single file contains (a) what the app is, (b) how it got here, release by release,
 (c) how it is built, (d) every trap that cost a release, and (e) the complete source of all
-78 text files. It is written to be pasted into another AI as the whole working context of
+79 text files. It is written to be pasted into another AI as the whole working context of
 the project.
 
 > **If you are an AI reading this to continue the work:** read §2.10 (the honest state) and §4
@@ -183,7 +183,37 @@ an ad), and **the self-test's WebView had never been laid out** — every rectan
 was zero, so no geometric rule could ever be tested, while role-based rows passed and
 made the page look verified. It is now given the size of a phone.
 
-### 2.12 The standing user requirements, verbatim in spirit
+### 2.12 v0.16.0 — what an external audit found
+
+An audit of the v0.14.0 handoff found what a device could not: the app trusted its
+own inputs. Fixed here:
+
+* **The exported activity + wildcard injection (P0).** Any installed app could hand
+  the app a URL, and that URL loaded in the WebView that owns the native bridge and
+  the injected script; document-start injection was registered for `"*"`. Every
+  entry point now requires https + a Facebook/Messenger host, injection lists four
+  origins, and a non-Meta link always opens in the browser.
+* **The saver trusted the page.** Any http(s) URL, any redirect, and a MIME type
+  that fell back to the file extension (so a login page could be saved as `.jpg`).
+  Now: HTTPS + Meta media hosts only, every redirect re-checked, declared types
+  validated, absent ones sniffed, unknown bodies refused, the MediaStore publish
+  checked, two saves at a time.
+* **The script hid before layout** — again. It now waits for `DOMContentLoaded`.
+* **The bridge was global.** A long-press in Messages acted on the feed; every
+  callback now carries the view that sent it.
+* **The bottom sheet, Settings and Diagnostics had fixed padding**, not insets —
+  the last surfaces that ignored the status bar, cutout, gesture bar and keyboard.
+* **A tab missing from the parsed page was treated as a zero**, so notifications
+  either never cleared or cleared on a page that had not been read. "Unseen" and
+  "seen, empty" are now different states.
+* **CI published `versionCode = 1`** (a step output that did not exist) and let
+  `apksigner verify` fail silently. Both fixed, and the version code is now asserted
+  in the built APK.
+
+Not done, deliberately: splitting `MainActivity` into controllers, migrating the
+bridge to `WebMessageListener`, lint as a gate, and segmented HLS/DASH saving.
+
+### 2.13 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -254,6 +284,11 @@ those nodes existing).
     row looked like a rule bug. Measure and lay out before loading the fixture.
 12. **Marking work as done before doing it costs the retry.** A pre-layout sweep that flags a
     node and then fails leaves the node flagged forever. Mark only after success.
+13. **An exported activity is a door.** Anything that reaches a WebView with a bridge is a
+    trust boundary; validate the host, not the scheme, and validate it on every redirect too.
+14. **A CI step output that does not exist is silently empty.** `versionCode = 1` shipped for
+    thirteen releases because Gradle fell back to its default. Assert the value in the artifact,
+    not just that the task ran.
 
 ---
 
@@ -278,7 +313,7 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 ---
 
 ## 6. The source, file by file
-78 text files, exactly as they are in the repository at v0.15.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
+79 text files, exactly as they are in the repository at v0.16.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
 
 ### `LICENSE`
 
@@ -1398,7 +1433,7 @@ jobs:
           # seconds if it is wrong, long before R8 runs.
           ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleRelease \
             -PzbookVersionName="${{ steps.version.outputs.name }}" \
-            -PzbookVersionCode="${{ steps.version.outputs.version_code }}" \
+            -PzbookVersionCode="${{ steps.version.outputs.code }}" \
             2>&1 | tee build-output.log
 
       # A red unit test should say which assertion failed. Gradle's own output is
@@ -1460,7 +1495,12 @@ jobs:
           BUILD_TOOLS=$(ls -d "${ANDROID_HOME}"/build-tools/*/ | sort -V | tail -n 1)
           say "build-tools: $BUILD_TOOLS"
 
-          "${BUILD_TOOLS}apksigner" verify --print-certs "$APK" > /tmp/certs.txt 2>&1 || true
+          # Fatal on purpose. This used to end with "|| true", which meant an
+          # unsigned or malformed APK could pass verification and be published.
+          if ! "${BUILD_TOOLS}apksigner" verify --print-certs "$APK" > /tmp/certs.txt 2>&1; then
+            say "$(cat /tmp/certs.txt)"
+            fail "the APK does not verify"
+          fi
           say "$(cat /tmp/certs.txt)"
           grep -q "CN=Android Debug" /tmp/certs.txt && fail "signed with the debug key"
           say "signature: project key"
@@ -1472,6 +1512,13 @@ jobs:
           echo "$BADGING" | grep -q "application-debuggable" && fail "the APK is debuggable"
           echo "$BADGING" | grep -qi "sdkversion:'34'" || fail "minSdk is not 34"
           say "badging: not debuggable, minSdk 34"
+
+          WANT_CODE="${{ steps.version.outputs.code }}"
+          if [ -n "$WANT_CODE" ]; then
+            echo "$BADGING" | grep -q "versionCode='$WANT_CODE'" \
+              || fail "the APK versionCode is not $WANT_CODE"
+            say "badging: versionCode $WANT_CODE"
+          fi
 
           PERMISSIONS=$("${BUILD_TOOLS}aapt2" dump permissions "$APK" 2>&1 || true)
           echo "$PERMISSIONS" | tee -a "$LOG"
@@ -2553,6 +2600,7 @@ public final class MainActivity extends Activity implements Host {
     private FrameLayout content;
     private LinearLayout navBar;
     private LinearLayout layerNavBar;
+    private boolean pinchSnapshot;
     /** The Messages screen, kept alive between opens: recreating it cost a load. */
     private ZWebView cachedLayerWeb;
     /** The Speaker control: only meaningful while a call is running. */
@@ -2619,6 +2667,7 @@ public final class MainActivity extends Activity implements Host {
         ensureNotificationPermissionOnce();
 
         Bridge.setMediaListener(this::showMediaSheet);
+        pinchSnapshot = prefs.get(Prefs.PINCH_ZOOM, false);
         // Playback changes arrive from the page; both consumers are UI.
         Playback.setListener(playing -> {
             updatePip();
@@ -2645,7 +2694,10 @@ public final class MainActivity extends Activity implements Host {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent != null) loadIntent(intent);
+        if (intent != null) {
+            setIntent(intent);
+            loadIntent(intent);
+        }
     }
 
     /**
@@ -2663,9 +2715,18 @@ public final class MainActivity extends Activity implements Host {
             target = https != null ? https : raw;
         }
         if (target == null || target.isEmpty()) return;
+        target = Urls.unwrap(target);
 
         if (target.toLowerCase(Locale.ROOT).contains("/messages")) {
             openMessages();
+            return;
+        }
+        // This activity is exported: any installed app can hand us a URL, and the
+        // WebView it would land in owns a native bridge and a document-start script.
+        // Only Facebook and Messenger pages may load there; everything else goes to
+        // the browser, which has neither.
+        if (!Urls.isTrustedWeb(target)) {
+            openExternal(target);
             return;
         }
         if (web != null) web.loadUrl(target);
@@ -2750,6 +2811,16 @@ public final class MainActivity extends Activity implements Host {
     }
 
     private boolean settingsChanged() {
+        // Pinch zoom is applied in place: it changes a WebSettings flag, not the
+        // injected script, so rebuilding the WebView for it would be a page reload
+        // for nothing (and a reload is what makes the app feel like a browser).
+        boolean pinchNow = prefs.get(Prefs.PINCH_ZOOM, false);
+        if (pinchNow != pinchSnapshot) {
+            pinchSnapshot = pinchNow;
+            if (web != null) ZWebView.applyLayout(web, prefs, desktop);
+            if (layerWeb != null) ZWebView.applyLayout(layerWeb, prefs, desktop);
+            if (cachedLayerWeb != null) ZWebView.applyLayout(cachedLayerWeb, prefs, desktop);
+        }
         boolean desktopNow = prefs.get(Prefs.DESKTOP_MODE, false);
         Map<String, Boolean> flagsNow = prefs.allFeatures();
         if (desktopNow != desktop || !flagsNow.equals(flagsSnapshot)) {
@@ -3443,8 +3514,24 @@ public final class MainActivity extends Activity implements Host {
     }
 
     @Override
-    public void onRendererCrash() {
+    public void onRendererCrash(android.webkit.WebView failed) {
         PageHealth.noteCrash();
+        // Which view died decides what to rebuild. Rebuilding the feed because the
+        // Messages layer crashed leaves a dead layer on the screen and throws away a
+        // feed that was fine.
+        if (failed != null && failed != web) {
+            Log.w(TAG, "a layer's renderer died; closing the layer");
+            if (failed == layerWeb) closeLayer();
+            if (failed == cachedLayerWeb) {
+                try {
+                    failed.destroy();
+                } catch (RuntimeException ignored) {
+                    // Already torn down.
+                }
+                cachedLayerWeb = null;
+            }
+            return;
+        }
         String url = web != null ? web.getUrl() : (lastUrl != null ? lastUrl : null);
         Log.w(TAG, "WebView renderer died " + PageHealth.crashes() + "x; url=" + url);
 
@@ -3476,7 +3563,13 @@ public final class MainActivity extends Activity implements Host {
     }
 
     @Override
-    public void onLoadError() {
+    public void onLoadError(android.webkit.WebView failed) {
+        if (failed != null && failed != web) {
+            // A layer that failed to load is a layer problem, not a dead feed.
+            Log.w(TAG, "a layer failed to load");
+            closeLayer();
+            return;
+        }
         if (web != null) revealPage(web);
         showError();
     }
@@ -3487,6 +3580,12 @@ public final class MainActivity extends Activity implements Host {
         if (url == null || url.startsWith("blob:") || url.startsWith("data:")) {
             Toast.makeText(this, R.string.media_not_downloadable,
                     Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // Same rule as MediaSaver: the address comes from a page, and a page does
+        // not get to aim the downloader at an arbitrary host.
+        if (!MediaSaver.isAllowedMediaUrl(url)) {
+            Toast.makeText(this, R.string.media_not_downloadable, Toast.LENGTH_SHORT).show();
             return;
         }
         String guessed = URLUtil.guessFileName(url, contentDisposition, mimeType);
@@ -3522,8 +3621,12 @@ public final class MainActivity extends Activity implements Host {
      * a URL, and {@code data:}/{@code blob:}/{@code javascript:} have no business
      * reaching the downloader.
      */
-    private void showMediaSheet(String mediaUrl, String linkUrl, boolean video,
-                                String profile, String name, String bestUrl) {
+    private void showMediaSheet(android.webkit.WebView source, String mediaUrl, String linkUrl,
+                                boolean video, String profile, String name, String bestUrl,
+                                String streamUrl) {
+        // Only the feed's own long-press opens a sheet. A press inside the Messages
+        // layer used to open one too, and every action in it ran against the feed.
+        if (source != null && source != web) return;
         String media = safeMedia(mediaUrl);
         String best = safeMedia(bestUrl);
         String link = safeLink(linkUrl);
@@ -3545,6 +3648,15 @@ public final class MainActivity extends Activity implements Host {
                     () -> saveMedia(best != null ? best : media, media)));
             rows.add(new Sheet.Row(getString(video ? R.string.media_copy_video : R.string.media_copy_image),
                     () -> MediaSaver.copy(this, media)));
+        }
+        if (media == null) {
+            // A manifest or a blob cannot be saved as one file, but the address is
+            // still the thing a person can hand to something that can.
+            String stream = safeLink(streamUrl);
+            if (stream != null) {
+                rows.add(new Sheet.Row(getString(R.string.media_copy_stream),
+                        () -> MediaSaver.copy(this, stream)));
+            }
         }
         if (link != null) {
             rows.add(new Sheet.Row(getString(R.string.media_copy_link),
@@ -4065,6 +4177,11 @@ public final class Prefs {
     public static final String DESKTOP_MODE = "layout_desktop";
     public static final String KEEP_SCREEN_ON_CALLS = "call_keep_screen_on";
     public static final String PINCH_ZOOM = "layout_pinch_zoom";
+    /**
+     * Retired: a non-Facebook link always opens in the browser now (see
+     * ZWebViewClient.route). Kept so an old install's stored value is not
+     * reinterpreted as some other switch.
+     */
     public static final String OPEN_EXTERNAL = "layout_open_external";
     public static final String HIDDEN_TOTAL = "stats_hidden";
     public static final String HIDDEN_PROFILES = "hidden_profiles";
@@ -4150,7 +4267,11 @@ public final class Prefs {
     public void addHiddenProfile(String path) {
         if (path == null) return;
         String clean = path.trim();
-        if (clean.isEmpty() || clean.length() > 120) return;
+        // A newline would smuggle a second entry into a newline-separated store, and
+        // anything that is not a plain path neither matches a link nor belongs here.
+        if (!clean.matches("/[A-Za-z0-9._/-]{1,100}") || clean.contains("..") || clean.contains("//")) {
+            return;
+        }
         Set<String> all = hiddenProfiles();
         if (!all.add(clean)) return;
         prefs.edit().putString(HIDDEN_PROFILES, join(all)).apply();
@@ -4855,6 +4976,10 @@ public final class MediaSaver {
     private static final String TAG = "zBook/Save";
     private static final long MAX_BYTES = 64L * 1024 * 1024;
     private static final int MAX_REDIRECTS = 4;
+
+    /** Two saves at a time: a tap is a person, and three taps are still a person. */
+    private static final java.util.concurrent.ExecutorService SAVES =
+            java.util.concurrent.Executors.newFixedThreadPool(2);
     private static final String FACEBOOK_HOME = "https://www.facebook.com/";
 
     /** Reported on the caller's thread, which is <b>not</b> the UI thread. */
@@ -4884,13 +5009,14 @@ public final class MediaSaver {
         final Context app = context.getApplicationContext();
         final String agent = userAgent == null ? "Mozilla/5.0" : userAgent;
         final String[] candidates = candidates(url, fallback);
-        new Thread(() -> {
+        SAVES.execute(() -> {
             String message = "There was nothing to save.";
             for (String candidate : candidates) {
                 try {
                     Saved result = download(app, candidate, agent);
                     if (listener != null) {
-                        listener.done(true, "Saved to " + result.folder + " as " + result.name);
+                        listener.done(true, "Saved to " + result.folder + " as " + result.name
+                                + " (" + (result.bytes / 1024) + " KB)");
                     }
                     return;
                 } catch (IOException error) {
@@ -4902,7 +5028,7 @@ public final class MediaSaver {
                 }
             }
             if (listener != null) listener.done(false, message);
-        }, "zbook-save").start();
+        });
     }
 
     private static String[] candidates(String url, String fallback) {
@@ -4940,6 +5066,46 @@ public final class MediaSaver {
         }
     }
 
+    /**
+     * Where a save is allowed to fetch from.
+     *
+     * <p>The address comes from the page, and the page is Facebook — but "the page
+     * said so" is not a security boundary. A media URL that pointed at a router, a
+     * local server or an arbitrary host would turn a long-press into a request the
+     * app makes on someone else's behalf. Meta's media families only, HTTPS only.
+     */
+    /** True when a page-supplied address may be fetched: https, allowed host, no port. */
+    public static boolean isAllowedMediaUrl(String url) {
+        if (url == null) return false;
+        try {
+            requireAllowed(new URL(url));
+            return true;
+        } catch (IOException | RuntimeException error) {
+            return false;
+        }
+    }
+
+    private static boolean isAllowedMediaHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        return h.equals("facebook.com") || h.endsWith(".facebook.com")
+                || h.equals("fbcdn.net") || h.endsWith(".fbcdn.net")
+                || h.equals("fbsbx.com") || h.endsWith(".fbsbx.com");
+    }
+
+    private static URL requireAllowed(URL url) throws IOException {
+        if (!"https".equalsIgnoreCase(url.getProtocol())) {
+            throw new IOException("Only https media addresses are saved.");
+        }
+        if (url.getUserInfo() != null) throw new IOException("That address carries credentials.");
+        int port = url.getPort();
+        if (port != -1 && port != 443) throw new IOException("That address uses an unexpected port.");
+        if (!isAllowedMediaHost(url.getHost())) {
+            throw new IOException("That address is not a Facebook media host.");
+        }
+        return url;
+    }
+
     private static Saved download(Context context, String url, String agent) throws IOException {
         if (url == null || url.isEmpty()) throw new IOException("There was no image to save.");
         String lower = url.toLowerCase(Locale.ROOT);
@@ -4948,7 +5114,7 @@ public final class MediaSaver {
         }
 
         String cookie = CookieManager.getInstance().getCookie(FACEBOOK_HOME);
-        URL current = new URL(url);
+        URL current = requireAllowed(new URL(url));
 
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             HttpURLConnection connection = (HttpURLConnection) current.openConnection();
@@ -4967,7 +5133,9 @@ public final class MediaSaver {
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String location = connection.getHeaderField("Location");
                     if (location == null) throw new IOException("The server sent an empty redirect.");
-                    current = new URL(current, location);
+                    // Every hop is checked, not just the first: a redirect is the
+                    // easiest way to leave an allow-list.
+                    current = requireAllowed(new URL(current, location));
                     continue;
                 }
                 if (code != 200) throw new IOException("Facebook answered " + code + ".");
@@ -4985,8 +5153,9 @@ public final class MediaSaver {
 
     private static Saved store(Context context, String url, String contentType, InputStream input)
             throws IOException {
+        InputStream buffered = input.markSupported() ? input : new java.io.BufferedInputStream(input);
         String name = MediaName.suggest(url, contentType, System.currentTimeMillis());
-        String mime = mimeOf(contentType, name);
+        String mime = mimeOf(buffered, contentType, name);
         boolean video = mime.startsWith("video/");
         Uri collection = video
                 ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
@@ -5010,7 +5179,7 @@ public final class MediaSaver {
         try {
             OutputStream out = resolver.openOutputStream(target);
             if (out == null) throw new IOException("The gallery would not open the file.");
-            try (InputStream in = input; OutputStream sink = out) {
+            try (InputStream in = buffered; OutputStream sink = out) {
                 byte[] buffer = new byte[16 * 1024];
                 int read;
                 while ((read = in.read(buffer)) > 0) {
@@ -5031,16 +5200,71 @@ public final class MediaSaver {
 
         ContentValues ready = new ContentValues();
         ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
-        resolver.update(target, ready, null, null);
+        int published = resolver.update(target, ready, null, null);
+        if (published != 1) {
+            // Still pending means invisible to the gallery: a row that says "saved"
+            // and a file nobody can open.
+            try {
+                resolver.delete(target, null, null);
+            } catch (RuntimeException ignored) {
+                // Nothing left to clean up.
+            }
+            throw new IOException("The gallery would not publish the file.");
+        }
         return new Saved(name, folder, total);
     }
 
-    private static String mimeOf(String contentType, String name) {
-        if (contentType != null) {
-            String type = contentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
-            if (type.startsWith("image/") || type.startsWith("video/")) return type;
+    /**
+     * The type of the bytes, or a refusal.
+     *
+     * <p>{@code mimeOf} used to fall back to the file extension when the server sent
+     * no type — so a login page or an error document could be written to the gallery
+     * as {@code .jpg}. A declared type must be a media type; an absent one is
+     * sniffed from the first bytes, and an unknown body is refused rather than
+     * guessed.
+     */
+    private static String mimeOf(InputStream input, String contentType, String name)
+            throws IOException {
+        String declared = contentType == null ? "" : contentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
+        if (!declared.isEmpty()) {
+            if (declared.startsWith("image/") || declared.startsWith("video/")) return declared;
+            throw new IOException("The server sent " + declared + ", not an image or video.");
         }
-        return MediaName.mimeFor(name);
+        String sniffed = sniff(input);
+        if (sniffed != null) return sniffed;
+        throw new IOException("The server did not say what kind of file this is.");
+    }
+
+    /** The first bytes, classified. Null when they are none of the known signatures. */
+    private static String sniff(InputStream input) throws IOException {
+        if (!input.markSupported()) return null;
+        input.mark(24);
+        byte[] head = new byte[16];
+        int read = 0;
+        while (read < head.length) {
+            int step = input.read(head, read, head.length - read);
+            if (step < 0) break;
+            read += step;
+        }
+        input.reset();
+        if (read < 12) return null;
+
+        int b0 = head[0] & 0xFF;
+        int b1 = head[1] & 0xFF;
+        int b2 = head[2] & 0xFF;
+        if (b0 == 0xFF && b1 == 0xD8 && b2 == 0xFF) return "image/jpeg";
+        if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4E) return "image/png";
+        if (b0 == 0x47 && b1 == 0x49 && b2 == 0x46) return "image/gif";
+        if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && head[8] == 'W' && head[9] == 'E') {
+            return "image/webp";
+        }
+        if (head[4] == 'f' && head[5] == 't' && head[6] == 'y' && head[7] == 'p') {
+            // ISO base media: mp4, 3gp, m4a and HEIC all start this way.
+            char brand = (char) head[8];
+            return brand == 'h' || brand == 'm' ? "image/heic" : "video/mp4";
+        }
+        if (b0 == 0x1A && b1 == 0x45 && b2 == 0xDF) return "video/webm";
+        return null;
     }
 
     /** True for facebook.com and its subdomains; the cookie never leaves these. */
@@ -5228,6 +5452,28 @@ public final class Counts {
             }
         }
         return found;
+    }
+
+    /**
+     * Which tabs the page actually rendered.
+     *
+     * <p>This is the difference between "no unread messages" and "the messages tab
+     * is not on this page at all". Both produce no "N new" match, so a parser that
+     * treats absence as zero will clear a notification the moment Facebook changes
+     * one tab's markup — and will never clear one when every count really reaches
+     * zero, because an empty map reads as "no information".
+     */
+    public static java.util.Set<Kind> tabsPresent(String html) {
+        java.util.Set<Kind> present = java.util.EnumSet.noneOf(Kind.class);
+        if (html == null || html.isEmpty()) return present;
+        String text = html.replaceAll(BIDI, "");
+        for (Kind kind : Kind.values()) {
+            if (Pattern.compile("aria-label=\"" + kind.tab + "[\",]",
+                    Pattern.CASE_INSENSITIVE).matcher(text).find()) {
+                present.add(kind);
+            }
+        }
+        return present;
     }
 
     /** True when the page is the mobile site's shell rather than a login/error page. */
@@ -5437,15 +5683,17 @@ public final class Poll {
         }
 
         Map<Counts.Kind, Integer> now = Counts.parse(html);
+        java.util.Set<Counts.Kind> present = Counts.tabsPresent(html);
         if (now.isEmpty()) {
             return new Report(true, false, Collections.emptyMap(), "No counters on the page.");
         }
 
-        if (alert) apply(context, now);
+        if (alert) apply(context, now, present);
         return new Report(true, true, now, "ok");
     }
 
-    private static void apply(Context context, Map<Counts.Kind, Integer> now) {
+    private static void apply(Context context, Map<Counts.Kind, Integer> now,
+                              java.util.Set<Counts.Kind> present) {
         SharedPreferences store = context.getSharedPreferences(STORE, Context.MODE_PRIVATE);
         boolean primed = store.getBoolean("primed", false);
 
@@ -5454,12 +5702,18 @@ public final class Poll {
             before.put(kind, store.getInt(kind.tab, 0));
         }
 
-        // A tab with nothing unread carries no "N new" at all, so absence means
-        // zero here — not "unknown". "Unknown" was already handled above, by the
-        // check that the page was the mobile site at all.
+        // Two different absences. A tab that is on the page and carries no "N new"
+        // has nothing unread: that is a real zero, and a notification for it should
+        // go. A tab that is not on the page at all is unknown: keep what we had and
+        // leave its notification alone, because we did not see it — and never infer
+        // a zero from a missing element.
         Map<Counts.Kind, Integer> complete = new EnumMap<>(Counts.Kind.class);
         for (Counts.Kind kind : Counts.Kind.values()) {
-            complete.put(kind, now.containsKey(kind) ? now.get(kind) : 0);
+            if (!present.contains(kind)) {
+                complete.put(kind, before.containsKey(kind) ? before.get(kind) : 0);
+            } else {
+                complete.put(kind, now.containsKey(kind) ? now.get(kind) : 0);
+            }
         }
 
         Map<Counts.Kind, Counts.Action> actions = Counts.decide(before, complete, primed);
@@ -5478,8 +5732,12 @@ public final class Poll {
         }
 
         SharedPreferences.Editor editor = store.edit();
-        for (Map.Entry<Counts.Kind, Integer> entry : complete.entrySet()) {
-            editor.putInt(entry.getKey().tab, entry.getValue());
+        for (Counts.Kind kind : Counts.Kind.values()) {
+            // Only a tab we saw may be written: an unseen tab must not have its
+            // stored count replaced by a value we inferred.
+            if (!present.contains(kind)) continue;
+            Integer value = complete.get(kind);
+            if (value != null) editor.putInt(kind.tab, value);
         }
         editor.putBoolean("primed", true);
         editor.apply();
@@ -5667,14 +5925,19 @@ public final class DiagnosticsActivity extends Activity {
         super.onCreate(savedInstanceState);
         Ui.applyTheme(this);
         prefs = new Prefs(this);
-        setContentView(build());
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
+        View root = build();
+        setContentView(root);
+        Ui.inset(root, 0, 0, 0, 0);
         runSelfTest();
     }
 
     private View build() {
         LinearLayout page = Ui.column(this);
         page.setBackgroundColor(Ui.BG);
-        page.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 40));
+        page.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 24));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -6037,7 +6300,7 @@ public final class SettingsActivity extends Activity {
 
         LinearLayout page = Ui.column(this);
         page.setBackgroundColor(Ui.BG);
-        page.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 40));
+        page.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 24));
 
         page.addView(topBar());
         page.addView(Ui.text(this, getString(R.string.settings_subtitle), 12.5f, Ui.TEXT_DIM, false));
@@ -6094,8 +6357,7 @@ public final class SettingsActivity extends Activity {
         page.addView(toggle(Prefs.PINCH_ZOOM, getString(R.string.settings_pinch_zoom),
                 "Allows zooming pages with two fingers.", false));
         page.addView(Ui.divider(this));
-        page.addView(toggle(Prefs.OPEN_EXTERNAL, getString(R.string.settings_open_external),
-                "A link to another site opens in your browser; a Facebook link stays here.", true));
+
 
         page.addView(Ui.header(this, "Look"));
         page.addView(Ui.toggleRow(this, getString(R.string.settings_amoled),
@@ -6144,6 +6406,11 @@ public final class SettingsActivity extends Activity {
         scroll.setFillViewport(true);
         scroll.addView(page);
         setContentView(scroll);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
+        // The status bar, the cutout and the keyboard, at the one root there is.
+        Ui.inset(scroll, 0, 0, 0, 0);
     }
 
     private View topBar() {
@@ -6264,7 +6531,9 @@ public final class Sheet {
         final Dialog dialog = new Dialog(activity);
         LinearLayout box = Ui.column(activity);
         box.setBackground(topRounded(activity, Ui.SURFACE, 22));
-        box.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 24));
+        // Bottom padding arrives from the window insets instead (see below): a fixed
+        // 24 dp sat under the gesture bar and behind the keyboard.
+        Ui.inset(box, 0, 8, 0, 24);
 
         if (title != null && !title.isEmpty()) {
             TextView header = Ui.text(activity, title, 12, Ui.TEXT_DIM, true);
@@ -6287,6 +6556,9 @@ public final class Sheet {
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             window.setGravity(Gravity.BOTTOM);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                window.setDecorFitsSystemWindows(false);
+            }
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(0.55f);
@@ -6390,6 +6662,33 @@ public final class Ui {
         activity.getWindow().setBackgroundDrawable(new ColorDrawable(BG));
         activity.getWindow().setStatusBarColor(BG);
         activity.getWindow().setNavigationBarColor(BG);
+    }
+
+    /**
+     * Pads a root view for the status bar, the cutout and the keyboard.
+     *
+     * <p>The feed and the Messages layer have done this since v0.11.0; Settings,
+     * Diagnostics and the sheet still used fixed padding, which is why the bottom
+     * of the sheet could sit under the gesture bar and the top of Diagnostics under
+     * the status bar. One helper, applied at the root of every surface.
+     */
+    public static void inset(final View root, final float baseLeft, final float baseTop,
+                             final float baseRight, final float baseBottom) {
+        if (root == null) return;
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars()
+                            | android.view.WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+            Context context = view.getContext();
+            int left = dp(context, baseLeft) + bars.left;
+            int top = dp(context, baseTop) + bars.top;
+            int right = dp(context, baseRight) + bars.right;
+            int bottom = dp(context, baseBottom) + Math.max(bars.bottom, ime.bottom);
+            view.setPadding(left, top, right, bottom);
+            return insets;
+        });
+        root.requestApplyInsets();
     }
 
     public static int dp(Context context, float value) {
@@ -6693,8 +6992,8 @@ public final class Bridge {
          * @param name     the post author's name as rendered, or ""
          * @param bestUrl  the same file asked for at full size, or "" for none
          */
-        void onMedia(String mediaUrl, String linkUrl, boolean video, String profile, String name,
-                     String bestUrl);
+        void onMedia(android.webkit.WebView source, String mediaUrl, String linkUrl, boolean video,
+                     String profile, String name, String bestUrl, String streamUrl);
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -6716,9 +7015,12 @@ public final class Bridge {
     private static final int FLUSH_AT = 40;
 
     private final Prefs prefs;
+    /** The view this bridge belongs to; every callback carries it back. */
+    private final java.lang.ref.WeakReference<android.webkit.WebView> owner;
 
-    public Bridge(Prefs prefs) {
+    public Bridge(Prefs prefs, android.webkit.WebView view) {
         this.prefs = prefs;
+        this.owner = new java.lang.ref.WeakReference<>(view);
     }
 
     @JavascriptInterface
@@ -6745,11 +7047,20 @@ public final class Bridge {
      * before fetching anything.
      */
     @JavascriptInterface
+    /**
+     * @param streamUrl the page's own media address when it cannot be saved as one
+     *                  file (an HLS/DASH manifest or a blob), for "copy address"
+     */
     public void mediaContext(String mediaUrl, String linkUrl, boolean video,
-                             String profile, String name, String bestUrl) {
+                             String profile, String name, String bestUrl, String streamUrl) {
         final MediaListener listener = mediaListener;
         if (listener == null) return;
-        MAIN.post(() -> listener.onMedia(mediaUrl, linkUrl, video, profile, name, bestUrl));
+        // The view that asked is part of the message: the app has a feed, a Messages
+        // layer and a call window, and acting on the wrong one is how a long-press in
+        // the layer hid a post in the feed.
+        final android.webkit.WebView source = owner == null ? null : owner.get();
+        MAIN.post(() -> listener.onMedia(source, mediaUrl, linkUrl, video, profile, name,
+                bestUrl, streamUrl));
     }
 
     @JavascriptInterface
@@ -6811,9 +7122,9 @@ public interface Host {
 
     void leaveFullscreen();
 
-    void onRendererCrash();
+    void onRendererCrash(android.webkit.WebView failed);
 
-    void onLoadError();
+    void onLoadError(android.webkit.WebView failed);
 
     void download(String url, String userAgent, String contentDisposition, String mimeType, long length);
 }
@@ -6853,6 +7164,19 @@ import java.util.Set;
 public final class Injector {
 
     private static final String TAG = "zBook/Inject";
+
+    /**
+     * Where the blocker may run, as document-start origins.
+     *
+     * <p>It was {@code "*"} — every page, including whatever a link dragged into
+     * this WebView. Facebook and Messenger only; anything else is opened outside.
+     */
+    private static final java.util.Set<String> SCRIPTS_INTO =
+            java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(java.util.Arrays.asList(
+                    "https://facebook.com",
+                    "https://*.facebook.com",
+                    "https://messenger.com",
+                    "https://*.messenger.com")));
     private static final String PREFIX = "window.zbook = {flags:";
     private static String script;
 
@@ -6907,7 +7231,7 @@ public final class Injector {
         String source = source(web.getContext(), flags, hiddenAtStart, amoled, profiles);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
-                WebViewCompat.addDocumentStartJavaScript(web, source, Collections.singleton("*"));
+                WebViewCompat.addDocumentStartJavaScript(web, source, SCRIPTS_INTO);
                 return;
             } catch (RuntimeException error) {
                 Log.w(TAG, "document-start registration refused, falling back", error);
@@ -6965,16 +7289,17 @@ public final class Injector {
     }
 
     /** JSON string quoting for the one value that comes from the user. */
+    /**
+     * A JSON string literal, produced by a JSON encoder.
+     *
+     * <p>This used to be hand-written, which meant it dropped a line feed instead of
+     * escaping it and knew nothing about U+2028/U+2029 — the two characters that end
+     * a JavaScript string but not a JSON one. Profile paths reach this function, and
+     * profile paths come from a page.
+     */
     private static String quote(String value) {
-        StringBuilder out = new StringBuilder("\"");
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c == '"' || c == '\\') out.append('\\');
-            if (c == '\n') continue;
-            out.append(c);
-        }
-        out.append('"');
-        return out.toString();
+        if (value == null) return "\"\"";
+        return org.json.JSONObject.quote(value);
     }
 }
 ```
@@ -7367,8 +7692,20 @@ public final class Playback {
         web = new WeakReference<>(view);
     }
 
+    /**
+     * Forget the view and its state together.
+     *
+     * <p>Leaving {@code playing} true after a detach meant a rebuilt WebView could
+     * inherit "still playing" from a page that no longer exists — and keep the
+     * picture-in-picture and background-audio logic alive with it.
+     */
     public static void detach() {
         web = new WeakReference<>(null);
+        if (playing) {
+            playing = false;
+            final Listener current = listener;
+            if (current != null) MAIN.post(() -> current.onPlaybackChanged(false));
+        }
     }
 
     public static void setListener(Listener value) {
@@ -7523,16 +7860,49 @@ public final class Urls {
      * a per-link identifier that tells Facebook where the tap came from.
      */
     public static String unwrap(String url) {
+        return unwrap(url, 0, new LinkedHashSet<String>());
+    }
+
+    /**
+     * Bounded on purpose: a page can hand us {@code l.php?u=…l.php?u=…} as deep as
+     * it likes, and an unbounded recursion ends in a StackOverflowError on a phone.
+     * Four hops is more than Facebook's own redirector ever produces.
+     */
+    private static String unwrap(String url, int depth, Set<String> seen) {
         if (url == null) return null;
+        if (depth >= 4 || !seen.add(url)) return url;
         Uri uri = Uri.parse(url);
         String host = uri.getHost();
         if (host == null) return url;
         String h = host.toLowerCase(Locale.ROOT);
         if (h.equals("l.facebook.com") || h.equals("lm.facebook.com") || h.equals("l.messenger.com")) {
             String target = uri.getQueryParameter("u");
-            if (target != null && !target.isEmpty()) return unwrap(target);
+            if (target != null && !target.isEmpty()) return unwrap(target, depth + 1, seen);
         }
         return url;
+    }
+
+    /**
+     * May this address be loaded into the WebView that owns the zBook bridge?
+     *
+     * <p>That WebView has native code behind it and a script injected at document
+     * start. An exported activity accepting an arbitrary {@code EXTRA_OPEN_URL}
+     * would let any installed app put its own page in front of both, so the test
+     * is a host allow-list, not a scheme check.
+     */
+    public static boolean isTrustedWeb(String url) {
+        if (url == null) return false;
+        String trimmed = url.trim();
+        if (trimmed.isEmpty()) return false;
+        Uri uri;
+        try {
+            uri = Uri.parse(trimmed);
+        } catch (RuntimeException error) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || !scheme.equalsIgnoreCase("https")) return false;
+        return staysInside(uri.getHost());
     }
 
     /**
@@ -7819,7 +8189,7 @@ public final class ZWebView extends WebView {
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, true);
 
-        web.addJavascriptInterface(new Bridge(prefs), "zbookBridge");
+        web.addJavascriptInterface(new Bridge(prefs, web), "zbookBridge");
         Injector.install(web, prefs);
         return web;
     }
@@ -7918,11 +8288,11 @@ public final class ZWebViewClient extends WebViewClient {
                     }
                     return false; // load it here
                 }
-                if (host.prefs().get(Prefs.OPEN_EXTERNAL, true)) {
-                    host.openExternal(cleaned);
-                    return true;
-                }
-                view.loadUrl(cleaned);
+                // Always out. Loading a third-party page here used to be an option,
+                // but this WebView carries zbookBridge and the injected script, and
+                // a page can reach both from any frame — so the option is gone
+                // rather than merely discouraged.
+                host.openExternal(cleaned);
                 return true;
             }
             case "about":
@@ -7980,13 +8350,13 @@ public final class ZWebViewClient extends WebViewClient {
             // Kept for Diagnostics: a black screen with no text is either this or
             // a dead renderer, and the two need different answers.
             PageHealth.noteError(error.getDescription() + " — " + request.getUrl());
-            host.onLoadError();
+            host.onLoadError(view);
         }
     }
 
     @Override
     public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-        host.onRendererCrash();
+        host.onRendererCrash(view);
         // Returning true tells the framework we dealt with it. The WebView must
         // then be destroyed and replaced — touching it is what throws.
         return true;
@@ -8102,6 +8472,56 @@ public class MediaNameTest {
 }
 ```
 
+### `app/src/test/java/com/zahidiubat/zbook/media/MediaPolicyTest.java`
+
+```java
+package com.zahidiubat.zbook.media;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/**
+ * A media address comes from the page, and the page is the internet.
+ *
+ * <p>These are the four ways an address that "looks like Facebook" is not: the
+ * wrong scheme, the wrong port, a lookalike host, and a host that is simply
+ * somebody else's.
+ */
+public class MediaPolicyTest {
+
+    @Test
+    public void aFacebookCdnAddressIsAllowed() {
+        assertTrue(MediaSaver.isAllowedMediaUrl("https://scontent.xx.fbcdn.net/v/t1/t.jpg?stp=dst-jpg"));
+    }
+
+    @Test
+    public void plainHttpIsRefused() {
+        assertFalse(MediaSaver.isAllowedMediaUrl("http://scontent.xx.fbcdn.net/v/t1/t.jpg"));
+    }
+
+    @Test
+    public void aLookalikeHostIsRefused() {
+        assertFalse(MediaSaver.isAllowedMediaUrl("https://facebook.com.evil.example/x.jpg"));
+        assertFalse(MediaSaver.isAllowedMediaUrl("https://notfbcdn.net/x.jpg"));
+    }
+
+    @Test
+    public void anUnusualPortIsRefused() {
+        assertFalse(MediaSaver.isAllowedMediaUrl("https://scontent.xx.fbcdn.net:8443/x.jpg"));
+    }
+
+    @Test
+    public void somebodyElsesHostIsRefused() {
+        assertFalse(MediaSaver.isAllowedMediaUrl("https://192.168.1.1/admin.jpg"));
+        assertFalse(MediaSaver.isAllowedMediaUrl("https://example.com/x.jpg"));
+        assertFalse(MediaSaver.isAllowedMediaUrl(null));
+        assertFalse(MediaSaver.isAllowedMediaUrl("file:///etc/passwd"));
+    }
+}
+```
+
 ### `app/src/test/java/com/zahidiubat/zbook/notify/CountsTest.java`
 
 ```java
@@ -8125,6 +8545,27 @@ import java.util.Map;
  * reading everything clears, and the first check after installing is silent.
  */
 public class CountsTest {
+
+    @Test
+    public void aTabWithoutABadgeIsPresentAndCountsZero() {
+        String html = "<div role=\"tablist\">"
+                + "<div role=\"tab\" aria-label=\"messages\">Messages</div>"
+                + "<div role=\"tab\" aria-label=\"notifications, 2 new, 2 of 6\">Alerts</div>"
+                + "</div>";
+        java.util.Set<Counts.Kind> present = Counts.tabsPresent(html);
+        assertTrue(present.contains(Counts.Kind.MESSAGES));
+        assertTrue(present.contains(Counts.Kind.NOTIFICATIONS));
+        // Not on the page at all: unknown, not zero.
+        assertFalse(present.contains(Counts.Kind.FRIENDS));
+        assertEquals(Integer.valueOf(2), Counts.parse(html).get(Counts.Kind.NOTIFICATIONS));
+        assertFalse(Counts.parse(html).containsKey(Counts.Kind.MESSAGES));
+    }
+
+    @Test
+    public void aLoginPageHasNoTabs() {
+        assertTrue(Counts.tabsPresent("<html><body>Log in to Facebook</body></html>").isEmpty());
+        assertTrue(Counts.tabsPresent(null).isEmpty());
+    }
 
     // Shaped like the tab bar of m.facebook.com: an aria-label per tab, the
     // unread part present only when there is something unread, and bidi marks
@@ -8900,7 +9341,8 @@ public class UrlsTest {
       // Measured once. Facebook re-renders by building new nodes; re-measuring the
       // same ones every sweep is exactly the kind of work that makes a slow phone
       // feel slow.
-      if (node.getAttribute('data-zbook-scanned') === '1') continue;
+      if (node.getAttribute('data-zbook-scanned') === '1'
+          && node.getAttribute('data-zbook-pale') !== 'recheck') continue;
       node.setAttribute('data-zbook-scanned', '1');
       var pale = false;
       try {
@@ -9033,23 +9475,49 @@ public class UrlsTest {
   }
 
   /** True when the button, or the unit around it, points off Facebook. */
+  /**
+   * True when the button itself leaves Facebook.
+   *
+   * <p>It used to scan every anchor in the story, which meant an ordinary post that
+   * shared a link was sponsored the moment its caption also said "Shop now". The
+   * button is the thing that carries the call to action, so the button is what is
+   * checked. Hosts are compared after parsing, not by substring: "facebook.com.evil"
+   * contains "facebook.com" and is not Facebook.
+   */
   function outboundIn(node, unit) {
-    if (isOutbound(node.getAttribute && node.getAttribute('href'))) return true;
-    var links = unit.querySelectorAll('a[href]');
-    for (var i = 0; i < links.length; i++) {
-      if (isOutbound(links[i].getAttribute('href'))) return true;
+    var own = node.getAttribute && node.getAttribute('href');
+    if (isOutbound(own)) return true;
+    var inner = node.querySelectorAll('a[href]');
+    for (var i = 0; i < inner.length && i < 3; i++) {
+      if (isOutbound(inner[i].getAttribute('href'))) return true;
     }
     return false;
   }
 
   function isOutbound(href) {
     if (!href) return false;
-    if (href.indexOf('https://l.facebook.com/l.php') === 0) return true;
-    if (href.indexOf('https://lm.facebook.com/l.php') === 0) return true;
-    if (href.charAt(0) === '/' || href.charAt(0) === '#') return false;
-    if (href.indexOf('http://') !== 0 && href.indexOf('https://') !== 0) return false;
-    return href.indexOf('facebook.com') === -1 && href.indexOf('fbcdn.net') === -1
-      && href.indexOf('messenger.com') === -1;
+    if (href.charAt(0) === '#' || href.charAt(0) === '/') return false;
+    var url;
+    try {
+      url = new URL(href, location.href);
+    } catch (e) {
+      return false;
+    }
+    if (url.protocol !== 'https:') return false;
+    var host = (url.hostname || '').toLowerCase();
+    if (!host) return false;
+    // Facebook's own redirector is an outbound link: l.php?u=… .
+    if (host === 'l.facebook.com' || host === 'lm.facebook.com' || host === 'l.messenger.com') {
+      return true;
+    }
+    return !isFacebookHost(host);
+  }
+
+  function isFacebookHost(host) {
+    return host === 'facebook.com' || host.slice(-13) === '.facebook.com'
+      || host === 'fbcdn.net' || host.slice(-10) === '.fbcdn.net'
+      || host === 'messenger.com' || host.slice(-14) === '.messenger.com'
+      || host === 'fbsbx.com' || host.slice(-10) === '.fbsbx.com';
   }
 
   function hideReels() {
@@ -9574,7 +10042,7 @@ public class UrlsTest {
         var url = media && savable(media.url) ? media.url : '';
         var best = media && media.best && savable(media.best) ? media.best : url;
         window.zbookBridge.mediaContext(url, link, media ? media.video : false,
-          ctx.profile, ctx.name, best);
+          ctx.profile, ctx.name, best, media ? media.url : '');
       }
     } catch (e) { /* the bridge is optional */ }
   }
@@ -9588,6 +10056,12 @@ public class UrlsTest {
   }
 
   document.addEventListener('touchstart', function (event) {
+    // A second finger ends any pending press: this is a pinch or a scroll, not a
+    // long press. It used to return early and leave the timer armed.
+    if (event.touches && event.touches.length > 1) {
+      cancelPress();
+      return;
+    }
     if (!event.touches || event.touches.length !== 1) return;
     var target = event.target;
     pressOrigin = { x: event.touches[0].clientX, y: event.touches[0].clientY };
@@ -9617,13 +10091,28 @@ public class UrlsTest {
       try { installLinkHygiene(); } catch (e) { /* ignore */ }
     }
     try {
-      var observer = new MutationObserver(function () {
+      var observer = new MutationObserver(function (records) {
         // A hidden page has nothing to hide: the sweep would walk the whole DOM
         // for a feed nobody is looking at.
         if (document.hidden) return;
+        // A re-render that only changes a class or an inline style can turn a
+        // black card pale again. Unmark the changed node so the blackout pass
+        // measures it once more, then sweep.
+        for (var i = 0; i < records.length; i++) {
+          var record = records[i];
+          if (record.type !== 'attributes' || !record.target) continue;
+          if (record.target.getAttribute('data-zbook-pale') !== '1') continue;
+          record.target.removeAttribute('data-zbook-pale');
+          record.target.removeAttribute('data-zbook-scanned');
+        }
         sweep();
       });
-      observer.observe(ROOT, { childList: true, subtree: true });
+      observer.observe(ROOT, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'style']
+      });
     } catch (e) { /* no observer: the interval below still runs */ }
 
     // A slow safety net: Facebook occasionally replaces whole subtrees without
@@ -9642,12 +10131,14 @@ public class UrlsTest {
     sweep();
   }
 
+  // Nothing is hidden until the document has been parsed and laid out.
+  //
+  // This used to sweep immediately and then call start(), which swept again — the
+  // exact "hide before layout" defect the project wrote down as a lesson in v0.1.0
+  // and then reintroduced. A zero-height rectangle is not evidence that a node is
+  // safe to hide.
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', start, { once: true });
-    // Do not wait for the document to finish before the first pass: the ad rows
-    // are usually in the first chunk of markup.
-    sweep();
-    start();
   } else {
     start();
   }
@@ -10163,6 +10654,7 @@ public class UrlsTest {
     <string name="menu_hide_profile_done">Hidden. Undo in Settings → The app.</string>
     <string name="restore_pages_desc">Brings back every page you silenced with a long press.</string>
     <string name="restore_pages_done">Restored. The feed reloads when you go back.</string>
+    <string name="media_copy_stream">Copy stream address (cannot be saved as one file)</string>
     <string name="media_copy_link">Copy link</string>
     <string name="media_open_browser">Open in browser</string>
     <string name="media_saving">Saving…</string>
@@ -10687,9 +11179,9 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.15.0** carries exactly one
-  asset, `zBook-0.15.0.apk`, **192.9 KB** (197 542 bytes), and the self-test has
-  twenty-one rows. Earlier: v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
+* `Build and release APK` completed green. Release **v0.16.0** carries exactly one
+  asset, `zBook-0.16.0.apk`, **196.7 KB** (201 370 bytes); 45 unit tests and the
+  same twenty-one self-test rows. Earlier: v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
   179 734 bytes), v0.8.0 (174 KB, 178 610 bytes), v0.7.0 (172 KB, 175 834 bytes),
@@ -11212,7 +11704,79 @@ fixture is loaded. That is a permanent change to what the gate proves.
 
 ---
 
-## 17. Sources
+## 17. v0.16.0 — the audit, answered
+
+An external audit read the v0.14.0 handoff and found what a device never would:
+the app trusted its own inputs. Everything below is fixed in this release unless
+the paragraph says otherwise.
+
+**Security (P0).** `MainActivity` is exported and accepted an arbitrary
+`EXTRA_OPEN_URL`, and the WebView it landed in owns a native bridge and a
+document-start script — any installed app could put its own page in front of both.
+Every entry point now runs through `Urls.isTrustedWeb` (https, facebook.com,
+messenger.com), and anything else opens in the browser. Document-start injection
+was registered for `"*"`; it is now four Facebook and Messenger origins. The
+"open external links inside zBook" toggle is gone with the mode it controlled —
+it is now a security boundary, not a preference. `Urls.unwrap` recursed without a
+limit (a nested redirect chain was a StackOverflowError); four hops, cycle-safe.
+
+**Media.** The saver followed any http(s) URL the page handed it, on redirects too,
+and could write a login page to the gallery as `.jpg` because the type fell back to
+the file extension. Now: HTTPS only, Meta media hosts only, no ports, no
+credentials, every redirect re-checked, a declared type must be image/video, an
+absent type is sniffed from the first bytes, and an unknown body is refused. The
+`MediaStore` publish result is checked (a row that never leaves `IS_PENDING` is
+invisible — it now deletes and fails instead of reporting success), two saves run
+at a time instead of one thread per tap, and the confirmation says how large the
+file is. The DownloadManager path applies the same host policy.
+
+**Blocking.** The script swept *and* started before `DOMContentLoaded` — the
+pre-layout hiding this project wrote down as a lesson in v0.1.0 and reintroduced.
+It now waits. The observed 0.15.0 label path is unchanged, but the outbound-CTA
+test no longer scans the whole story (an organic shared link plus "Shop now" hid
+posts) and compares parsed hostnames rather than substrings — `facebook.com.evil`
+contains `facebook.com` and is not Facebook. A second finger no longer leaves a
+long-press timer armed, and a card that is re-styled pale after being measured is
+measured again (the MutationObserver watches `class` and `style`).
+
+**Runtime.** The media bridge was one static listener for three WebViews: a
+long-press in Messages acted on the feed. Every callback now carries the view that
+sent it, and only the feed's own long-press opens a sheet. A renderer crash says
+which view died, so a dead layer closes instead of rebuilding a healthy feed.
+`Playback.detach()` clears the playing state it used to leave behind, a new intent
+becomes the activity's current intent, and pinch zoom is applied in place instead
+of waiting for an unrelated setting to rebuild the page.
+
+**Surfaces.** Settings, Diagnostics and the bottom sheet now inset for the status
+bar, cutout, gesture bar and keyboard through one `Ui.inset` helper — the last
+screens that still used fixed padding, and the requirement the user has repeated
+since v0.1.0.
+
+**Notifications.** A tab that is on the page without a badge (a real zero) and a
+tab that is not on the page at all (unknown) were the same thing to the parser, so
+notifications either never cleared or cleared on a page that had not been read.
+`Counts.tabsPresent` separates them, `Poll` keeps the previous value for an unseen
+tab, and only a tab that was seen may be written.
+
+**Build.** CI passed `steps.version.outputs.version_code`, which did not exist, so
+every release was `versionCode = 1` and could not be installed over its
+predecessor; it now passes the real output and asserts the value in the built APK.
+`apksigner verify` ended in `|| true`, so an unsigned artifact could be published;
+it is fatal now.
+
+**Tests.** 45 unit tests (was 38): five for the media host policy, two for the
+tab-presence distinction.
+
+**Not done, and said so:** the audit's structural suggestion to split
+`MainActivity` into controllers; its `WebMessageListener` migration (the injection
+allow-list and external routing close the hole it was for, but the bridge is still
+the legacy interface); lint as a gate; a versionCode/tag scheme with a
+`versionName` check inside the APK (the code is checked, the name is not); and
+segmented HLS/DASH saving, which remains a separate feature rather than a fix.
+
+---
+
+## 18. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
