@@ -1,3 +1,27 @@
+## 0.2.1-diag1 — diagnostic build (not a product release)
+
+Two consecutive candidate fixes (`rc10`: defer WebView construction behind a
+loading frame; `rc11`: drop the window enter animation) left the screen black,
+so the remaining uncertainty is layer-level rather than behavioural: we do not
+know whether this Activity's window composites at all, or whether Compose simply
+never produces a drawable frame.
+
+This build answers that with one change: `MainActivity` no longer uses Compose,
+the WebView, the ViewModels or `StartupTrace`. It calls `setContentView` with a
+plain `FrameLayout` (opaque `#121212`) holding one `TextView`. Nothing in the
+Compose runtime, the WebView stack or the app's own composables can run.
+
+- If a dark screen with text appears, the window composites normally and the
+  fault is in the Compose/WebView layer.
+- If it stays black, the window itself is never promoted/composited on this
+  device, and the theme, manifest attributes or the Application subclass are
+  the remaining suspects.
+
+`NobookApp` also now chains to the platform uncaught-exception handler after
+writing its report, so a throw produces an ordinary fatal crash (and a
+`FATAL EXCEPTION` line in logcat) instead of being swallowed into a silent,
+permanently black screen.
+
 ## 0.2.1-rc11 — window animation removed
 
 The rc10 dump was decisive about the mechanism: the window is fully laid out
