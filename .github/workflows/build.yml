@@ -129,47 +129,10 @@ jobs:
 
       # The Actions log endpoint is not reachable from every environment, so the
       # failing output is mirrored onto a pinned issue where it can always be read.
-      - name: Mirror the failure into issue #12
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          {
-            echo "### Build failed — `${GITHUB_SHA::7}` on `${GITHUB_REF_NAME}`"
-            echo
-            echo '```'
-            # Errors and their context come first; the tail alone is a stack trace.
-            grep -n -E "^e: |error:|^\* What went wrong|Caused by:|Execution failed|> Task .*FAILED|^\* Try" \
-              -A 4 build-output.log | head -160 || true
-            echo
-            echo "--- tail ---"
-            tail -c 2500 build-output.log || true
-            echo '```'
-          } > /tmp/report.md
-
-          # "There were failing tests" is not a bug report: read the assertion out
-          # of the JUnit XML and append it.
-          python3 - >> /tmp/report.md <<'PY'
-          import glob
-          import xml.etree.ElementTree as ET
-          lines = []
-          for path in sorted(glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')):
-              for case in ET.parse(path).getroot().iter('testcase'):
-                  for failure in case.findall('failure'):
-                      lines.append('')
-                      lines.append('### Failing unit test')
-                      lines.append('`%s.%s`' % (case.get('classname'), case.get('name')))
-                      lines.append('```')
-                      lines.append((failure.get('message') or '').strip()[:1200])
-                      lines.append('```')
-          print('\n'.join(lines) if lines else '')
-          PY
-
-          gh issue comment 12 --body-file /tmp/report.md || true
-
-      - name: Locate the APK
+      - name: Locate and verify the APK
         id: apk
         run: |
+          exec > >(tee -a build-output.log) 2>&1
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
           if [ -z "$APK" ]; then
             echo "No APK produced"; exit 1
@@ -217,6 +180,47 @@ jobs:
           name: zbook-${{ steps.version.outputs.name }}
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
+
+      # Last in the job on purpose: it must also catch a failure in the APK
+      # verification above, which happens after the build succeeded.
+      - name: Mirror the failure into issue #12
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Build failed — `${GITHUB_SHA::7}` on `${GITHUB_REF_NAME}`"
+            echo
+            echo '```'
+            # Errors and their context come first; the tail alone is a stack trace.
+            grep -n -E "^e: |error:|^\* What went wrong|Caused by:|Execution failed|> Task .*FAILED|^\* Try" \
+              -A 4 build-output.log | head -160 || true
+            echo
+            echo "--- tail ---"
+            tail -c 2500 build-output.log || true
+            echo '```'
+          } > /tmp/report.md
+
+          # "There were failing tests" is not a bug report: read the assertion out
+          # of the JUnit XML and append it.
+          python3 - >> /tmp/report.md <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          lines = []
+          for path in sorted(glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')):
+              for case in ET.parse(path).getroot().iter('testcase'):
+                  for failure in case.findall('failure'):
+                      lines.append('')
+                      lines.append('### Failing unit test')
+                      lines.append('`%s.%s`' % (case.get('classname'), case.get('name')))
+                      lines.append('```')
+                      lines.append((failure.get('message') or '').strip()[:1200])
+                      lines.append('```')
+          print('\n'.join(lines) if lines else '')
+          PY
+
+          gh issue comment 12 --body-file /tmp/report.md || true
+
 
   release:
     needs: build
