@@ -236,6 +236,7 @@ A ground-up rewrite, not a rescue of the old tree:
 | Feature | v0.1 | Notes |
 |---|---|---|
 | Sponsored / reels / stories / suggested / PYMK / groups / Marketplace / AI / Watch | ✅ shipped, toggle each | selectors are the maintenance surface |
+| “Open app” pills and the bottom bar | ✅ shipped in v0.7 | only deep links, store links and buttons are treated as promos, never someone's post text |
 | Tracker + ad-pixel network filter | ✅ shipped | conservative list, main frame never blocked |
 | Tracking-parameter stripping | ✅ shipped | `fbclid`, `gclid`, `__tn__`, `l.facebook.com` unwrap |
 | Empty-feed mode | ✅ shipped | the "just messages and groups" switch |
@@ -271,9 +272,9 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.6.0** carries exactly one
-  asset, `zBook-0.6.0.apk`, **167 KB**. Earlier: v0.5.0 (161 KB), v0.4.0
-  (158 KB), v0.3.0 (146 KB), v0.2.0 (137 KB). Earlier: v0.3.0 (146 KB), v0.2.0
+* `Build and release APK` completed green. Release **v0.7.0** carries exactly one
+  asset, `zBook-0.7.0.apk`, **172 KB** (175 666 bytes). Earlier: v0.6.0 (167 KB,
+  170 834 bytes), v0.5.0 (161 KB), v0.4.0 (158 KB), v0.3.0 (146 KB), v0.2.0
   (137 KB), v0.1.1, v0.1.0.
 * The build now also refuses to publish an APK whose manifest has drifted: it
   asserts `minSdk 34`, six permissions the features depend on, and the presence of
@@ -412,7 +413,45 @@ stop blocking if packaging ever dropped it.
 
 ---
 
-## 8. Sources
+## 8. v0.7.0 — what three screenshots from a real phone showed
+
+Every release up to v0.6.0 was checked on an emulator, and an emulator is not a
+phone. A Galaxy A06 running Android 14 showed five things that the emulator and
+the fixture both missed. Each one is now fixed, and each one has a test that
+fails if it comes back.
+
+| What the phone showed | Why it happened | What changed |
+|---|---|---|
+| The feed drawn **under the status bar** — the clock on top of Facebook's header | the app never applied window insets; it depended on whatever layout mode the platform chose for `targetSdk 36` | `setDecorFitsSystemWindows(false)` on every version, and one inset listener on the content column that pads for system bars, cutout and keyboard. The floating menu and the progress line live inside that column, so they move with it |
+| `Ad · China state-controlled media` still in the feed | the label check compared the **whole** string with a list of standalone words. The mobile site writes `Ad · <advertiser>`, and `normalise()` had already turned the separator into a space — so the head-segment split could never fire | the split happens on the **raw** text, on `·`, `•`, `・`, `‧` or `|`, and the first segment is compared against the short-label table, which now includes bare `ad` |
+| A **Reels card** still in the feed | the shelf rule keyed on `/reel/` links. The mobile site renders the card with a header and a `<video>` before it renders the links | a header rule: `Reels` / `Reels and short videos` / `রিলস`, climb with `unitOf`, and hide the unit **only** if it really contains a video or a reel link |
+| Sponsored posts that the network log clearly showed, yet `closest()` found nothing to hide | the wrapper has no `aria-posinset`, no `role=article`, no `data-tracking-duration-id`. `closest()` walked past it | `unitOf()` climbs while the ancestor still looks like one card — at most one nested post, at least 80 px tall, any width — and falls back to `postOf`/`cardOf` when nothing measures (a detached WebView has no layout) |
+| **No long-press menu at all** | the WebView's own long-press is claimed by text selection on a phone, so `setOnLongClickListener` never fired | the gesture is detected in the page (520 ms hold, cancelled by a 10 px move), and the element under the finger is resolved there: `<img>`, `<video>`, or a `background-image`. `Bridge.mediaContext` carries the two URLs to the activity, which re-validates both before showing a sheet: **Save image / Save video / Copy address / Copy link / Open in browser** |
+| No bottom bar; the only way to Settings was the `⋯` menu | nothing had been built | a three-part bar — **Feed**, **Messenger**, **Settings** — inside the inset column, hidden in picture-in-picture |
+
+Two smaller things followed from the same screenshots: the “Open app” pill in the
+header and the full-width bar at the bottom are now a feature of their own
+(`hide_app_promo`), and a save is only offered for something that is actually a
+file — a DASH manifest, an HLS playlist or an MSE `blob:` gives an address to
+copy, not a download that would produce a silent clip.
+
+**What CI proves, and what it cannot.** The three new self-test rows
+(`ad-dot-label`, `reels-card`, `app-promo`) run on an emulator against a fixture
+of the markup the phone showed, so a regression shows up as a red build. What CI
+cannot prove is the thing the screenshots were about: that Facebook serves this
+markup to *this* phone today. The fixture is a contract, not a mirror. The
+long-press path is likewise unverified against Facebook's live CDN — the
+validation, the sheet and the downloader are tested, the URL that arrives is not.
+
+Cost, on a 4 GB phone: the three new rules run on every sweep, so all of them
+reject long text before normalising it, and the promo rule only queries links and
+buttons instead of every `div`. Two of them stop climbing as soon as an ancestor
+holds more than one post, which is what keeps a sweep ~O(posts) rather than
+~O(nodes).
+
+---
+
+## 9. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

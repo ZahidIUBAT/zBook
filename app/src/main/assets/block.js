@@ -379,7 +379,7 @@
   var PROMO_TEXTS = ['open app', 'open in app', 'open the app', 'get the app',
     'install app', 'install the app', 'download app', 'use the app', 'open facebook app'];
 
-  function promoBarOf(node) {
+  function pinnedAncestor(node) {
     var el = node;
     for (var i = 0; i < 8 && el && el !== document.body; i++) {
       var position = '';
@@ -389,25 +389,39 @@
       if (position === 'fixed' || position === 'sticky') return el;
       el = el.parentElement;
     }
-    // Not fixed: the pill itself plus its immediate box.
-    return node.closest('a, [role="button"], button') || node;
+    return null;
   }
 
   function hideAppPromo() {
-    // Only things that can actually be a promo: a deep link, a store link, or a
-    // button. Scanning every div on the page would make this the most expensive
-    // rule in the file and still find nothing.
-    each(document,
-      'a[href^="intent:"], a[href^="fb:"], a[href^="fb-"], a[href*="play.google.com"], ' +
-      'a[href*="apps.apple.com"], [role="button"], button',
-      function (node) {
-        if (node.children.length > 1) return;
-        var raw = node.textContent || '';
-        if (raw.length > 40) return;
-        if (PROMO_TEXTS.indexOf(normalise(raw)) === -1) return;
-        var bar = promoBarOf(node);
-        if (bar) hide(bar);
-      });
+    each(document, 'a, button, [role="button"]', function (node) {
+      if (node.children.length > 1) return;
+      var raw = node.textContent || '';
+      if (raw.length > 40) return;
+      if (PROMO_TEXTS.indexOf(normalise(raw)) === -1) return;
+
+      var href = (node.getAttribute && node.getAttribute('href')) || '';
+      var deepLink = /^(fb|fb-|intent)(:|\/)|play\.google\.com|apps\.apple\.com/i.test(href);
+
+      // The bar that holds it, if one is pinned to the viewport — and only if it
+      // is a bar: a small number of controls and a short piece of text. A pinned
+      // *page* container would blank the whole screen, which is the kind of
+      // over-reach this feature cannot afford.
+      var box = null;
+      var pinned = pinnedAncestor(node);
+      if (pinned) {
+        var controls = pinned.querySelectorAll('a, button, [role="button"]').length;
+        if (controls <= 2 && (pinned.textContent || '').length <= 80) box = pinned;
+      }
+
+      if (box) {
+        hide(box);
+        return;
+      }
+      // A deep link or a store link is a promo on its own. An in-flow "Open app"
+      // with a plain link is someone's post text, and hiding those would be a
+      // bug with a screenshot attached.
+      if (deepLink) hide(node);
+    });
   }
 
   // -------------------------------------------------------------- link hygiene
