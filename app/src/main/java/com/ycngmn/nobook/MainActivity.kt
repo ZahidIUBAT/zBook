@@ -1,36 +1,39 @@
 package com.ycngmn.nobook
 
 import android.os.Bundle
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.view.WindowCompat
-import com.ycngmn.nobook.ui.screens.NobookWebView
-import com.ycngmn.nobook.ui.theme.NobookTheme
-import com.ycngmn.nobook.utils.StartupTrace
 
+/**
+ * DIAGNOSTIC BUILD (v0.2.1-diag1).
+ *
+ * Deliberately bypasses Compose, the WebView, the ViewModels and StartupTrace:
+ * a plain FrameLayout with a solid background and one TextView. If this paints,
+ * the Activity window composites normally and the fault sits in the Compose or
+ * WebView layer; if it stays black, the window itself is never composited.
+ */
 class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        StartupTrace.mark("activity-oncreate-enter")
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        enableEdgeToEdge()
-        super.onCreate(savedInstanceState)
-        StartupTrace.mark("activity-oncreate-super")
-        // The window was observed laid out but never composited: WMS held it at
-        // alpha 0.0 with the enter animation still pending, and the activity
-        // never reached RESUMED to advance it. Dropping the window animation
-        // removes the alpha ramp, so the window composites as soon as it is drawn.
-        window.setWindowAnimations(0)
 
-        setContent {
-            val intentUrl = intent?.data?.toString()
-            NobookTheme {
-                NobookWebView(
-                    url = intentUrl
-                        ?: "https://facebook.com/"
-                )
-            }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val root = FrameLayout(this).apply { setBackgroundColor(0xFF121212.toInt()) }
+        val label = TextView(this).apply {
+            text = "Nobook diagnostic build\nwindow reached onCreate"
+            setTextColor(0xFFE8E8E8.toInt())
+            textSize = 24f
+            gravity = Gravity.CENTER
         }
-        StartupTrace.mark("set-content-complete")
+        root.addView(
+            label,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(root)
     }
 }
