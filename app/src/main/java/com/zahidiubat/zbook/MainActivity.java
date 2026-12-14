@@ -108,6 +108,8 @@ public final class MainActivity extends Activity implements Host {
     private FrameLayout content;
     private LinearLayout navBar;
     private LinearLayout layerNavBar;
+    /** The Speaker control: only meaningful while a call is running. */
+    private TextView layerSpeaker;
     private TextView loading;
     /** The last URL the page reported, so Retry reopens *this* page. */
     private String lastUrl;
@@ -543,7 +545,17 @@ public final class MainActivity extends Activity implements Host {
         // A call or the Messages screen must never become a floating video.
         updatePip();
 
+        shell.setOnApplyWindowInsetsListener((view, insets) -> {
+            Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Insets keyboard = insets.getInsets(WindowInsets.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right,
+                    Math.max(bars.bottom, keyboard.bottom));
+            return insets;
+        });
+
         dialog.show();
+        shell.requestApplyInsets();
         // A screen that rises 24 dp reads as "this opened"; one that appears does
         // not. 180 ms, the same duration as the page fade.
         shell.setTranslationY(Ui.dp(this, 24));
@@ -552,6 +564,9 @@ public final class MainActivity extends Activity implements Host {
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             window.setBackgroundDrawable(new ColorDrawable(Ui.BG));
+            // Without this the layer drew its own bar under the clock: a dialog
+            // window that is told to fill the screen does not inset itself.
+            window.setDecorFitsSystemWindows(false);
             if (prefs.get(Prefs.KEEP_SCREEN_ON_CALLS, true)) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             }
@@ -570,6 +585,10 @@ public final class MainActivity extends Activity implements Host {
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView speaker = Ui.text(this, "Speaker", 13, Ui.ACCENT, false);
+        // Only while there is a call to route. Outside one it was a button whose
+        // whole behaviour was explaining that it did nothing.
+        speaker.setVisibility(callActive ? View.VISIBLE : View.GONE);
+        layerSpeaker = speaker;
         speaker.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         speaker.setOnClickListener(v -> {
             if (!callActive) {
@@ -584,11 +603,6 @@ public final class MainActivity extends Activity implements Host {
         });
         bar.addView(speaker);
 
-        TextView messenger = Ui.text(this, "Messenger", 12.5f, Ui.TEXT_DIM, false);
-        messenger.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10));
-        messenger.setOnClickListener(v -> openExternal("https://m.me/"));
-        bar.addView(messenger);
-
         TextView close = Ui.text(this, "✕", 20, Ui.TEXT_DIM, false);
         close.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
         close.setOnClickListener(v -> closeLayer());
@@ -599,6 +613,7 @@ public final class MainActivity extends Activity implements Host {
 
     private void closeLayer() {
         layerNavBar = null;
+        layerSpeaker = null;
         if (layer != null) {
             Dialog closing = layer;
             layer = null;
@@ -709,6 +724,7 @@ public final class MainActivity extends Activity implements Host {
 
         callActive = true;
         layerIsCall = true;
+        if (layerSpeaker != null) layerSpeaker.setVisibility(View.VISIBLE);
         // A call that started inside Messages: drop the bar that could close it.
         if (layerNavBar != null) layerNavBar.setVisibility(View.GONE);
         CallAudio.begin(this);

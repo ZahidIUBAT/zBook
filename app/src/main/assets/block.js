@@ -190,15 +190,47 @@
   // what makes this survive a redesign: it does not care how many spans, icons or
   // wrappers the label arrived in.
   function unitHasAdLabel(unit) {
-    if (!unit || !document.createTreeWalker) return false;
-    var walker = document.createTreeWalker(unit, NodeFilter.SHOW_TEXT, null);
-    var node;
-    while ((node = walker.nextNode())) {
-      var text = node.nodeValue;
-      if (!text || text.length > 16) continue;
-      if (isAdLabel(text)) return true;
+    if (!unit) return false;
+    if (document.createTreeWalker) {
+      var walker = document.createTreeWalker(unit, NodeFilter.SHOW_TEXT, null);
+      var node;
+      while ((node = walker.nextNode())) {
+        var text = node.nodeValue;
+        // 60, not 16: the label often arrives as "Ad · Worldwide audience",
+        // because that is the tooltip text on the globe. The head-segment test in
+        // isAdLabel() is what makes a longer string still count.
+        if (!text || text.length > 60) continue;
+        if (isAdLabel(text)) return true;
+      }
+    }
+    // Some units keep the word out of the text layer entirely.
+    var labelled = unit.querySelectorAll('[aria-label]');
+    for (var i = 0; i < labelled.length; i++) {
+      var label = labelled[i].getAttribute('aria-label');
+      if (label && label.length <= 40 && isAdLabel(label)) return true;
     }
     return false;
+  }
+
+  /**
+   * The most direct rule of the lot: a unit that contains an ad label anywhere in
+   * its text is an ad.
+   *
+   * <p>No climbing and no inference about which ancestor is "the post" — a unit is
+   * a child of the feed, or something Facebook already marked as an article. This
+   * is what a real feed needed after three screenshots in which the label was
+   * present on screen and every ancestor guess was wrong.
+   */
+  function hideLabelledUnits() {
+    each(document, '[role="article"], article', function (unit) {
+      if (unitHasAdLabel(unit)) hide(unit);
+    });
+    each(document, '[role="feed"]', function (feed) {
+      var units = feed.children;
+      for (var i = 0; i < units.length; i++) {
+        if (unitHasAdLabel(units[i])) hide(units[i]);
+      }
+    });
   }
 
   /** Hide the unit around a label, with a wider card as the second attempt. */
@@ -251,9 +283,10 @@
     each(document, 'span, div, a', function (node) {
       var raw = node.textContent || '';
       if (raw.length > 60) return;
-      // "Ad ·" wrapped around two icons is still the label: a short string is
-      // allowed more children, a paragraph is not.
-      if (node.children.length > 2 && raw.length > 10) return;
+      // "Ad ·" wrapped around icons, a dot and a hidden tooltip is still the
+      // label, so the child count is a weak signal — twelve is an icon row, more
+      // than that is a container.
+      if (node.children.length > 12) return;
       if (!isAdLabel(raw)) return;
       hideUnitOf(node);
     });
@@ -619,6 +652,7 @@
   var TEXT = [
     ['hide_sponsored', hideSponsored],
     ['hide_sponsored', hideByCallToAction],
+    ['hide_sponsored', hideLabelledUnits],
     ['hide_reels', hideReels],
     ['hide_suggested', hideSuggested],
     ['hide_pymk', hidePeopleYouMayKnow],
