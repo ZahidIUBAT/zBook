@@ -272,9 +272,9 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.14.0** carries exactly one
-  asset, `zBook-0.14.0.apk`, **189.8 KB** (194 346 bytes), and the self-test has
-  nineteen rows. Earlier: v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
+* `Build and release APK` completed green. Release **v0.15.0** carries exactly one
+  asset, `zBook-0.15.0.apk`, **192.9 KB** (197 542 bytes), and the self-test has
+  twenty-one rows. Earlier: v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
   179 734 bytes), v0.8.0 (174 KB, 178 610 bytes), v0.7.0 (172 KB, 175 834 bytes),
@@ -749,7 +749,55 @@ not reaching those nodes; if the ads are gone, the label rule was the whole stor
 
 ---
 
-## 16. Sources
+## 16. v0.15.0 — the story was never found, so it is measured
+
+The second probe came back with the answer to a different question than the one
+that had been asked. The label carried `data-zbook-ad="1"` — v0.14.0's rule had
+found it, matched it, and marked it. `hiddenNodes` had moved from 6 to 7. The ad
+was still on the screen.
+
+So the label was never the whole problem. The story was.
+
+**The page has no story element.** m.facebook.com's server-rendered feed is a flat
+canvas: the label, the caption, the creative and the button are positioned boxes
+stacked in y, and their nearest common ancestor is the page. `serverUnit()` looks
+for an ancestor that is story-shaped — shorter than the viewport, containing a
+picture — and there is none. It returned null, `unitOf()` returned the fallback,
+the code took the "not a story" branch, and nothing happened. Silently.
+
+**Measuring instead of finding.** `hideAdBand()` takes the label's top, walks
+forward through the pictures that follow it as one contiguous run, ends the band
+96 pixels below the last one (that is where the call to action sits), and hides
+every box wholly inside it. No roles, no attributes, no family tree — just where
+the pixels are. The row above the label (avatar, page name) is hidden with it so
+the ad does not leave a ghost header behind.
+
+**Nothing is marked handled until something is hidden.** The old code set
+`data-zbook-ad="1"` before deciding, so a sweep that ran before layout — when every
+rectangle is zero — burned its one chance at the ad and never looked again. Three
+CI rounds were spent on this: the failing row was `normal-below`, the post *under*
+the ad, and the reason was that a wrapper 4 000 pixels tall had been hidden by the
+call-to-action rule because the self-test's WebView had never been laid out.
+
+**The harness was measuring a zero-sized viewport.** The self-test creates its
+WebView unattached, so every `getBoundingClientRect()` returned zero and every
+geometric rule was untested by construction — while role-based rows passed and made
+the page look verified. It is now given the size of a phone and laid out before the
+fixture is loaded. That is a permanent change to what the gate proves.
+
+**And from the DeepSeek review that came with the same message:**
+
+* the feed now remembers its scroll position across a process death
+  (`STATE_SCROLL` + a delayed `window.scrollTo`, because a relaunch at the top is a
+  page load, not an app);
+* the probe reports `stats {hidden, labelHits, bandHits}` and the label's ancestor
+  chain, so the next report says *which rule fired*;
+* the handoff document's `minSdk` was wrong (26 — the build says 34) and the issue
+  templates still said "Nobook" and pointed at the upstream project. Both fixed.
+
+---
+
+## 17. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

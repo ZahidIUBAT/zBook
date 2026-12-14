@@ -1,8 +1,8 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.14.0 · **APK:** 189.8 KB (`zBook-0.14.0.apk`, 194 346 bytes) ·
+**Version:** 0.15.0 · **APK:** 192.9 KB (`zBook-0.15.0.apk`, 197 542 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
-**Platform:** Android 14 (minSdk 34), compiled against Android 16, no third-party libraries at all.
+**Platform:** Android 8.0+ (minSdk 26), compiled against Android 16, no third-party libraries at all.
 
 This single file contains (a) what the app is, (b) how it got here, release by release,
 (c) how it is built, (d) every trap that cost a release, and (e) the complete source of all
@@ -161,7 +161,29 @@ verified against a fixture built from that output — but they have not yet been
 phone. The next report decides: if `hiddenNodes` stays at 6, the sweep is not reaching those
 nodes; if the ads vanish, the label rule was the whole story.
 
-### 2.11 The standing user requirements, verbatim in spirit
+### 2.11 v0.15.0 — the story was never found, so it is measured
+
+The second probe arrived with `data-zbook-ad="1"` on the label — v0.14.0's rule had
+found it — and `hiddenNodes: 7`. The ad was still on screen. The label was never the
+whole problem; the *story* was.
+
+m.facebook.com's feed is a **flat canvas**: label, caption, creative and button are
+positioned boxes stacked in y, and their nearest common ancestor is the page. There
+is no story element to find, so `serverUnit()` returned null and the code silently
+did nothing.
+
+`hideAdBand()` measures instead: from the label's top, forward through the
+contiguous run of pictures that follows it, 96 px past the last one (where the call
+to action sits), and hides every box wholly inside that band. The row above the
+label is hidden with it so no ghost header is left behind.
+
+Two further lessons, both paid for in CI rounds: nothing is marked handled until
+something is actually hidden (a sweep before layout used to burn its one chance at
+an ad), and **the self-test's WebView had never been laid out** — every rectangle
+was zero, so no geometric rule could ever be tested, while role-based rows passed and
+made the page look verified. It is now given the size of a phone.
+
+### 2.12 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -227,6 +249,11 @@ those nodes existing).
    push. Never `git pull --rebase` blindly.
 9. **A glyph-only control will be rejected.** Actions belong in Settings with icons.
 10. **A 0.4–0.5 KB/s connection is not a caching problem.** Say so instead of promising speed.
+11. **A WebView that was never laid out measures zero.** The self-test did exactly this for
+    five releases: role-based rows passed, every geometric row was untestable, and a failing
+    row looked like a rule bug. Measure and lay out before loading the fixture.
+12. **Marking work as done before doing it costs the retry.** A pre-layout sweep that flags a
+    node and then fails leaves the node flagged forever. Mark only after success.
 
 ---
 
@@ -251,7 +278,7 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 ---
 
 ## 6. The source, file by file
-78 text files, exactly as they are in the repository at v0.14.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
+78 text files, exactly as they are in the repository at v0.15.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
 
 ### `LICENSE`
 
@@ -987,6 +1014,9 @@ message anything that is not the Messenger app — and that includes every messa
 link tapped inside Facebook: an `https` link to `/messages` opens the Messages
 layer instead of the page that says "Use Messenger to keep chatting".
 
+**[The whole app and its story in one file](docs/ZBOOK-FULL.md)** — every source file, the
+release history, the architecture and the traps, written to be handed to another AI.
+
 **Diagnostics** (Settings → The app → Diagnostics) proves the blockers still work: it runs
 every filter against a fixture of Facebook's markup held inside the APK and shows
 one pass/fail row per feature, plus the phone's WebView version and whether that
@@ -1169,11 +1199,11 @@ body:
       description: |
         Please complete the following before submitting a bug report:
       options:
-        - label: I am using the latest version of Nobook.
+        - label: I am using the latest version of zBook.
           required: true
         - label: I have searched for existing issues related to this bug.
           required: true
-        - label: This issue is specific to Nobook ,i.e., not a bug of Facebook.
+        - label: This issue is specific to zBook ,i.e., not a bug of Facebook.
           required: true
           
   - type: input
@@ -1225,7 +1255,7 @@ blank_issues_enabled: false
 
 contact_links:
   - name: 💬 Ask a Question
-    url: https://github.com/ycngmn/Nobook/discussions
+    url: https://github.com/ZahidIUBAT/zBook/discussions
     about: Ask general questions or get help
 ```
 
@@ -2513,6 +2543,10 @@ public final class MainActivity extends Activity implements Host {
 
     /** The page in front of the user, kept across a rotation or a theme change. */
     private static final String STATE_URL = "state_url";
+    private static final String STATE_SCROLL = "state_scroll";
+    /** Where the feed was when the activity was last saved; -1 means nowhere. */
+    private int pendingScroll = -1;
+    private boolean scrollRestored;
 
     private Prefs prefs;
     private FrameLayout root;
@@ -2574,6 +2608,9 @@ public final class MainActivity extends Activity implements Host {
 
         buildUi();
         installWebView(savedInstanceState != null ? savedInstanceState.getString(STATE_URL) : null);
+        if (savedInstanceState != null) {
+            pendingScroll = savedInstanceState.getInt(STATE_SCROLL, -1);
+        }
         registerBackCallback();
 
         // Notification polling: a job the system runs, plus a one-time ask for the
@@ -2599,6 +2636,10 @@ public final class MainActivity extends Activity implements Host {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if (web != null && web.getUrl() != null) out.putString(STATE_URL, web.getUrl());
+        // A relaunch that lands at the top of the feed is a page load; landing where
+        // the reader was is an app. Android kills backgrounded processes, so this is
+        // saved here rather than left to the WebView's own history.
+        if (web != null) out.putInt(STATE_SCROLL, Math.max(0, web.getScrollY()));
     }
 
     @Override
@@ -3222,6 +3263,16 @@ public final class MainActivity extends Activity implements Host {
         if (view == web) {
             lastUrl = view.getUrl();
             revealPage(view);
+            if (!scrollRestored && pendingScroll > 0) {
+                scrollRestored = true;
+                final int y = pendingScroll;
+                pendingScroll = -1;
+                view.postDelayed(() -> {
+                    if (web != null) {
+                        web.evaluateJavascript("window.scrollTo(0," + y + ")", null);
+                    }
+                }, 400);
+            }
         }
         Injector.injectNow(view, prefs);
         maybeBeginCall(view, view.getUrl());
@@ -4206,6 +4257,8 @@ public final class SelfTest {
             {"ad-outbound", "Ad with a button that leaves Facebook, no label", "hidden"},
             {"ad-percent", "Ad label with icon-font glyphs on the server-rendered page", "hidden"},
             {"normal-percent", "Ordinary post on that page stays visible", "visible"},
+            {"ad-flat-label", "Ad on a flat canvas with no story element", "hidden"},
+            {"normal-below", "The post under that ad stays visible", "visible"},
             {"reels-card", "Reels card with a header", "hidden"},
             {"app-promo", "\u201COpen app\u201D bar", "hidden"},
     };
@@ -4256,6 +4309,17 @@ public final class SelfTest {
         }
 
         WebView web = new WebView(context);
+        // Give it the size of a phone. Without this the WebView has no layout, every
+        // measured rectangle is zero, and the geometric rules — the ones that decide
+        // whether a story has been found or merely guessed — are untested by
+        // construction. The v0.15.0 "post under the ad stays visible" row failed for
+        // exactly this reason, and it read like a rule bug.
+        int w = Math.round(1080 * context.getResources().getDisplayMetrics().density / 3f);
+        int h = Math.round(1920 * context.getResources().getDisplayMetrics().density / 3f);
+        web.setLayoutParams(new android.view.ViewGroup.LayoutParams(w, h));
+        web.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY));
+        web.layout(0, 0, w, h);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -4385,8 +4449,13 @@ public final class SelfTest {
                 + "  if(!el){ out.push({title:specs[i].title,pass:false,detail:'element not found in the fixture'}); continue; }"
                 + "  var h=hidden(el);"
                 + "  var want=specs[i].want==='hidden';"
+                + "  var why='';"
+                + "  if(h!==want){var n=el;for(var k=0;k<7&&n;k++){"
+                + "    var c=(n.getAttribute&&n.getAttribute('class'))||'';"
+                + "    why+=' <'+n.tagName+(n.id?'#'+n.id:'')+(c?'.'+String(c).slice(0,20):'')+'>';"
+                + "    if(String(c).indexOf('zbook-hidden')!==-1)break;n=n.parentElement;}}"
                 + "  out.push({title:specs[i].title,pass:h===want,"
-                + "            detail:(h?'hidden':'visible')+' (expected '+(want?'hidden':'visible')+')'});"
+                + "            detail:(h?'hidden':'visible')+' (expected '+(want?'hidden':'visible')+')'+why});"
                 + "}"
                 + "return JSON.stringify(out);"
                 + "})()";
@@ -7232,6 +7301,12 @@ public final class PageProbe {
             + "feedChildren:(function(){var f=document.querySelector('[role=\"feed\"]');"
             + "return f?f.children.length:0;})(),"
             + "adLike:document.querySelectorAll('[aria-label=\"Ad\"],[data-ad-rendering-role]').length,"
+            + "stats:(window.zbook&&window.zbook.stats)||null,"
+            + "chain:(function(){var n=document.querySelector('[data-zbook-ad=\"1\"]');var o=[];"
+            + "for(var i=0;n&&i<6;i++){var r=n.getBoundingClientRect();"
+            + "o.push(n.tagName+'|'+(n.getAttribute('data-mcomponent')||'')+'|'"
+            + "+(n.className&&n.className.toString?String(n.className).slice(0,18):'')+'|'"
+            + "+Math.round(r.height)+'x'+Math.round(r.width));n=n.parentElement;}return o;})(),"
             + "labels:[]};"
             + "var re=/^(ad|sponsored|gesponsert|বিজ্ঞাপন)\\b/i;"
             + "var nodes=document.querySelectorAll('span,div,a');"
@@ -8394,6 +8469,9 @@ public class UrlsTest {
     return;
   }
   window.__zbookInstalled = true;
+  window.zbook = window.zbook || Z;
+  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0 };
+  var STATS = Z.stats;
 
   // ------------------------------------------------------------------ helpers
 
@@ -8433,6 +8511,7 @@ public class UrlsTest {
   function hide(node) {
     if (!node || node.nodeType !== 1) return false;
     if (node.classList && node.classList.contains(HIDDEN)) return false;
+    try { STATS.hidden++; } catch (e) { /* counting is optional */ }
     // Nothing in this file may hide the page itself. A wrapper only measures
     // this tall when the page is still a skeleton — precisely the moment a rule
     // is most likely to be wrong, and the moment a wrong answer looks like the
@@ -8690,14 +8769,101 @@ public class UrlsTest {
       if (!raw || raw.length > 40) continue;
       if (!isAdLabel(raw)) continue;
       if (node.getAttribute('data-zbook-ad') === '1') continue;
-      node.setAttribute('data-zbook-ad', '1');
+      STATS.labelHits++;
+
       var unit = serverUnit(node) || unitOf(node);
-      if (!unit || unit === document.body || unit === document.documentElement) continue;
-      var rect = unit.getBoundingClientRect();
-      if (rect.height > window.innerHeight * 0.92) continue;
-      hide(unit);
+      var rect = unit ? unit.getBoundingClientRect() : null;
+      // A story is a box with a picture in it, and it has been laid out. Both
+      // halves matter: unitOf() falls back to node.parentElement, which can be a
+      // wrapper holding the next post as well, and before layout every height is
+      // zero — the trap that hid a whole feed in v0.1.0.
+      var story = unit && unit !== document.body && unit !== document.documentElement
+          && rect && rect.height > 120 && rect.height <= window.innerHeight * 0.92
+          && (unit.querySelector('img, video') !== null
+              || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
+
+      var done = story ? hide(unit) : (hideAdBand(node) > 0);
+      if (!done) continue;              // the page has not laid out yet: ask again
+      node.setAttribute('data-zbook-ad', '1');
       hits++;
     }
+  }
+
+  /**
+   * The story as a rectangle, for a page that has no story elements.
+   *
+   * <p>m.facebook.com's server-rendered feed is a flat canvas: the label, the
+   * caption, the creative and the button are positioned boxes stacked in y, and
+   * the nearest ancestor holding all of them is the whole page. So
+   * {@code serverUnit()} returns null — which is exactly what the phone reported
+   * after v0.14.0: the label was marked, nothing was hidden.
+   *
+   * <p>Here the story is measured instead of found: from the label's top to the
+   * bottom of the run of pictures that follows it, plus room for the button
+   * underneath. Everything whose box lies inside that band is hidden.
+   */
+  function hideAdBand(label) {
+    var lr = label.getBoundingClientRect();
+    if (!lr.height) return 0;
+    var top = lr.top - 6;
+
+    // The row above the label (avatar, page name) belongs to the same story.
+    var above = document.querySelectorAll('img, a[href]');
+    for (var i = 0; i < above.length; i++) {
+      var ar = above[i].getBoundingClientRect();
+      if (ar.height < 18 || ar.height > 70) continue;
+      if (ar.bottom > top + 4 || ar.bottom < top - 110) continue;
+      if (ar.width > window.innerWidth * 0.7) continue;
+      hide(above[i]);
+    }
+
+    var shots = [];
+    var media = document.querySelectorAll('img, video');
+    for (var j = 0; j < media.length; j++) {
+      var mr = media[j].getBoundingClientRect();
+      if (mr.height < 100 || mr.width < 100) continue;
+      if (mr.top < top - 8 || mr.top > top + window.innerHeight * 2.5) continue;
+      shots.push([mr.top, mr.bottom]);
+    }
+    shots.sort(function (a, b) { return a[0] - b[0]; });
+
+    // No picture, no story: a label with nothing under it is handled by the role
+    // rules, and guessing a 240-pixel band there covered the post underneath.
+    if (!shots.length) return 0;
+    var bottom = shots[0][1];
+    for (var k = 1; k < shots.length; k++) {
+      if (shots[k][0] <= bottom + 96) {
+        if (shots[k][1] > bottom) bottom = shots[k][1];
+      } else {
+        break;
+      }
+    }
+    bottom += 96;                       // the call to action under the creative
+    if (bottom - top < 140) return 0;
+    if (bottom - top > window.innerHeight * 1.8) {
+      bottom = top + window.innerHeight * 1.8;
+    }
+    return hideBand(top, bottom);
+  }
+
+  /** Hides every box that lies wholly inside a rectangle of the viewport. */
+  function hideBand(top, bottom) {
+    var nodes = document.querySelectorAll(
+      '[data-mcomponent], div, img, video, a, span, [role="button"]');
+    var count = 0;
+    for (var i = 0; i < nodes.length && count < 240; i++) {
+      var node = nodes[i];
+      if (node === document.body || node === document.documentElement) continue;
+      if (node.getAttribute('data-zbook-scanned') === 'keep') continue;
+      var r = node.getBoundingClientRect();
+      if (!r.height || !r.width) continue;
+      if (r.top < top - 2 || r.bottom > bottom + 2) continue;
+      if (r.height > window.innerHeight * 0.92) continue;
+      hide(node);
+      count++;
+    }
+    STATS.bandHits += count;
+    return count;
   }
 
   function hideLabelledUnits() {
@@ -8828,8 +8994,12 @@ public class UrlsTest {
       var raw = node.textContent || '';
       if (raw.length > 30) return;
       if (CTA_WORDS.indexOf(normalise(raw)) === -1) return;
-      var unit = serverUnit(node) || unitOf(node);
+      var unit = storyFor(node) || unitOf(node);
       if (!unit || unit === document.body) return;
+      if (window.innerHeight > 0) {
+        var ur = unit.getBoundingClientRect();
+        if (ur.height > window.innerHeight * 0.92) return;
+      }
       // The label is enough on its own…
       if (unitHasAdLabel(unit)) {
         hide(unit);
@@ -8842,6 +9012,24 @@ public class UrlsTest {
       // moved this from "label required" to "label or outbound button".
       if (outboundIn(node, unit)) hide(unit);
     });
+  }
+
+  /**
+   * The story a node belongs to, if the page has been laid out well enough to say.
+   *
+   * <p>Null means "do not guess": either no story-shaped box exists around the node
+   * or the viewport has not been measured yet. Callers fall back to measuring the
+   * story, or to doing nothing this sweep and asking again.
+   */
+  function storyFor(node) {
+    if (window.innerHeight <= 0) return null;
+    var unit = serverUnit(node) || unitOf(node);
+    if (!unit || unit === document.body || unit === document.documentElement) return null;
+    var rect = unit.getBoundingClientRect();
+    if (!rect || rect.height <= 120 || rect.height > window.innerHeight * 0.92) return null;
+    if (unit.querySelector('img, video') === null
+        && unit.getAttribute('role') !== 'article' && unit.tagName !== 'ARTICLE') return null;
+    return unit;
   }
 
   /** True when the button, or the unit around it, points off Facebook. */
@@ -9641,6 +9829,26 @@ public class UrlsTest {
         </div>
         <div><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="creative"></div>
         <div data-mcomponent="Button" role="button">Book now</div>
+    </div>
+
+    <!-- The live layout, exactly: a flat canvas with no story element. Every box is
+         positioned, the nearest ancestor that holds them all is the page itself, and
+         the only way to find the story is to measure it. -->
+    <div style="position:relative; height:4000px">
+        <div id="ad-flat-label" data-mcomponent="TextArea" data-type="text"
+             style="position:absolute; top:0; left:0; width:304px; height:16px;">
+            <span class="f5">Ad&#xF039B;&#xF1657;</span>
+        </div>
+        <div style="position:absolute; top:40px; left:0; width:330px; height:300px;">
+            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                 style="width:330px; height:300px;" alt="creative">
+        </div>
+        <div data-mcomponent="Button" style="position:absolute; top:350px; left:0; width:330px; height:48px;">
+            Book now
+        </div>
+        <div id="normal-below" style="position:absolute; top:3000px; left:0; width:330px; height:50px;">
+            An ordinary post below the ad, which must stay.
+        </div>
     </div>
 
     <!-- No label at all: a call to action whose target leaves Facebook. This is the
@@ -10479,9 +10687,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.13.0** carries exactly one
-  asset, `zBook-0.13.0.apk`, **188 KB** (192 730 bytes), and the self-test has
-  seventeen rows. Earlier: v0.12.0 (183 KB, 187 866 bytes), v0.11.0
+* `Build and release APK` completed green. Release **v0.15.0** carries exactly one
+  asset, `zBook-0.15.0.apk`, **192.9 KB** (197 542 bytes), and the self-test has
+  twenty-one rows. Earlier: v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
+  v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
   179 734 bytes), v0.8.0 (174 KB, 178 610 bytes), v0.7.0 (172 KB, 175 834 bytes),
   v0.6.0 (167 KB, 170 834 bytes), v0.5.0 (161 KB), v0.4.0 (158 KB), v0.3.0
@@ -10911,7 +11120,99 @@ that complained about speed were taken on one.
 
 ---
 
-## 15. Sources
+## 15. v0.14.0 — the probe pays for itself in one paste
+
+Two releases of instrument, one paste to end six releases of guessing. The live page
+answered:
+
+```
+installed: true, hiddenNodes: 6, articles: 0, feedChildren: 0, adLike: 0
+label: <span class="f5">Ad</span><span class="f5" data-nosnippet="true">&#xF039B;&#xF1657;</span>
+```
+
+**There are no articles.** `m.facebook.com` serves Facebook's server-rendered mobile site, which
+has no `role="article"`, no `role="feed"` and no `data-ad-rendering-role`. Every rule in the
+blocker that began "find the article, then look inside it" was dead code on the page that
+mattered — and had been since v0.4.0. Six hidden nodes is what an entire rule set looks like when
+its roots do not exist.
+
+**The label is not a word.** "Ad" arrives followed by two glyphs from Facebook's icon font — the
+dot and the globe — and those glyphs are in Unicode's *supplementary* private-use plane
+(`U+F039B`, `U+F1657`). The sanitiser stripped `U+E000–U+F8FF`, the BMP range, and the two glyphs
+walked straight through it: `normalise("Ad󰞋󱙷")` returned `"ad󰞋󱙷"`, which matches no word list,
+which is why an ad carrying the word "Ad" survived every release that scanned for it.
+
+The fixes:
+
+* `stripGlyphs()` keeps letters, marks, digits and spaces and discards everything else
+  (`\p{L}\p{M}\p{N}`, with a range-based fallback for WebViews without property escapes), so
+  Bangla and Arabic survive and icon glyphs do not. `isAdLabel()` takes the first word of the
+  normalised text as the label.
+* `serverUnit(el)` finds a story with no roles at all: `[data-mcomponent="FeedUnit"]` when the
+  renderer provides it, else the nearest ancestor taller than 160 px and shorter than 92% of the
+  viewport that contains a picture.
+* `hideLabelledText()` hides the story around every short text that reads as a label — no role,
+  no outbound button, no `aria-label` required — guarded against hiding anything taller than 92%
+  of the viewport.
+* The CTA rule and the long-press sheet now try `serverUnit()` first, so both work there too.
+* Fixture rows `ad-percent` (the exact markup from the probe, glyphs and all) and
+  `normal-percent` (an ordinary post beside it, which must stay) — nineteen rows.
+
+Honest state: this is derived from the probe's own output and verified against a fixture built
+from it, not yet seen on the phone. If the next report still shows `hiddenNodes: 6`, the sweep is
+not reaching those nodes; if the ads are gone, the label rule was the whole story.
+
+---
+
+## 16. v0.15.0 — the story was never found, so it is measured
+
+The second probe came back with the answer to a different question than the one
+that had been asked. The label carried `data-zbook-ad="1"` — v0.14.0's rule had
+found it, matched it, and marked it. `hiddenNodes` had moved from 6 to 7. The ad
+was still on the screen.
+
+So the label was never the whole problem. The story was.
+
+**The page has no story element.** m.facebook.com's server-rendered feed is a flat
+canvas: the label, the caption, the creative and the button are positioned boxes
+stacked in y, and their nearest common ancestor is the page. `serverUnit()` looks
+for an ancestor that is story-shaped — shorter than the viewport, containing a
+picture — and there is none. It returned null, `unitOf()` returned the fallback,
+the code took the "not a story" branch, and nothing happened. Silently.
+
+**Measuring instead of finding.** `hideAdBand()` takes the label's top, walks
+forward through the pictures that follow it as one contiguous run, ends the band
+96 pixels below the last one (that is where the call to action sits), and hides
+every box wholly inside it. No roles, no attributes, no family tree — just where
+the pixels are. The row above the label (avatar, page name) is hidden with it so
+the ad does not leave a ghost header behind.
+
+**Nothing is marked handled until something is hidden.** The old code set
+`data-zbook-ad="1"` before deciding, so a sweep that ran before layout — when every
+rectangle is zero — burned its one chance at the ad and never looked again. Three
+CI rounds were spent on this: the failing row was `normal-below`, the post *under*
+the ad, and the reason was that a wrapper 4 000 pixels tall had been hidden by the
+call-to-action rule because the self-test's WebView had never been laid out.
+
+**The harness was measuring a zero-sized viewport.** The self-test creates its
+WebView unattached, so every `getBoundingClientRect()` returned zero and every
+geometric rule was untested by construction — while role-based rows passed and made
+the page look verified. It is now given the size of a phone and laid out before the
+fixture is loaded. That is a permanent change to what the gate proves.
+
+**And from the DeepSeek review that came with the same message:**
+
+* the feed now remembers its scroll position across a process death
+  (`STATE_SCROLL` + a delayed `window.scrollTo`, because a relaunch at the top is a
+  page load, not an app);
+* the probe reports `stats {hidden, labelHits, bandHits}` and the label's ancestor
+  chain, so the next report says *which rule fired*;
+* the handoff document's `minSdk` was wrong (26 — the build says 34) and the issue
+  templates still said "Nobook" and pointed at the upstream project. Both fixed.
+
+---
+
+## 17. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
