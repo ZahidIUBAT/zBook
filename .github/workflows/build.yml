@@ -90,10 +90,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            echo "### Build failed — \`${GITHUB_SHA::7}\` on \`${GITHUB_REF_NAME}\`"
+            echo "### Build failed — `${GITHUB_SHA::7}` on `${GITHUB_REF_NAME}`"
             echo
             echo '```'
-            tail -c 7000 build-output.log 2>/dev/null || echo "no build-output.log"
+            # Errors and their context come first; the tail alone is a stack trace.
+            grep -n -E "^e: |error:|^\* What went wrong|Caused by:|Execution failed|> Task .*FAILED|^\* Try" \
+              -A 4 build-output.log | head -160 || true
+            echo
+            echo "--- tail ---"
+            tail -c 2500 build-output.log || true
             echo '```'
           } > /tmp/report.md
           gh issue comment 12 --body-file /tmp/report.md || true
