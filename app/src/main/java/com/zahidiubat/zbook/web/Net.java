@@ -65,7 +65,7 @@ public final class Net {
         return false;
     }
 
-    /** Called once from {@link com.zahidiubat.zbook.ZBookApp}. */
+    /** Called once, from {@code MainActivity.onCreate}. */
     public static void load(Context context) {
         List<Rule> parsed = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(

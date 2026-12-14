@@ -352,9 +352,17 @@
 
   var running = false;
   var pending = false;
+  var lastRun = 0;
+  // A feed that is playing video fires thousands of mutations a second, and a
+  // full-document pass on each of them is what makes a wrapper feel slow on a
+  // mid-range phone. 300 ms is faster than the eye and far cheaper than every
+  // frame.
+  var MIN_GAP = 300;
 
   function sweep() {
     if (pending) return;
+    if (Date.now() - lastRun < MIN_GAP) return;
+    lastRun = Date.now();
     pending = true;
     var run = function () {
       pending = false;

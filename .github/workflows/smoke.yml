@@ -65,6 +65,29 @@ jobs:
             set -o pipefail
             ./gradlew --no-daemon connectedDebugAndroidTest 2>&1 | tee smoke.log
 
+      # A green emulator step is not proof that the test ran. The JUnit XML is
+      # the proof: one test, zero failures, zero errors.
+      - name: Assert the test really ran
+        run: |
+          XML=$(find app/build/outputs/androidTest-results -name '*.xml' | head -n 1)
+          if [ -z "$XML" ]; then
+            echo "No test result XML — the instrumented test did not run."
+            exit 1
+          fi
+          grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$XML" | head -n 1
+          if ! grep -q 'tests="1".*failures="0" errors="0"' "$XML"; then
+            echo "The launch test did not pass:"; sed -n '1,60p' "$XML"; exit 1
+          fi
+          echo "Launch smoke test ran and passed on a real Android 14 emulator."
+
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-report
+          path: app/build/outputs/androidTest-results/**/*.xml
+          if-no-files-found: ignore
+
       - name: Mirror the failure into issue #12
         if: failure()
         env:
