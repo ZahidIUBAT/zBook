@@ -279,7 +279,7 @@ public final class MainActivity extends Activity implements Host {
 
     @Override
     public void openMessages() {
-        openLayer(MESSAGES_URL, false);
+        openLayer(MESSAGES_URL);
     }
 
     @Override
