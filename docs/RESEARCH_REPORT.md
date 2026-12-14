@@ -280,13 +280,15 @@ install over the previous build because the signing key never changes.
   asserts `minSdk 34`, six permissions the features depend on, and the presence of
   `block.js`, `blocklist.txt` and the self-test fixture inside the archive. Each
   check states its verdict in the failure mirror, so a red run explains itself.
-* Two of the thirty-six unit tests earned their place during v0.4.0 by
+* Two of the thirty-eight unit tests earned their place during v0.4.0 by
   failing first: the filter let a POSTed `/tr` beacon through, and the filter's
   test fixture asserted blocking of `/ajax/bz` while not containing the rule that
   blocks it. Both are the kind of mistake that reaches a phone silently — which
   is why the tests exist and why CI now prints the failing assertion.
-  Thirty-six now: the audit added `UrlsTest` (host classification is the
-  microphone's security boundary) and the download-name collision cases.
+  Thirty-eight now: the audit added `UrlsTest` (host classification is the
+  microphone's security boundary) and the download-name collision cases, and
+  v0.9.0 added two more about user-agent identity after the phone proved the
+  difference between a mobile string and a desktop one.
 * The build now runs `testDebugUnitTest` **before** R8, and a separate step reads
   the JUnit XML and fails unless at least eight unit tests ran with zero failures
   — nine `CountsTest` cases cover parsing the tab bar, thousands separators, the
@@ -487,7 +489,54 @@ again and the guard above needs a case adding.
 
 ---
 
-## 10. Sources
+## 10. v0.9.0 — the ad that got away, and two lies about identity
+
+Three screenshots from the running app, and three separate stories.
+
+**The sponsored post survived.** "Liberate Labs — Ad · 🌐" was in the feed while
+the self-test was green, which is the most useful kind of failure: the fixture
+was right about the shape it modelled and the site had shipped a different one.
+Two things were wrong with the label check, and both are now covered by a fixture
+row copying the phone's markup (`ad-icons`):
+
+* **A zero-width space.** "Ad\u200b" is not "ad". `normalise()` lowercased and
+  collapsed whitespace, which does nothing to U+200B, so the exact comparison
+  failed. It now strips the invisible range (U+200B–200F, U+202A–202E,
+  U+2060–2064, U+FEFF, U+00AD) before comparing.
+* **Icons inside the label.** The rule skipped any element with more than two
+  children, and "Ad · 🌐" is a word, a separator and an icon inside one span.
+  A string of ten characters or fewer is now allowed up to six children — no
+  paragraph is, so the guard still means what it meant.
+* Plus a third path: the label as `aria-label`, because some units render "Ad" as
+  an icon and leave no text at all; and the structural rule accepts a CTA without
+  a story message, which is the shape the mobile site often ships.
+
+**The Messages screen was the wrong screen.** Tapping a messages entry point
+inside Facebook navigated the *feed's* WebView to `m.facebook.com/messages`, whose
+entire content is "Use Messenger to keep chatting". Only `fb://` deep links were
+routed to the Messages layer. Now any `https` link to `/messages` from the feed
+opens the layer, which is the desktop layout where messaging actually works. The
+layer's own WebView is excluded, so a link inside Messages cannot reopen the
+screen it is already on.
+
+**The notification poll never worked, and Diagnostics said why.** *"Facebook
+answered with a page that is not the mobile site"* — because of the user agent.
+`ZWebView.create()` remembered the user agent of *every* WebView it built,
+including the desktop Messages layer, so the last thing cached was a Windows
+Chrome string. The poll then asked `m.facebook.com` for the tab bar as a desktop
+browser, was redirected to `www.facebook.com`, and found no tab bar there. It now
+remembers the mobile identity even when it is building the desktop one, and a
+desktop string cached by an older build is rejected by the poll rather than used.
+The unit test that had pinned the old behaviour ("a missing user agent falls back
+to desktop") was wrong and was replaced — a function whose job is to produce a
+mobile identity should not produce a desktop one.
+
+That is the shape of the whole session, in one release: the self-test proved the
+selectors match *a* fixture, the phone proved which fixture is the right one.
+
+---
+
+## 11. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

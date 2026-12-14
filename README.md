@@ -46,7 +46,9 @@ pages, from the first frame:
 | `fbclid`, `l.facebook.com` redirect hops | stripped from every link |
 
 Messages opens in the desktop layout, because the mobile layout refuses to
-message anything that is not the Messenger app.
+message anything that is not the Messenger app — and that includes every messages
+link tapped inside Facebook: an `https` link to `/messages` opens the Messages
+layer instead of the page that says "Use Messenger to keep chatting".
 
 **Diagnostics** (menu → Diagnostics) proves the blockers still work: it runs
 every filter against a fixture of Facebook's markup held inside the APK and shows
