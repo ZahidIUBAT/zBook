@@ -161,17 +161,41 @@
     // "Ad\u200b" with one behind the word, and "Ad" stops being "ad" the moment
     // the comparison is exact — which is why a labelled ad survived on a phone
     // while the fixture, written by hand, passed.
-    return (text || '')
-      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]/g, '')
-      .replace(/[\u00b7\u2022\u30fb\u2027]/g, ' ')
-      .replace(/[\uE000-\uF8FF]/g, '')
+    return stripGlyphs(text || '')
+      .replace(/[\u00b7\u2022\u30fb\u2027|]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .toLowerCase();
   }
 
+  /**
+   * Everything that is not a letter, a mark, a digit or a space.
+   *
+   * <p>The label on the live mobile site is not the string "Ad". It is
+   * `Ad` + two private-use glyphs from Facebook's icon font (the dot and the globe),
+   * and those glyphs sit in Unicode's *supplementary* private-use area — past the
+   * range this function used to strip. So "Ad" normalised to "ad" with two glyphs
+   * glued to it, and stopped being a label. Bangla, Arabic and CJK are letters and
+   * survive.
+   */
+  var GLYPH_RE = null;
+  try {
+    GLYPH_RE = new RegExp('[^\\p{L}\\p{M}\\p{N} ]+', 'gu');
+  } catch (e) {
+    // An older WebView without property escapes: strip the ranges by hand.
+    GLYPH_RE = /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}\u{1F000}-\u{1FAFF}\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]+/gu;
+  }
+
+  function stripGlyphs(text) {
+    try {
+      return text.replace(GLYPH_RE, ' ');
+    } catch (e) {
+      return text;
+    }
+  }
+
   function isAdLabel(text) {
-    var raw = (text || '').replace(/[\uE000-\uF8FF]/g, '').trim();
+    var raw = stripGlyphs(text || '').trim();
     if (!raw) return false;
     var t = normalise(raw);
     if (!t) return false;
@@ -180,7 +204,8 @@
     // Without this, every ad whose label carries the advertiser's name survives —
     // which is most of them on the mobile site. Split the raw text: normalise()
     // turns the separator into a space, so by then there is nothing left to split.
-    var head = normalise(raw.split(/[\u00b7\u2022\u30fb\u2027|]/)[0]);
+    // "Ad · Worldwide audience" normalises to three words; the label is the first.
+    var head = t.split(' ')[0];
     if (head && head !== t && AD_WORDS.indexOf(head) !== -1) return true;
 
     if (t.length > 48) return false;
@@ -251,7 +276,64 @@
    * is what a real feed needed after three screenshots in which the label was
    * present on screen and every ancestor guess was wrong.
    */
+  /**
+   * The story a label belongs to, on the server-rendered mobile site.
+   *
+   * <p>m.facebook.com ships no `role="article"` and no `role="feed"`: the probe
+   * reported `articles: 0, feedChildren: 0`, so every rule written against those
+   * two attributes was dead code on the page that mattered. This climbs instead —
+   * a story is the nearest ancestor that is tall enough to hold one and actually
+   * contains a picture.
+   */
+  function serverUnit(el) {
+    if (!el) return null;
+    try {
+      var hit = el.closest ? el.closest('[data-mcomponent="FeedUnit"]') : null;
+      if (hit) return hit;
+    } catch (e) { /* very old WebView: climb instead */ }
+    var node = el;
+    for (var i = 0; i < 14 && node && node !== document.body; i++) {
+      var rect = node.getBoundingClientRect();
+      if (rect.height > 160 && rect.height < window.innerHeight * 0.92
+          && node.querySelector('img, video')) {
+        return node;
+      }
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  /**
+   * Hides the story around every short piece of text that reads as an ad label.
+   *
+   * <p>This is the rule that should have caught all six screenshots: it needs no
+   * role, no `data-ad-rendering-role` and no outbound button — only the word "Ad"
+   * (with or without the icon-font glyphs glued to it) somewhere inside a block
+   * that holds a picture.
+   */
+  function hideLabelledText() {
+    var nodes = document.querySelectorAll(
+      '[data-mcomponent="TextArea"], span, a[href*="ads/about"]');
+    var hits = 0;
+    for (var i = 0; i < nodes.length && hits < 30; i++) {
+      var node = nodes[i];
+      if (node.children.length > 2) continue;
+      var raw = node.textContent || '';
+      if (!raw || raw.length > 40) continue;
+      if (!isAdLabel(raw)) continue;
+      if (node.getAttribute('data-zbook-ad') === '1') continue;
+      node.setAttribute('data-zbook-ad', '1');
+      var unit = serverUnit(node) || unitOf(node);
+      if (!unit || unit === document.body || unit === document.documentElement) continue;
+      var rect = unit.getBoundingClientRect();
+      if (rect.height > window.innerHeight * 0.92) continue;
+      hide(unit);
+      hits++;
+    }
+  }
+
   function hideLabelledUnits() {
+    hideLabelledText();
     each(document, '[role="article"], article', function (unit) {
       if (unitHasAdLabel(unit)) hide(unit);
     });
@@ -373,12 +455,12 @@
    * plus a label somewhere in the same unit still identifies it.
    */
   function hideByCallToAction() {
-    each(document, '[role="button"], a, button', function (node) {
+    each(document, '[role="button"], a, button, [data-mcomponent="Button"]', function (node) {
       if (node.children.length > 2) return;
       var raw = node.textContent || '';
       if (raw.length > 30) return;
       if (CTA_WORDS.indexOf(normalise(raw)) === -1) return;
-      var unit = unitOf(node);
+      var unit = serverUnit(node) || unitOf(node);
       if (!unit || unit === document.body) return;
       // The label is enough on its own…
       if (unitHasAdLabel(unit)) {
@@ -903,7 +985,7 @@
    * without guessing at markup: it is the link the post's own header points at.
    */
   function postContext(el) {
-    var unit = unitOf(el);
+    var unit = serverUnit(el) || unitOf(el);
     if (!unit || unit === document.body) return { unit: null, profile: '', name: '' };
     var links = unit.querySelectorAll('a[href]');
     for (var i = 0; i < links.length && i < 12; i++) {
