@@ -120,3 +120,14 @@ dependencies {
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }
+
+// A failing unit test must say which assertion failed and what it saw: the CI job
+// only surfaces this task's stdout, and "there were failing tests" is not a bug
+// report.
+tasks.withType(org.gradle.api.tasks.testing.Test::class.java).configureEach {
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showStackTraces = true
+    }
+}

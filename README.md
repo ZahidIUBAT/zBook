@@ -97,8 +97,8 @@ chrome true `#000000`, so on an OLED panel those pixels switch off
 instead of glowing near-black.
 
 Two quirks of Facebook's composer are handled deliberately: the network filter
-never blocks a request that writes (uploads, the composer, GraphQL), because
-blocking one is how a wrapper ends up with an upload that hangs at 0%; and the
+never blocks an endpoint that writes (uploads, the composer, GraphQL) — blocking
+one is how a wrapper ends up with an upload that hangs at 0%; and the
 photo picker cannot be opened twice by a composer that fires two file inputs,
 which is the bug people report as "it uploaded my photo twice".
 

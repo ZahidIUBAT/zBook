@@ -98,9 +98,7 @@ public final class ZWebViewClient extends WebViewClient {
 
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-        // The method is part of the decision, not an afterthought: a filter that
-        // cannot tell a beacon from an upload breaks the composer.
-        if (Net.shouldBlock(request.getUrl(), request.isForMainFrame(), request.getMethod())) {
+        if (Net.shouldBlock(request.getUrl(), request.isForMainFrame())) {
             return new WebResourceResponse(BLOCKED_MIME, BLOCKED_ENCODING,
                     new ByteArrayInputStream(new byte[0]));
         }

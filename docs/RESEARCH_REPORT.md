@@ -327,11 +327,12 @@ install over the previous build because the signing key never changes.
 5. ~~AMOLED and the composer bugs~~ — **done in v0.4**: a true-black theme
    (`#000000` chrome, chosen once per screen, screen rebuilt to apply) and two
    fixes for the composer problems other wrappers ship:
-   * the network filter **never blocks a request that writes** — upload paths,
+   * the network filter **never blocks an endpoint that writes** — upload paths,
      `/composer`, `/graphql` and every other `/ajax/` submission pass, while
-     beacons (`/tr`, `/ajax/bz`, `/ajax/logging`) are still blocked even when
-     POSTed. The old filter could not tell an upload from a pixel, which is one
-     plausible cause of the "upload hangs at 0%" reports;
+     beacons (`/tr`, `/ajax/bz`, `/ajax/logging`) stay blocked. The decision is
+     made on the path, not the HTTP method, because Facebook POSTs beacons too:
+     an earlier draft let every non-GET through and immediately failed its own
+     test, which is what the test was for;
    * a composer with two file inputs can no longer open two pickers — the picker
      already on screen answers the newest request and the older one is cancelled,
      which is the reported "it uploaded my photo twice";

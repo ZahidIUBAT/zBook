@@ -40,9 +40,9 @@ public final class Net {
         return rules.size();
     }
 
-    public static boolean shouldBlock(Uri uri, boolean isMainFrame, String method) {
+    public static boolean shouldBlock(Uri uri, boolean isMainFrame) {
         if (!enabledInBuild || isMainFrame || uri == null) return false;
-        return BlockRules.blocks(rules, uri.getHost(), uri.getPath(), isMainFrame, method);
+        return BlockRules.blocks(rules, uri.getHost(), uri.getPath(), isMainFrame);
     }
 
     /** Called once, from {@code MainActivity.onCreate}. */

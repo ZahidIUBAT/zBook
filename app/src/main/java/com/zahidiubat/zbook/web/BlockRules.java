@@ -18,11 +18,12 @@ import java.util.Locale;
  *   ||host/path    that path (and everything under it) on that host
  * </pre>
  *
- * <p>One rule outranks all of them: <b>a request that writes is never blocked</b>.
- * Blocking {@code /tr} is free — it is a beacon. Blocking the POST that carries a
- * just-picked photo is how a wrapper ends up with a composer that spins forever,
- * which is exactly the bug other Facebook wrappers have shipped. Upload paths,
- * the composer and GraphQL are named below and always let through.
+ * <p>One rule outranks all of them: <b>the endpoints that write are never
+ * blocked</b>. Blocking {@code /tr} is free — it is a beacon. Blocking the
+ * request that carries a just-picked photo is how a wrapper ends up with a
+ * composer that spins forever, which is the bug other Facebook wrappers ship.
+ * Uploads, the composer and GraphQL are named below and always let through;
+ * everything else, by any method, is fair game for the rules.
  */
 public final class BlockRules {
 
@@ -78,16 +79,14 @@ public final class BlockRules {
      * @param host      request host, may be null
      * @param path      request path, may be null
      * @param mainFrame true for the page the user is on — never blocked
-     * @param method    HTTP method, may be null
      */
-    public static boolean blocks(List<Rule> rules, String host, String path, boolean mainFrame,
-                                 String method) {
+    public static boolean blocks(List<Rule> rules, String host, String path, boolean mainFrame) {
         if (rules == null || rules.isEmpty() || mainFrame) return false;
         if (host == null || host.isEmpty()) return false;
 
         String lowerHost = host.toLowerCase(Locale.ROOT);
         String lowerPath = path == null || path.isEmpty() ? "/" : path;
-        if (isWrite(lowerPath, method)) return false;
+        if (isWrite(lowerPath)) return false;
 
         for (Rule rule : rules) {
             boolean hostMatches = lowerHost.equals(rule.host) || lowerHost.endsWith("." + rule.host);
@@ -98,10 +97,12 @@ public final class BlockRules {
     }
 
     /**
-     * True when this request is part of something the user asked the site to do
-     * rather than something the site does to the user.
+     * True for the endpoints that carry what the user did rather than what the
+     * site measured. Matched on the path alone: the method is not the signal —
+     * Facebook posts beacons too, and a rule that says {@code /tr} should be
+     * blocked has to keep blocking it when it is POSTed.
      */
-    static boolean isWrite(String path, String method) {
+    static boolean isWrite(String path) {
         String lower = path.toLowerCase(Locale.ROOT);
         for (String write : WRITE_PATHS) {
             if (lower.startsWith(write)) return true;
@@ -113,7 +114,6 @@ public final class BlockRules {
             // Every other /ajax/ endpoint is how the site submits things.
             return true;
         }
-        // A POST to anything else is a submission too; only GETs are beacons.
-        return method != null && !"GET".equalsIgnoreCase(method);
+        return false;
     }
 }
