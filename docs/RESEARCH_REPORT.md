@@ -272,11 +272,11 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.10.0** carries exactly one
-  asset, `zBook-0.10.0.apk`, **179 KB** (183 774 bytes). Earlier: v0.9.0 (175 KB,
-  179 734 bytes), v0.8.0 (174 KB, 178 610 bytes), v0.7.0 (172 KB, 175 834 bytes),
-  v0.6.0 (167 KB, 170 834 bytes), v0.5.0 (161 KB), v0.4.0 (158 KB), v0.3.0
-  (146 KB), v0.2.0 (137 KB), v0.1.1, v0.1.0.
+* `Build and release APK` completed green. Release **v0.11.0** carries exactly one
+  asset, `zBook-0.11.0.apk`. Earlier: v0.10.0 (179 KB, 183 774 bytes), v0.9.0
+  (175 KB, 179 734 bytes), v0.8.0 (174 KB, 178 610 bytes), v0.7.0 (172 KB,
+  175 834 bytes), v0.6.0 (167 KB, 170 834 bytes), v0.5.0 (161 KB), v0.4.0
+  (158 KB), v0.3.0 (146 KB), v0.2.0 (137 KB), v0.1.1, v0.1.0.
 * The build now also refuses to publish an APK whose manifest has drifted: it
   asserts `minSdk 34`, six permissions the features depend on, and the presence of
   `block.js`, `blocklist.txt` and the self-test fixture inside the archive. Each
@@ -579,7 +579,44 @@ stays, because a black rectangle is not progress.
 
 ---
 
-## 12. Sources
+## 12. v0.11.0 — the label was there all along, and a window that forgot its status bar
+
+**The ad survived a fourth time, and this time the reason was visible in the
+screenshot.** The label line was "Ad · 🌐" — and the globe carries a tooltip, so
+the element's text is not "Ad", it is "Ad · Worldwide audience" with an icon
+inside it. v0.10.0's label scan skipped it on *two* counts: more than two children,
+and more than ten characters. Every earlier fix assumed the label was a clean
+short word; the site had been shipping a sentence with an icon in the middle of it.
+
+Three changes, in order of how much they rely on guessing:
+
+1. The label scan now allows up to twelve children — an icon row is not a
+   container — and `isAdLabel` already treats the text before the first separator
+   as the label, so "Ad · Worldwide audience" is "ad".
+2. `unitHasAdLabel` walks **text nodes** up to sixty characters and also checks
+   every `aria-label` inside a unit, because in some units the word never reaches
+   the text layer at all.
+3. The direct rule: **any article, or any child of the feed, that carries an ad
+   label anywhere in its text is hidden.** No climbing, no inference about which
+   ancestor is "the post". After four rounds of ancestor guessing this is the rule
+   that should have existed first — it is the one that matches how the site is
+   actually built, and it cannot pick the wrong ancestor because it never picks
+   one.
+
+Fixture row `ad-tooltip` is the phone's exact shape, so all of this is checked on
+an emulator.
+
+**The Messages window drew its own bar under the clock.** It is a full-screen
+dialog, and a dialog told to fill the screen does not inset itself; the feed had
+been fixed in v0.7.0 and the layer was left behind. It now receives the same
+system-bar, cutout and keyboard insets as the feed. While there: the **Speaker**
+button only exists while a call is running — outside one its entire behaviour was
+explaining that it did nothing — and the redundant "Messenger" shortcut in that
+bar is gone, because the bottom bar already is that shortcut.
+
+---
+
+## 13. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
