@@ -41,6 +41,9 @@ public final class SelfTest {
     private static final String TAG = "zBook/SelfTest";
     private static final String BASE_URL = "https://zbook.invalid/";
 
+    /** Ten looks, ~7.5 s worst case, inside the 12 s timeout below. */
+    private static final int ATTEMPTS = 10;
+
     /** id in the fixture, what it is called in the UI, and whether it must be hidden. */
     private static final String[][] EXPECTATIONS = {
             {"normal-post", "Ordinary post stays visible", "visible"},
@@ -124,25 +127,52 @@ public final class SelfTest {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
-                // Also covers WebViews without document-start support, and gives
-                // the script's sweep a moment to run.
-                Injector.injectNowFor(view, flags, 0);
-                handler.postDelayed(() -> {
-                    if (done[0]) return;
-                    evaluate(view, results -> {
-                        done[0] = true;
-                        try {
-                            view.destroy();
-                        } catch (RuntimeException ignored) {
-                            // Same as above.
-                        }
-                        finish(listener, results);
-                    });
-                }, 900);
+                attempt(view, flags, handler, done, listener, 0);
             }
         });
 
         web.loadDataWithBaseURL(BASE_URL, html, "text/html", "utf-8", null);
+    }
+
+    /**
+     * One look at the page, repeated until it settles.
+     *
+     * <p>A single look is not enough: whether the sweep has run by
+     * {@code onPageFinished} depends on how the WebView provider schedules
+     * document-start scripts and the first mutation, and CI showed it landing on
+     * the wrong side of that race about one run in thirty. Re-injecting and
+     * looking again turns a coin flip into a bounded wait — and if the selectors
+     * really are stale, every attempt fails and the test still fails, which is
+     * the whole point of the gate.
+     */
+    private static void attempt(WebView view, Map<String, Boolean> flags, Handler handler,
+                                boolean[] done, Listener listener, int number) {
+        if (done[0]) return;
+        Injector.injectNowFor(view, flags, 0);
+        handler.postDelayed(() -> {
+            if (done[0]) return;
+            evaluate(view, results -> {
+                if (done[0]) return;
+                if (allPass(results) || number + 1 >= ATTEMPTS) {
+                    done[0] = true;
+                    try {
+                        view.destroy();
+                    } catch (RuntimeException ignored) {
+                        // Destroying a WebView that never finished can throw; irrelevant here.
+                    }
+                    finish(listener, results);
+                } else {
+                    attempt(view, flags, handler, done, listener, number + 1);
+                }
+            });
+        }, number == 0 ? 400 : 800);
+    }
+
+    private static boolean allPass(List<Result> results) {
+        for (Result result : results) {
+            if (!result.pass) return false;
+        }
+        return !results.isEmpty();
     }
 
     private interface Results {
