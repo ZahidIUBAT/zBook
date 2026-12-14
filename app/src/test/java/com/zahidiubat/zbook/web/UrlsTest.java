@@ -75,7 +75,34 @@ public class UrlsTest {
     }
 
     @Test
-    public void aMissingUserAgentFallsBackToDesktop() {
-        assertEquals(Urls.DESKTOP, Urls.mobileUserAgent(null));
+    public void aMissingUserAgentFallsBackToAndroidNotDesktop() {
+        // This used to assert the opposite, and the opposite was a bug: the
+        // notification poll sends this string to m.facebook.com, and a desktop
+        // identity there is redirected to www.facebook.com, where the tab bar the
+        // counts come from does not exist. The phone reported exactly that:
+        // "Facebook answered with a page that is not the mobile site".
+        String ua = Urls.mobileUserAgent(null);
+        assertTrue(ua.contains("Android"));
+        assertFalse(ua.contains("Windows"));
+    }
+
+    @Test
+    public void aDesktopUserAgentIsNeverMadeMobileByTrimmingIt() {
+        // Deleting "wv" from a Windows string leaves a Windows string.
+        String ua = Urls.mobileUserAgent(Urls.DESKTOP);
+        assertTrue("expected an Android identity, got: " + ua, ua.contains("Android"));
+        assertFalse(ua.contains("Windows NT"));
+    }
+
+    @Test
+    public void desktopIdentityIsRecognisedWhereverItComesFrom() {
+        assertTrue(Urls.looksDesktop(Urls.DESKTOP));
+        assertTrue(Urls.looksDesktop("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"));
+        assertFalse(Urls.looksDesktop(
+                "Mozilla/5.0 (Linux; Android 14; SM-A065F) AppleWebKit/537.36 Mobile Safari/537.36"));
+        // Nothing cached is not a desktop string; the callers have their own
+        // fallback and asking them to distinguish "" from null buys nothing.
+        assertFalse(Urls.looksDesktop(null));
+        assertFalse(Urls.looksDesktop(""));
     }
 }
