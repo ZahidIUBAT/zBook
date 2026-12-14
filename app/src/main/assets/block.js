@@ -263,6 +263,39 @@
     });
   }
 
+  // ------------------------------------------------------------------ blackout
+  //
+  // Algorithmic darkening stops at the WebView's own idea of "dark"; the pale band
+  // between posts is Facebook painting a container with an inline white that no
+  // class rule reaches. This walks the page and repaints exactly those, a batch at
+  // a time so a 4 GB phone never stalls on it.
+  var PALE = ['rgb(255, 255, 255)', 'rgb(240, 242, 245)', 'rgb(242, 242, 242)',
+    'rgb(250, 250, 250)', 'rgba(255, 255, 255, 1)'];
+  var blackoutCursor = 0;
+  var BLACKOUT_BATCH = 120;
+
+  function blackoutPass() {
+    if (Z.amoled !== true) return;
+    var nodes = document.querySelectorAll(
+      'div, section, article, main, header, aside, ul, li, [role="feed"], [role="main"]');
+    var limit = Math.min(nodes.length, blackoutCursor + BLACKOUT_BATCH);
+    for (var i = blackoutCursor; i < limit; i++) {
+      var node = nodes[i];
+      if (node.getAttribute('data-zbook-pale') === '1') continue;
+      var pale = false;
+      try {
+        pale = PALE.indexOf(window.getComputedStyle(node).backgroundColor) !== -1;
+      } catch (e) { pale = false; }
+      if (pale) {
+        node.style.setProperty('background-color', '#000', 'important');
+        node.setAttribute('data-zbook-pale', '1');
+      }
+    }
+    // Wrap around: the page grows as the feed loads, and a pass that never
+    // restarts would stop repainting once it reached the end of the first screen.
+    blackoutCursor = limit >= nodes.length ? 0 : limit;
+  }
+
   /** Hide the unit around a label, with a wider card as the second attempt. */
   function hideUnitOf(node) {
     var unit = unitOf(node);
@@ -343,9 +376,38 @@
       if (CTA_WORDS.indexOf(normalise(raw)) === -1) return;
       var unit = unitOf(node);
       if (!unit || unit === document.body) return;
-      if (!unitHasAdLabel(unit)) return;
-      hide(unit);
+      // The label is enough on its own…
+      if (unitHasAdLabel(unit)) {
+        hide(unit);
+        return;
+      }
+      // …and so is a button whose target leaves Facebook. An ad's call to action
+      // is always a tracked outbound link (l.facebook.com/l.php?u=…); an organic
+      // post that merely shares a link has a preview, not a button that buys
+      // something. Four screenshots of labelled ads surviving unchanged is what
+      // moved this from "label required" to "label or outbound button".
+      if (outboundIn(node, unit)) hide(unit);
     });
+  }
+
+  /** True when the button, or the unit around it, points off Facebook. */
+  function outboundIn(node, unit) {
+    if (isOutbound(node.getAttribute && node.getAttribute('href'))) return true;
+    var links = unit.querySelectorAll('a[href]');
+    for (var i = 0; i < links.length; i++) {
+      if (isOutbound(links[i].getAttribute('href'))) return true;
+    }
+    return false;
+  }
+
+  function isOutbound(href) {
+    if (!href) return false;
+    if (href.indexOf('https://l.facebook.com/l.php') === 0) return true;
+    if (href.indexOf('https://lm.facebook.com/l.php') === 0) return true;
+    if (href.charAt(0) === '/' || href.charAt(0) === '#') return false;
+    if (href.indexOf('http://') !== 0 && href.indexOf('https://') !== 0) return false;
+    return href.indexOf('facebook.com') === -1 && href.indexOf('fbcdn.net') === -1
+      && href.indexOf('messenger.com') === -1;
   }
 
   function hideReels() {
@@ -664,6 +726,7 @@
       if (Date.now() - lastText >= TEXT_GAP) {
         lastText = Date.now();
         hideProfileUnits();
+        blackoutPass();
         runJobs(TEXT);
       }
     };
@@ -778,7 +841,8 @@
     var node = el;
     for (var i = 0; i < 12 && node && node !== document.body; i++) {
       if (node.tagName === 'IMG' || node.tagName === 'VIDEO') {
-        return { url: node.currentSrc || node.src || '', video: node.tagName === 'VIDEO' };
+        var raw = node.currentSrc || node.src || '';
+        return { url: raw, best: node.tagName === 'VIDEO' ? raw : bestImage(raw), video: node.tagName === 'VIDEO' };
       }
       var bg = '';
       try {
@@ -786,11 +850,36 @@
       } catch (e) { /* keep climbing */ }
       if (bg && bg.indexOf('url(') === 0) {
         var url = bg.slice(4, bg.length - 1).split('"').join('').split("'").join('');
-        if (url) return { url: url, video: false };
+        if (url) return { url: url, best: bestImage(url), video: false };
       }
       node = node.parentElement;
     }
     return null;
+  }
+
+  /**
+   * The same picture, asked for at full size.
+   *
+   * <p>Facebook's timeline hands the WebView a thumbnailed CDN URL — the
+   * {@code stp=dst-jpg_s600x600} parameter is the size it rendered. The file
+   * behind it is often much larger, and the CDN will serve it when asked, so the
+   * save asks. Nothing is promised: the phone keeps the original URL as a second
+   * attempt, and a CDN that refuses simply serves the small one.
+   */
+  function bestImage(url) {
+    if (!url || url.indexOf('http') !== 0) return url;
+    try {
+      var u = new URL(url);
+      if (u.hostname.indexOf('fbcdn') === -1 && u.hostname.indexOf('facebook') === -1) return url;
+      var stp = u.searchParams.get('stp');
+      if (stp && /^dst-jpg_/.test(stp)) {
+        u.searchParams.set('stp', 'dst-jpg_s2048x2048');
+        return u.toString();
+      }
+      return url;
+    } catch (e) {
+      return url;
+    }
   }
 
   // A single file is worth saving. A DASH/HLS manifest or an MSE blob is not:
@@ -841,8 +930,9 @@
     try {
       if (window.zbookBridge && window.zbookBridge.mediaContext) {
         var url = media && savable(media.url) ? media.url : '';
+        var best = media && media.best && savable(media.best) ? media.best : url;
         window.zbookBridge.mediaContext(url, link, media ? media.video : false,
-          ctx.profile, ctx.name);
+          ctx.profile, ctx.name, best);
       }
     } catch (e) { /* the bridge is optional */ }
   }

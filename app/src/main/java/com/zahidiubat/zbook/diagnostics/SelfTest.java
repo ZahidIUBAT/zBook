@@ -60,6 +60,7 @@ public final class SelfTest {
             {"ad-icons", "Ad label split by icons and a zero-width space", "hidden"},
             {"ad-cta", "Ad with the advertiser\u2019s button", "hidden"},
             {"ad-tooltip", "Ad label with the globe\u2019s tooltip text", "hidden"},
+            {"ad-outbound", "Ad with a button that leaves Facebook, no label", "hidden"},
             {"reels-card", "Reels card with a header", "hidden"},
             {"app-promo", "\u201COpen app\u201D bar", "hidden"},
     };

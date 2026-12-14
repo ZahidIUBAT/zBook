@@ -25,6 +25,7 @@ import com.zahidiubat.zbook.diagnostics.SelfTest;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.web.Net;
 import com.zahidiubat.zbook.web.PageHealth;
+import com.zahidiubat.zbook.web.PageProbe;
 
 import java.util.List;
 
@@ -44,6 +45,7 @@ public final class DiagnosticsActivity extends Activity {
 
     private LinearLayout resultsBox;
     private TextView notifStatus;
+    private TextView probeBox;
     private Prefs prefs;
     private String lastReport = "";
 
@@ -108,6 +110,18 @@ public final class DiagnosticsActivity extends Activity {
         // last check is hours old, that is the answer to "why was I not told?".
         page.addView(Ui.text(this, pollingState(), 12.5f, Ui.TEXT_DIM, false));
 
+        page.addView(Ui.header(this, "The live page"));
+        page.addView(Ui.text(this,
+                "The self-test above proves the rules match a copy of Facebook\u2019s markup. "
+                        + "This asks the page on the screen right now: how many posts it has, whether "
+                        + "the script is running in it, and the HTML of anything that looks like an ad "
+                        + "label. The answer is copied to the clipboard.",
+                12.5f, Ui.TEXT_DIM, false));
+        probeBox = Ui.text(this, "Not asked yet.", 12, Ui.TEXT, false);
+        probeBox.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        page.addView(probeBox);
+        page.addView(Ui.button(this, "Inspect the live page", Ui.ACCENT, this::probePage));
+
         page.addView(Ui.header(this, "Page health"));
         page.addView(Ui.text(this,
                 "A page that never arrived and a page whose process was killed both look like a "
@@ -140,6 +154,21 @@ public final class DiagnosticsActivity extends Activity {
         scroll.setFillViewport(true);
         scroll.addView(page);
         return scroll;
+    }
+
+    /** Asks the feed's WebView what it is made of, and copies the answer. */
+    private void probePage() {
+        probeBox.setText("Asking the page…");
+        PageProbe.run(this, (ok, report) -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (!ok) {
+                probeBox.setText("No live page: open the feed first, then come back. "
+                        + "(The copy is on the clipboard, too.)");
+                return;
+            }
+            probeBox.setText(report.isEmpty() ? "The page did not answer." : report);
+            Toast.makeText(this, "Copied to the clipboard", Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void runSelfTest() {

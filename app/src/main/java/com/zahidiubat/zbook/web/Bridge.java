@@ -30,8 +30,10 @@ public final class Bridge {
          * @param video    the media is a video
          * @param profile  the post author's path ("/liberate.labs"), or ""
          * @param name     the post author's name as rendered, or ""
+         * @param bestUrl  the same file asked for at full size, or "" for none
          */
-        void onMedia(String mediaUrl, String linkUrl, boolean video, String profile, String name);
+        void onMedia(String mediaUrl, String linkUrl, boolean video, String profile, String name,
+                     String bestUrl);
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -83,10 +85,10 @@ public final class Bridge {
      */
     @JavascriptInterface
     public void mediaContext(String mediaUrl, String linkUrl, boolean video,
-                             String profile, String name) {
+                             String profile, String name, String bestUrl) {
         final MediaListener listener = mediaListener;
         if (listener == null) return;
-        MAIN.post(() -> listener.onMedia(mediaUrl, linkUrl, video, profile, name));
+        MAIN.post(() -> listener.onMedia(mediaUrl, linkUrl, video, profile, name, bestUrl));
     }
 
     @JavascriptInterface

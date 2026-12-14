@@ -57,6 +57,7 @@ import com.zahidiubat.zbook.web.Host;
 import com.zahidiubat.zbook.web.Injector;
 import com.zahidiubat.zbook.web.Net;
 import com.zahidiubat.zbook.web.PageHealth;
+import com.zahidiubat.zbook.web.PageProbe;
 import com.zahidiubat.zbook.web.Playback;
 import com.zahidiubat.zbook.web.Urls;
 import com.zahidiubat.zbook.web.ZChromeClient;
@@ -108,6 +109,8 @@ public final class MainActivity extends Activity implements Host {
     private FrameLayout content;
     private LinearLayout navBar;
     private LinearLayout layerNavBar;
+    /** The Messages screen, kept alive between opens: recreating it cost a load. */
+    private ZWebView cachedLayerWeb;
     /** The Speaker control: only meaningful while a call is running. */
     private TextView layerSpeaker;
     private TextView loading;
@@ -273,6 +276,7 @@ public final class MainActivity extends Activity implements Host {
 
     @Override
     protected void onDestroy() {
+        PageProbe.detach();
         super.onDestroy();
         if (pendingFileCallback != null) {
             pendingFileCallback.onReceiveValue(null);
@@ -283,6 +287,10 @@ public final class MainActivity extends Activity implements Host {
         Playback.detach();
         BackgroundAudio.stop(this);
         closeLayer();
+        if (cachedLayerWeb != null) {
+            cachedLayerWeb.destroy();
+            cachedLayerWeb = null;
+        }
         if (web != null) {
             pageHost.removeView(web);
             web.destroy();
@@ -449,6 +457,8 @@ public final class MainActivity extends Activity implements Host {
         hideError();
 
         web = ZWebView.create(this, prefs, desktop);
+        // Diagnostics can ask this page what it is actually made of.
+        PageProbe.attach(web);
         faded = false;
         web.setAlpha(0f);
         // A page that never reports a commit would otherwise stay invisible: the
@@ -498,6 +508,18 @@ public final class MainActivity extends Activity implements Host {
     private void openLayer(String url) {
         if (layer != null) closeLayer();
 
+        // Second and later opens: the same WebView, still on the conversation list
+        // it was on. That is the difference between a tab and a page load on a
+        // phone whose connection is measured in kilobytes per second.
+        if (cachedLayerWeb != null) {
+            ZWebView view = cachedLayerWeb;
+            cachedLayerWeb = null;
+            openLayerWith(view, false);
+            if (view.getUrl() == null) view.loadUrl(url);
+            view.onResume();
+            return;
+        }
+
         ZWebView view = ZWebView.create(this, prefs, true);
         view.setWebViewClient(new ZWebViewClient(this));
         view.setWebChromeClient(new ZChromeClient(this));
@@ -532,10 +554,22 @@ public final class MainActivity extends Activity implements Host {
         dialog.setContentView(shell);
         dialog.setCanceledOnTouchOutside(false);
         dialog.setOnDismissListener(d -> {
-            if (layerWeb != null) {
-                layerWeb.stopLoading();
-                layerWeb.destroy();
-                layerWeb = null;
+            ZWebView closing = layerWeb;
+            layerWeb = null;
+            if (closing != null) {
+                closing.stopLoading();
+                // A call window is one-shot; the Messages screen is a place, and it
+                // is kept — detached from the dialog that is going away.
+                boolean keep = !layerIsCall && !callActive;
+                if (closing.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) closing.getParent()).removeView(closing);
+                }
+                if (keep) {
+                    closing.onPause();
+                    cachedLayerWeb = closing;
+                } else {
+                    closing.destroy();
+                }
             }
             if (callActive) endCallAudio();
         });
@@ -1028,8 +1062,9 @@ public final class MainActivity extends Activity implements Host {
      * reaching the downloader.
      */
     private void showMediaSheet(String mediaUrl, String linkUrl, boolean video,
-                                String profile, String name) {
+                                String profile, String name, String bestUrl) {
         String media = safeMedia(mediaUrl);
+        String best = safeMedia(bestUrl);
         String link = safeLink(linkUrl);
         String who = name == null || name.trim().isEmpty() ? null : name.trim();
         String path = profile == null || profile.trim().isEmpty() ? null : profile.trim();
@@ -1046,7 +1081,7 @@ public final class MainActivity extends Activity implements Host {
         rows.add(new Sheet.Row(getString(R.string.menu_hide_post), this::hideLastPost));
         if (media != null) {
             rows.add(new Sheet.Row(getString(video ? R.string.media_save_video : R.string.media_save_image),
-                    () -> saveMedia(media)));
+                    () -> saveMedia(best != null ? best : media, media)));
             rows.add(new Sheet.Row(getString(video ? R.string.media_copy_video : R.string.media_copy_image),
                     () -> MediaSaver.copy(this, media)));
         }
@@ -1083,10 +1118,10 @@ public final class MainActivity extends Activity implements Host {
         Toast.makeText(this, R.string.menu_hide_profile_done, Toast.LENGTH_SHORT).show();
     }
 
-    private void saveMedia(String url) {
+    private void saveMedia(String url, String fallback) {
         Toast.makeText(this, R.string.media_saving, Toast.LENGTH_SHORT).show();
         String agent = web != null ? web.getSettings().getUserAgentString() : null;
-        MediaSaver.save(this, url, agent, (saved, message) -> runOnUiThread(() -> {
+        MediaSaver.save(this, url, fallback, agent, (saved, message) -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             Toast.makeText(this, message, saved ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
         }));

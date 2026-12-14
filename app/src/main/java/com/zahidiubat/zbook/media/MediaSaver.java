@@ -55,25 +55,51 @@ public final class MediaSaver {
     }
 
     public static void save(Context context, String url, String userAgent, Listener listener) {
+        save(context, url, null, userAgent, listener);
+    }
+
+    /**
+     * Saves the first URL that works.
+     *
+     * <p>Two addresses for one picture: the copy Facebook rendered, and the same
+     * file asked for at full size. The CDN usually honours the second, and when it
+     * does not — a signed URL that only accepts its own parameters, a 404 for a
+     * size it will not produce — the first still saves a picture rather than an
+     * error. A save that silently degrades is better than one that quietly
+     * returns a thumbnail.
+     */
+    public static void save(Context context, String url, String fallback, String userAgent,
+                            Listener listener) {
         final Context app = context.getApplicationContext();
         final String agent = userAgent == null ? "Mozilla/5.0" : userAgent;
+        final String[] candidates = candidates(url, fallback);
         new Thread(() -> {
-            boolean saved;
-            String message;
-            try {
-                Saved result = download(app, url, agent);
-                saved = true;
-                message = "Saved to " + result.folder + " as " + result.name;
-            } catch (IOException error) {
-                saved = false;
-                message = error.getMessage() == null ? "The download failed." : error.getMessage();
-            } catch (RuntimeException error) {
-                Log.w(TAG, "could not save " + url, error);
-                saved = false;
-                message = "The gallery would not take the file.";
+            String message = "There was nothing to save.";
+            for (String candidate : candidates) {
+                try {
+                    Saved result = download(app, candidate, agent);
+                    if (listener != null) {
+                        listener.done(true, "Saved to " + result.folder + " as " + result.name);
+                    }
+                    return;
+                } catch (IOException error) {
+                    message = error.getMessage() == null ? "The download failed." : error.getMessage();
+                    Log.w(TAG, "save fell through: " + candidate, error);
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "could not save " + candidate, error);
+                    message = "The gallery would not take the file.";
+                }
             }
-            if (listener != null) listener.done(saved, message);
+            if (listener != null) listener.done(false, message);
         }, "zbook-save").start();
+    }
+
+    private static String[] candidates(String url, String fallback) {
+        if (fallback == null || fallback.isEmpty() || fallback.equals(url)) {
+            return new String[]{url};
+        }
+        if (url == null || url.isEmpty()) return new String[]{fallback};
+        return new String[]{url, fallback};
     }
 
     /**
