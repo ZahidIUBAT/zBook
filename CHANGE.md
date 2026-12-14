@@ -1,3 +1,29 @@
+## 0.2.1-diag3 — full app, no custom exception handler
+
+diag2 showed that a Compose tree paints in this app once the WebView, the
+ViewModels and `StartupTrace` are out of the startup path. This build puts all
+of them back and changes exactly one thing relative to rc11: the custom
+uncaught-exception handler is **not** installed, so `NobookApp` behaves like a
+stock `Application`.
+
+That isolates the mechanism that rc9's fix assumed. If the black screen is an
+exception thrown during composition or draw, rc11's handler was swallowing it
+and leaving the Activity half-launched with a window that never completes a
+draw (`mDrawState=DRAW_PENDING`, `mNumDrawnWindows=0`, process alive and idle).
+Without a handler the same throw becomes an ordinary fatal crash: the system's
+"app has stopped" dialog plus a `FATAL EXCEPTION` line in logcat with the full
+stack trace, which identifies the exact line.
+
+- **Fatal crash with a stack trace** → the throw site is now known and can be
+  fixed directly.
+- **Still black, process alive, no crash** → no exception is involved; the
+  main thread is blocked (or the window is suppressed) and `StartupTrace`'
+  synchronous file writes are the remaining suspect, since `mark()` runs inside
+  the composition that produces the first frame.
+
+This build is expected to be unstable if it does crash; uninstall or reinstall
+afterwards. It is not a product candidate.
+
 ## 0.2.1-diag2 — diagnostic build (not a product release)
 
 Companion to `0.2.1-diag1`, which replaced Compose entirely with a plain
