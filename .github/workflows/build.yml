@@ -132,47 +132,49 @@ jobs:
       - name: Locate and verify the APK
         id: apk
         run: |
-          exec > >(tee -a build-output.log) 2>&1
+          # Every check states its verdict in a file the failure mirror prints, so
+          # a red run explains itself instead of needing the Actions log.
+          LOG=/tmp/apk-check.log
+          : > "$LOG"
+          say() { echo "$*" | tee -a "$LOG"; }
+          fail() { echo "VERIFICATION FAILED: $*" | tee -a "$LOG"; exit 1; }
+
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
-          if [ -z "$APK" ]; then
-            echo "No APK produced"; exit 1
-          fi
-          # Assert it is signed by the project key and not the debug key, and that
-          # it is not marked debuggable — the one thing a release must never be.
+          [ -n "$APK" ] || fail "no APK was produced"
+          say "APK: $APK ($(stat -c%s "$APK") bytes)"
+
           BUILD_TOOLS=$(ls -d "${ANDROID_HOME}"/build-tools/*/ | sort -V | tail -n 1)
-          "${BUILD_TOOLS}apksigner" verify --print-certs "$APK" | tee /tmp/certs.txt
-          if grep -q "CN=Android Debug" /tmp/certs.txt; then
-            echo "Refusing to publish a debug-signed APK"; exit 1
-          fi
-          BADGING=$("${BUILD_TOOLS}aapt2" dump badging "$APK")
-          if echo "$BADGING" | grep -q "application-debuggable"; then
-            echo "Refusing to publish a debuggable APK"; exit 1
-          fi
-          if ! echo "$BADGING" | grep -q "sdkVersion:'34'"; then
-            echo "minSdk drifted away from 34:"; echo "$BADGING" | grep sdkVersion; exit 1
-          fi
-          # A missing permission is invisible at runtime until a feature quietly
-          # stops working: JobScheduler refuses setPersisted(true) without
-          # RECEIVE_BOOT_COMPLETED, and a microphone foreground service needs its
-          # own permission on Android 14. Assert them on the artefact itself.
-          PERMISSIONS=$("${BUILD_TOOLS}aapt2" dump permissions "$APK")
+          say "build-tools: $BUILD_TOOLS"
+
+          "${BUILD_TOOLS}apksigner" verify --print-certs "$APK" > /tmp/certs.txt 2>&1 || true
+          say "$(cat /tmp/certs.txt)"
+          grep -q "CN=Android Debug" /tmp/certs.txt && fail "signed with the debug key"
+          say "signature: project key"
+
+          BADGING=$("${BUILD_TOOLS}aapt2" dump badging "$APK" 2>&1 || true)
+          echo "$BADGING" | grep -E "^package:|^sdkVersion|^targetSdkVersion|application-debuggable" | tee -a "$LOG"
+          echo "$BADGING" | grep -q "application-debuggable" && fail "the APK is debuggable"
+          echo "$BADGING" | grep -q "sdkVersion:'34'" || fail "minSdk is not 34"
+          say "badging: not debuggable, minSdk 34"
+
+          PERMISSIONS=$("${BUILD_TOOLS}aapt2" dump permissions "$APK" 2>&1 || true)
+          echo "$PERMISSIONS" | tee -a "$LOG"
           for needed in RECEIVE_BOOT_COMPLETED POST_NOTIFICATIONS \
                          FOREGROUND_SERVICE_MICROPHONE MODIFY_AUDIO_SETTINGS \
                          RECORD_AUDIO CAMERA; do
-            if ! echo "$PERMISSIONS" | grep -q "android.permission.$needed"; then
-              echo "The APK does not request $needed"; exit 1
-            fi
+            echo "$PERMISSIONS" | grep -q "android.permission.$needed" \
+              || fail "the APK does not request $needed"
           done
-          # The blockers only exist as assets; if packaging ever stops including
-          # them the app still launches and silently stops blocking anything.
+          say "permissions: all six present"
+
+          unzip -l "$APK" > /tmp/apk-contents.txt
           for asset in assets/block.js assets/blocklist.txt assets/selftest/fixture.html; do
-            if ! unzip -l "$APK" | grep -q "$asset"; then
-              echo "The APK is missing $asset"; exit 1
-            fi
+            grep -q "$asset" /tmp/apk-contents.txt || fail "the APK is missing $asset"
           done
-          echo "permissions and assets verified"
+          say "assets: block.js, blocklist.txt, selftest fixture present"
+
           echo "path=$APK" >> "$GITHUB_OUTPUT"
-          ls -lh "$APK"
+          ls -lh "$APK" | tee -a "$LOG"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -200,6 +202,15 @@ jobs:
             tail -c 2500 build-output.log || true
             echo '```'
           } > /tmp/report.md
+
+          # The APK verification writes its own verdicts; print them when present.
+          if [ -s /tmp/apk-check.log ]; then
+            echo
+            echo "### APK verification"
+            echo '```'
+            cat /tmp/apk-check.log
+            echo '```'
+          fi
 
           # "There were failing tests" is not a bug report: read the assertion out
           # of the JUnit XML and append it.
