@@ -87,6 +87,28 @@ jobs:
             -PzbookVersionCode="${{ steps.version.outputs.version_code }}" \
             2>&1 | tee build-output.log
 
+      # Proof the unit tests ran, not just that Gradle finished.
+      - name: Assert unit tests ran
+        run: |
+          files=$(find app/build/test-results/testDebugUnitTest -name 'TEST-*.xml' 2>/dev/null | wc -l)
+          if [ "$files" -lt 1 ]; then
+            echo "No unit test results — testDebugUnitTest did not run."
+            exit 1
+          fi
+          tests=0; failures=0; errors=0
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            t=$(grep -o 'tests="[0-9]*"' "$f" | head -n 1 | tr -dc '0-9' || true)
+            fa=$(grep -o 'failures="[0-9]*"' "$f" | head -n 1 | tr -dc '0-9' || true)
+            er=$(grep -o 'errors="[0-9]*"' "$f" | head -n 1 | tr -dc '0-9' || true)
+            tests=$((tests + ${t:-0})); failures=$((failures + ${fa:-0})); errors=$((errors + ${er:-0}))
+          done <<< "$(find app/build/test-results/testDebugUnitTest -name 'TEST-*.xml' 2>/dev/null || true)"
+          echo "unit tests: $tests, failures: $failures, errors: $errors"
+          if [ "$tests" -lt 8 ] || [ "$failures" -ne 0 ] || [ "$errors" -ne 0 ]; then
+            echo "Unit tests missing or failing."
+            exit 1
+          fi
+
       # The Actions log endpoint is not reachable from every environment, so the
       # failing output is mirrored onto a pinned issue where it can always be read.
       - name: Mirror the failure into issue #12

@@ -244,7 +244,7 @@ A ground-up rewrite, not a rescue of the old tree:
 | File upload, fullscreen video, downloads | ✅ shipped | photo picker, `DownloadManager` |
 | Selector self-test (Diagnostics) | ✅ shipped in v0.2 | fixture of Facebook's markup, one pass/fail row per feature, asserted by CI on an emulator |
 | "Open in Messenger" escape hatch | ✅ shipped in v0.2 | in every layer's bar, for when Meta refuses a call |
-| Notification polling | ⏳ v0.3 | impossible as push |
+| Notification polling | ✅ shipped in v0.3 | 15-minute `JobScheduler` job, cookie-authenticated GET of the mobile tab bar, tested decision engine (`CountsTest`) |
 | Multi-account, PiP, story posting, reel controls | ⏳ later | Faceboost/AstryxBook have working implementations worth porting |
 
 ---
@@ -299,9 +299,16 @@ install over the previous build because the signing key never changes.
    emulator, so a wiki-wide selector drift fails a build instead of reaching a
    feed. What is still missing is the *live* version (counts measured against the
    real site, per feature).
-3. **Notification polling** (JobScheduler + bundled notification), then
-   multi-account, PiP and story posting — ported from Faceboost/AstryxBook rather
-   than reinvented.
+3. ~~Notification polling~~ — **done in v0.3**: no hidden WebView, a plain
+   HTTPS GET with the WebView's cookies against `m.facebook.com`, counts parsed
+   from the tab bar (`aria-label="notifications, 3 new, 4 of 6"`), a rise
+   notifies, the first check is silent, reading everything clears. Redirects are
+   followed by hand and only to Facebook's own https hosts, because
+   `HttpURLConnection` would otherwise carry the login cookie to a redirect
+   target. Nine JVM tests pin the decision logic, and CI asserts they ran.
+4. **Next:** multi-account, PiP and story posting — ported from
+   Faceboost/AstryxBook rather than reinvented, plus a live version of the
+   diagnostics (per-feature counts measured against the real site).
 
 ---
 

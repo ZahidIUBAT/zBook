@@ -61,10 +61,22 @@ with the screen off. This is best-effort — see
 [the research report](docs/RESEARCH_REPORT.md#33-calling-how-it-actually-works-and-why-it-is-fragile)
 for exactly why Meta can switch it off at any time.
 
+## Notifications
+
+Unread counts (messages, notifications, friend requests) are polled about every
+15 minutes and turned into an Android notification only when a count **grows** —
+the first check after installing is silent, and reading everything clears the
+alert. No hidden browser: it is one HTTPS request carrying the WebView's own
+login cookies, reading the counts out of the mobile site's tab bar.
+
+This is polling, so it is never instant: Meta's servers only push to Meta's own
+apps. It is off in no way hidden — the switch is in Settings, and Diagnostics has
+a **Check notifications now** button that reports exactly what the poll sees.
+
 ## What it deliberately does not do
 
-* **No push notifications.** Meta's servers push to Meta's apps only. A periodic
-  check is on the roadmap; instant delivery is impossible for a third party.
+* **No push notifications.** See above: the polling above is the closest a third
+  party can get, and it is 15 minutes at best.
 * **No session interception, no token copying, no proxy.** Login happens in
   Facebook's own page and never leaves the WebView.
 * **No claims about calls being supported.** They work or they don't, and the
