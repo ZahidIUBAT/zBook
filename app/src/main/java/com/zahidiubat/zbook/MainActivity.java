@@ -545,11 +545,11 @@ public final class MainActivity extends Activity implements Host {
         // A call or the Messages screen must never become a floating video.
         updatePip();
 
-        shell.setOnApplyWindowInsetsListener((view, insets) -> {
+        shell.setOnApplyWindowInsetsListener((layerView, insets) -> {
             Insets bars = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             Insets keyboard = insets.getInsets(WindowInsets.Type.ime());
-            view.setPadding(bars.left, bars.top, bars.right,
+            layerView.setPadding(bars.left, bars.top, bars.right,
                     Math.max(bars.bottom, keyboard.bottom));
             return insets;
         });
