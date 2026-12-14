@@ -169,6 +169,21 @@ jobs:
           done
           say "permissions: all seven present"
 
+          # Picture-in-picture cannot be read back through public API (the flag
+          # behind supportsPictureInPicture is hidden), so assert it on the merged
+          # manifest — the exact file that went into the APK.
+          MANIFEST=$(find app/build/intermediates -name AndroidManifest.xml -path '*release*' \
+                       | head -n 1)
+          if [ -z "$MANIFEST" ]; then fail "no merged manifest found"; fi
+          say "merged manifest: $MANIFEST"
+          grep -q 'android:supportsPictureInPicture="true"' "$MANIFEST" \
+            || fail "MainActivity does not declare picture-in-picture"
+          grep -q 'android:foregroundServiceType="mediaPlayback"' "$MANIFEST" \
+            || fail "BackgroundAudio is not a mediaPlayback service"
+          grep -q 'android:foregroundServiceType="microphone"' "$MANIFEST" \
+            || fail "CallService is not a microphone service"
+          say "manifest: picture-in-picture, mediaPlayback and microphone declared"
+
           unzip -l "$APK" > /tmp/apk-contents.txt
           for asset in assets/block.js assets/blocklist.txt assets/selftest/fixture.html; do
             grep -q "$asset" /tmp/apk-contents.txt || fail "the APK is missing $asset"

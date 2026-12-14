@@ -79,8 +79,8 @@ jobs:
             tests=$((tests + ${t:-0})); failures=$((failures + ${fa:-0})); errors=$((errors + ${er:-0}))
           done <<< "$(find app/build/outputs/androidTest-results -name '*.xml' || true)"
           echo "result files: $files — tests: $tests, failures: $failures, errors: $errors"
-          if [ "$tests" -lt 4 ]; then
-            echo "Expected at least 4 instrumented tests (launch + self-test + two manifest declarations), saw $tests."
+          if [ "$tests" -lt 3 ]; then
+            echo "Expected at least 3 instrumented tests (launch + self-test + playback declarations), saw $tests."
             exit 1
           fi
           if [ "$failures" -ne 0 ] || [ "$errors" -ne 0 ]; then
