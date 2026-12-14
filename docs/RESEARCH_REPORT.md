@@ -271,9 +271,13 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.2.0** carries exactly one
-  asset, `zBook-0.2.0.apk`, **137 KB** (the stale 1.4 MB APK from the previous
-  attempt that shared the tag was removed).
+* `Build and release APK` completed green. Release **v0.3.0** carries exactly one
+  asset, `zBook-0.3.0.apk`, **146 KB**.
+* The build now runs `testDebugUnitTest` **before** R8, and a separate step reads
+  the JUnit XML and fails unless at least eight unit tests ran with zero failures
+  — nine `CountsTest` cases cover parsing the tab bar, thousands separators, the
+  login-wall case, a rise notifying, the silent first check, and reading
+  everything clearing the alert.
 * The pipeline verifies its own output: `apksigner verify` must show the project
   key (not `CN=Android Debug`) and `aapt2` must show the APK is not debuggable,
   or the job fails.
@@ -285,6 +289,11 @@ install over the previous build because the signing key never changes.
      fixture markup, ten rows, including the control that must stay visible.
   The workflow asserts on the JUnit XML (tests ≥ 2, failures = 0, errors = 0), so
   "the emulator step was green" can never be mistaken for "the tests ran".
+* The self-test was also hardened after a CI run showed the race it was hiding:
+  whether the sweep has run by `onPageFinished` is up to the WebView provider, so
+  the test now re-injects and re-checks up to ten times (~7.5 s) and fails only
+  if the selectors never match. Stale selectors still fail the build; a slow
+  WebView no longer does.
 
 ---
 
