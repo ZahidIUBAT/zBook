@@ -17,9 +17,12 @@ plugins {
 // ---------------------------------------------------------------------------
 val keystoreFile = rootProject.file("signing/zbook.p12")
 val hasKeystore = keystoreFile.exists()
-val storePassword = System.getenv("ZBOOK_KEYSTORE_PASSWORD") ?: "zbook-release"
-val alias = System.getenv("ZBOOK_KEY_ALIAS") ?: "zbook"
-val keyPassword = System.getenv("ZBOOK_KEY_PASSWORD") ?: storePassword
+// Distinct names on purpose: inside the signingConfigs block, a plain
+// `storePassword = storePassword` binds the right-hand side to the property
+// being assigned and silently writes null.
+val ksStorePassword = System.getenv("ZBOOK_KEYSTORE_PASSWORD") ?: "zbook-release"
+val ksAlias = System.getenv("ZBOOK_KEY_ALIAS") ?: "zbook"
+val ksKeyPassword = System.getenv("ZBOOK_KEY_PASSWORD") ?: ksStorePassword
 
 // Version metadata comes from CI (tag name / run number) so the installed APK
 // always matches the release it was downloaded from.
@@ -45,9 +48,9 @@ android {
         create("release") {
             if (hasKeystore) {
                 storeFile = keystoreFile
-                storePassword = storePassword
-                this.keyAlias = alias
-                this.keyPassword = keyPassword
+                storePassword = ksStorePassword
+                keyAlias = ksAlias
+                keyPassword = ksKeyPassword
                 // PKCS#12: the format modern keytool writes by default.
                 storeType = "PKCS12"
             }
@@ -68,6 +71,12 @@ android {
             )
             // Always signed: a release build that is not installable is useless,
             // and publishing an unsigned APK is how you get "app not installed".
+            if (!hasKeystore) {
+                throw GradleException(
+                    "signing/zbook.p12 is missing. It is committed on purpose; " +
+                        "restore it, or point ZBOOK_KEYSTORE_BASE64 at your own keystore."
+                )
+            }
             signingConfig = signingConfigs.getByName("release")
         }
     }
