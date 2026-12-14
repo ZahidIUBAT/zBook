@@ -1,0 +1,83 @@
+package com.zahidiubat.zbook.web;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Color;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+
+import com.zahidiubat.zbook.data.Prefs;
+
+/**
+ * WebView construction and configuration.
+ *
+ * <p>Every WebView the app makes goes through here, so a setting cannot drift
+ * between the feed, the Messages screen and the call window. The important ones:
+ *
+ * <ul>
+ *   <li><b>third-party cookies</b> — Facebook's login, Messenger's call page and
+ *       its CDN all rely on them; off, the app reports "you are logged out"
+ *       seconds after a successful login.</li>
+ *   <li><b>multiple windows</b> — desktop Messenger opens a call with
+ *       {@code window.open}. With this off, that call silently does nothing,
+ *       because there is no window for it to open into.</li>
+ *   <li><b>media without a gesture</b> — otherwise a call's remote audio never
+ *       starts until the user taps the call page.</li>
+ *   <li><b>no file access, no mixed content</b> — the app never needs either,
+ *       and both are attack surface.</li>
+ * </ul>
+ */
+public final class ZWebView extends WebView {
+
+    private ZWebView(Context context) {
+        super(context);
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    public static ZWebView create(Context context, Prefs prefs, boolean desktop) {
+        ZWebView web = new ZWebView(context);
+        web.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        web.setBackgroundColor(Color.BLACK);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setSaveFormData(false);
+        s.setGeolocationEnabled(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setDisplayZoomControls(false);
+        s.setBuiltInZoomControls(prefs.get(Prefs.PINCH_ZOOM, false));
+        s.setSupportZoom(prefs.get(Prefs.PINCH_ZOOM, false));
+        s.setUserAgentString(desktop ? Urls.DESKTOP : Urls.mobileUserAgent(s.getUserAgentString()));
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        // A renderer that is asked to keep running through a call is less likely
+        // to be reaped by the system mid-call.
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(web, true);
+
+        web.addJavascriptInterface(new Bridge(prefs), "zbookBridge");
+        Injector.install(web, prefs);
+        return web;
+    }
+
+    /** Re-applies the settings that a layout switch changes. */
+    public static void applyLayout(ZWebView web, Prefs prefs, boolean desktop) {
+        WebSettings s = web.getSettings();
+        s.setUserAgentString(desktop ? Urls.DESKTOP : Urls.mobileUserAgent(s.getUserAgentString()));
+        s.setBuiltInZoomControls(prefs.get(Prefs.PINCH_ZOOM, false));
+        s.setSupportZoom(prefs.get(Prefs.PINCH_ZOOM, false));
+    }
+}

@@ -14,8 +14,12 @@ local.properties
 /app/build/
 *.apk
 *.jks
-*.p12
 *.keystore
 
 # Local signing material — never commit
 .signing/
+
+# The one keystore that is deliberately public: it signs the APKs published in
+# GitHub Releases, and a key that lives only on one laptop would make every CI
+# build refuse to install over the previous one.
+!signing/zbook.p12

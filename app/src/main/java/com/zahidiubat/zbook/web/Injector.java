@@ -1,0 +1,91 @@
+package com.zahidiubat.zbook.web;
+
+import android.content.Context;
+import android.util.Log;
+import android.webkit.WebView;
+
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import com.zahidiubat.zbook.data.Feature;
+import com.zahidiubat.zbook.data.Prefs;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.util.Collections;
+import java.util.Map;
+
+/**
+ * Runs the blocking script inside Facebook's pages.
+ *
+ * <p>Document-start injection (if the installed WebView supports it) is what
+ * separates "no ads" from "ads that vanish a moment later": the script is
+ * registered before the document is parsed, so the first frame already has the
+ * Ad containers hidden. On a WebView without the feature the script is injected
+ * at {@code onPageCommitVisible} and again at {@code onPageFinished}, which
+ * still gets there before most of the feed has painted.
+ */
+public final class Injector {
+
+    private static final String TAG = "zBook/Inject";
+    private static final String PREFIX = "window.zbook = {flags:";
+    private static String script;
+
+    private Injector() {
+    }
+
+    private static String script(Context context) {
+        if (script != null) return script;
+        StringBuilder body = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(context.getAssets().open("block.js")))) {
+            char[] buffer = new char[8192];
+            int read;
+            while ((read = reader.read(buffer)) > 0) body.append(buffer, 0, read);
+        } catch (IOException error) {
+            Log.e(TAG, "block.js missing from the APK", error);
+        }
+        script = body.toString();
+        return script;
+    }
+
+    /** Registers the script for every document loaded in this WebView. */
+    public static void install(WebView web, Prefs prefs) {
+        String source = source(web.getContext(), prefs);
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                WebViewCompat.addDocumentStartJavaScript(web, source, Collections.singleton("*"));
+                return;
+            } catch (RuntimeException error) {
+                Log.w(TAG, "document-start registration refused, falling back", error);
+            }
+        }
+        // No document-start support: the client calls injectNow() as soon as the
+        // page becomes visible. block.js guards against running twice.
+    }
+
+    /** Used by the fallback path, and after a settings change reload. */
+    public static void injectNow(WebView web, Prefs prefs) {
+        try {
+            web.evaluateJavascript(source(web.getContext(), prefs), null);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "injection failed", error);
+        }
+    }
+
+    private static String source(Context context, Prefs prefs) {
+        Map<String, Boolean> flags = prefs.allFeatures();
+        StringBuilder json = new StringBuilder("{");
+        boolean first = true;
+        for (Map.Entry<String, Boolean> entry : flags.entrySet()) {
+            if (!first) json.append(',');
+            first = false;
+            json.append('"').append(entry.getKey()).append("\":").append(entry.getValue());
+        }
+        json.append('}');
+
+        int hidden = prefs.hiddenTotal();
+        return PREFIX + json + ",hiddenAtStart:" + hidden + "};\n" + script(context);
+    }
+}

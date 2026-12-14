@@ -1,0 +1,124 @@
+package com.zahidiubat.zbook.ui;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.CompoundButton;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.zahidiubat.zbook.R;
+import com.zahidiubat.zbook.data.Feature;
+import com.zahidiubat.zbook.data.Prefs;
+
+/**
+ * Settings, built from {@link Feature} so the screen cannot fall out of step
+ * with what the injected script and the network filter actually do.
+ *
+ * <p>{@link #changed} is read by {@code MainActivity.onResume()}, which reloads
+ * the page when something that only takes effect on a fresh document (the
+ * script flags, the layout) moved.
+ */
+public final class SettingsActivity extends Activity {
+
+    /** Set by this screen, consumed by MainActivity. */
+    public static volatile boolean changed;
+
+    private Prefs prefs;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = new Prefs(this);
+        changed = false;
+
+        LinearLayout page = Ui.column(this);
+        page.setBackgroundColor(Ui.BG);
+        page.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 40));
+
+        page.addView(topBar());
+        page.addView(Ui.text(this, getString(R.string.settings_subtitle), 12.5f, Ui.TEXT_DIM, false));
+
+        Feature.Section current = null;
+        for (Feature feature : Feature.values()) {
+            if (feature.section != current) {
+                current = feature.section;
+                page.addView(Ui.header(this, current.title));
+            }
+            page.addView(featureRow(feature));
+            page.addView(Ui.divider(this));
+        }
+
+        page.addView(Ui.header(this, getString(R.string.settings_section_layout)));
+        page.addView(toggle(Prefs.DESKTOP_MODE, getString(R.string.desktop_mode),
+                "Loads www.facebook.com instead of the mobile site. Required for Messages and calls.",
+                false));
+        page.addView(Ui.divider(this));
+        page.addView(toggle(Prefs.PINCH_ZOOM, getString(R.string.settings_pinch_zoom),
+                "Allows zooming pages with two fingers.", false));
+        page.addView(Ui.divider(this));
+        page.addView(toggle(Prefs.OPEN_EXTERNAL, getString(R.string.settings_open_external),
+                "A link to another site opens in your browser; a Facebook link stays here.", true));
+
+        page.addView(Ui.header(this, getString(R.string.settings_section_calls)));
+        page.addView(toggle(Prefs.KEEP_SCREEN_ON_CALLS, getString(R.string.settings_keep_screen),
+                "Keeps the screen awake while a call window is open.", true));
+
+        page.addView(Ui.header(this, "Statistics"));
+        page.addView(Ui.text(this, prefs.hiddenTotal() + " items hidden so far, on this phone only",
+                13, Ui.TEXT_DIM, false));
+
+        TextView reset = (TextView) Ui.button(this, getString(R.string.settings_reset), Ui.DANGER, () -> {
+            prefs.reset();
+            changed = true;
+            Toast.makeText(this, R.string.settings_reset_done, Toast.LENGTH_SHORT).show();
+            recreate();
+        });
+        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        resetParams.topMargin = Ui.dp(this, 28);
+        page.addView(reset, resetParams);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.setFillViewport(true);
+        scroll.addView(page);
+        setContentView(scroll);
+    }
+
+    private View topBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
+
+        TextView back = Ui.text(this, "‹", 30, Ui.TEXT, false);
+        back.setPadding(0, 0, Ui.dp(this, 14), Ui.dp(this, 4));
+        back.setOnClickListener(v -> finish());
+        bar.addView(back);
+
+        TextView title = Ui.text(this, getString(R.string.settings), 24, Ui.TEXT, true);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return bar;
+    }
+
+    private View featureRow(Feature feature) {
+        return Ui.toggleRow(this, feature.title, feature.description, prefs.feature(feature),
+                (CompoundButton button, boolean checked) -> {
+                    prefs.setFeature(feature, checked);
+                    changed = true;
+                });
+    }
+
+    private View toggle(String key, String title, String description, boolean fallback) {
+        return Ui.toggleRow(this, title, description, prefs.get(key, fallback),
+                (CompoundButton button, boolean checked) -> {
+                    prefs.set(key, checked);
+                    changed = true;
+                });
+    }
+}
