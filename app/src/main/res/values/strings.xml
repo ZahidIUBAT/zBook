@@ -22,6 +22,13 @@
     <string name="hangup">End call</string>
     <string name="permission_mic">zBook needs the microphone to make Messenger calls.</string>
     <string name="permission_camera">zBook needs the camera for video calls.</string>
+    <string name="settings_section_app">The app</string>
+    <string name="action_reload">Reload Facebook</string>
+    <string name="action_reload_desc">Fetches the page again. The feed keeps its place otherwise.</string>
+    <string name="action_copy_link">Copy this page&#8217;s link</string>
+    <string name="action_copy_link_desc">Tracking parameters are stripped before it reaches the clipboard.</string>
+    <string name="action_diagnostics">Diagnostics</string>
+    <string name="action_diagnostics_desc">Runs every blocker against a copy of Facebook&#8217;s markup and shows what the page process did.</string>
     <string name="settings_subtitle">Everything below is stored on this phone only.</string>
     <string name="settings_section_calls">Calls</string>
     <string name="settings_section_layout">Layout</string>

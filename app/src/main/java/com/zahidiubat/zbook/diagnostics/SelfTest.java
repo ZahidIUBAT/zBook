@@ -58,6 +58,7 @@ public final class SelfTest {
             {"ai-post", "AI content label", "hidden"},
             {"ad-dot-label", "Ad labelled \u201CAd · advertiser\u201D", "hidden"},
             {"ad-icons", "Ad label split by icons and a zero-width space", "hidden"},
+            {"ad-cta", "Ad with the advertiser\u2019s button", "hidden"},
             {"reels-card", "Reels card with a header", "hidden"},
             {"app-promo", "\u201COpen app\u201D bar", "hidden"},
     };

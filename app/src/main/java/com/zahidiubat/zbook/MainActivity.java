@@ -36,7 +36,6 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -112,10 +111,11 @@ public final class MainActivity extends Activity implements Host {
     private TextView loading;
     /** The last URL the page reported, so Retry reopens *this* page. */
     private String lastUrl;
+    /** One fade per page load, so a reload does not flash black then snap. */
+    private boolean faded;
     private FrameLayout pageHost;
     private ZWebView web;
     private ProgressBar progress;
-    private TextView menuButton;
     private View errorView;
 
     private Dialog layer;
@@ -234,6 +234,15 @@ public final class MainActivity extends Activity implements Host {
         // screen anyway.
         Poll.maybeCatchUp(this);
         if (settingsChanged()) applySettings();
+        // A button in Settings says "reload the page" to an activity that was
+        // stopped when it was pressed. This is where that lands.
+        int command = Shell.take();
+        if (command == Shell.RELOAD) {
+            if (web != null) web.reload();
+            else installWebView(lastUrl);
+        } else if (command == Shell.COPY_LINK && web != null) {
+            MediaSaver.copy(this, web.getUrl());
+        }
         updatePip();
     }
 
@@ -302,8 +311,8 @@ public final class MainActivity extends Activity implements Host {
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
 
-        // The page, the progress hairline and the floating menu live inside a
-        // padded column, so insets never apply to a fullscreen video.
+        // The page, the progress hairline and the bottom bar live inside a padded
+        // column, so insets never apply to a fullscreen video.
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         root.addView(column, new FrameLayout.LayoutParams(
@@ -324,14 +333,6 @@ public final class MainActivity extends Activity implements Host {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 3));
         progressParams.gravity = Gravity.TOP;
         content.addView(progress, progressParams);
-
-        menuButton = Ui.floatingButton(this, "⋯");
-        FrameLayout.LayoutParams menuParams = new FrameLayout.LayoutParams(
-                Ui.dp(this, 46), Ui.dp(this, 46));
-        menuParams.gravity = Gravity.BOTTOM | Gravity.END;
-        menuParams.setMargins(0, 0, Ui.dp(this, 16), Ui.dp(this, 16));
-        menuButton.setOnClickListener(this::showMenu);
-        content.addView(menuButton, menuParams);
 
         loading = Ui.text(this, getString(R.string.loading_page), 12.5f, Ui.TEXT_DIM, false);
         loading.setBackground(Ui.rounded(this, Ui.SURFACE, 14, false));
@@ -384,8 +385,7 @@ public final class MainActivity extends Activity implements Host {
                 inMessenger ? this::closeLayer : this::showFeed, false), item);
         bar.addView(navItem(R.drawable.ic_chat, "Messenger",
                 inMessenger ? () -> { } : this::openMessages, inMessenger), item);
-        bar.addView(navItem(R.drawable.ic_gear, "Settings",
-                () -> startActivity(new Intent(this, SettingsActivity.class)), false), item);
+        bar.addView(navItem(R.drawable.ic_gear, "Settings", this::openSettings, false), item);
         return bar;
     }
 
@@ -419,6 +419,12 @@ public final class MainActivity extends Activity implements Host {
         return item;
     }
 
+    private void openSettings() {
+        startActivity(new Intent(this, SettingsActivity.class));
+        // A cross-fade, not a browser tab: the page does not slide sideways.
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    }
+
     private void showFeed() {
         if (layer != null) closeLayer();
         if (web == null) {
@@ -428,47 +434,6 @@ public final class MainActivity extends Activity implements Host {
             return;
         }
         web.loadUrl(desktop ? HOME_DESKTOP : HOME_MOBILE);
-    }
-
-    private void showMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, R.string.messages);
-        menu.getMenu().add(0, 2, 1, R.string.reload);
-        menu.getMenu().add(0, 3, 2, desktop ? R.string.desktop_mode_on : R.string.desktop_mode_off);
-        menu.getMenu().add(0, 4, 3, R.string.settings);
-        menu.getMenu().add(0, 5, 4, "Diagnostics");
-        menu.getMenu().add(0, 6, 5, R.string.menu_copy_page);
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1:
-                    openMessages();
-                    return true;
-                case 2:
-                    if (web != null) web.reload();
-                    return true;
-                case 3:
-                    prefs.set(Prefs.DESKTOP_MODE, !desktop);
-                    desktop = !desktop;
-                    flagsSnapshot = prefs.allFeatures();
-                    applySettings();
-                    Toast.makeText(this,
-                            desktop ? R.string.desktop_mode_on : R.string.desktop_mode_off,
-                            Toast.LENGTH_SHORT).show();
-                    return true;
-                case 4:
-                    startActivity(new Intent(this, SettingsActivity.class));
-                    return true;
-                case 5:
-                    startActivity(new Intent(this, com.zahidiubat.zbook.ui.DiagnosticsActivity.class));
-                    return true;
-                case 6:
-                    if (web != null) MediaSaver.copy(this, web.getUrl());
-                    return true;
-                default:
-                    return false;
-            }
-        });
-        menu.show();
     }
 
     // ---------------------------------------------------------------- WebView
@@ -482,6 +447,8 @@ public final class MainActivity extends Activity implements Host {
         hideError();
 
         web = ZWebView.create(this, prefs, desktop);
+        faded = false;
+        web.setAlpha(0f);
         Playback.attach(web);
         web.setWebViewClient(new ZWebViewClient(this));
         web.setWebChromeClient(new ZChromeClient(this) {
@@ -490,6 +457,7 @@ public final class MainActivity extends Activity implements Host {
                 progress.setProgress(newProgress);
                 boolean busy = newProgress < 100;
                 progress.setVisibility(busy ? View.VISIBLE : View.INVISIBLE);
+                if (!busy && view == web) revealPage(view);
                 // A black rectangle is not an answer to "is it loading?": say so
                 // until the page is painted.
                 if (loading != null && view == web && !isInPictureInPictureMode()) {
@@ -571,6 +539,10 @@ public final class MainActivity extends Activity implements Host {
         updatePip();
 
         dialog.show();
+        // A screen that rises 24 dp reads as "this opened"; one that appears does
+        // not. 180 ms, the same duration as the page fade.
+        shell.setTranslationY(Ui.dp(this, 24));
+        shell.animate().translationY(0f).setDuration(180).start();
         Window window = dialog.getWindow();
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -703,7 +675,6 @@ public final class MainActivity extends Activity implements Host {
     @Override
     public void onPictureInPictureModeChanged(boolean inPip, Configuration configuration) {
         super.onPictureInPictureModeChanged(inPip, configuration);
-        if (menuButton != null) menuButton.setVisibility(inPip ? View.GONE : View.VISIBLE);
         if (navBar != null) navBar.setVisibility(inPip ? View.GONE : View.VISIBLE);
         if (progress != null) {
             progress.setVisibility(inPip ? View.GONE : View.INVISIBLE);
@@ -783,7 +754,10 @@ public final class MainActivity extends Activity implements Host {
 
     @Override
     public void onPageVisible(WebView view) {
-        if (view == web) lastUrl = view.getUrl();
+        if (view == web) {
+            lastUrl = view.getUrl();
+            revealPage(view);
+        }
         Injector.injectNow(view, prefs);
         maybeBeginCall(view, view.getUrl());
     }
@@ -978,8 +952,16 @@ public final class MainActivity extends Activity implements Host {
         Toast.makeText(this, R.string.crashed_title, Toast.LENGTH_SHORT).show();
     }
 
+    /** The page fades in once per load instead of snapping from black. */
+    private void revealPage(WebView view) {
+        if (faded || view == null) return;
+        faded = true;
+        view.animate().alpha(1f).setDuration(180).start();
+    }
+
     @Override
     public void onLoadError() {
+        if (web != null) revealPage(web);
         showError();
     }
 

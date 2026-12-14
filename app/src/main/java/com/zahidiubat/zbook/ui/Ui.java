@@ -9,6 +9,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CompoundButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -138,6 +139,55 @@ public final class Ui {
         view.setBackground(rounded(context, SURFACE, 14, true));
         view.setOnClickListener(v -> action.run());
         return view;
+    }
+
+    /**
+     * A settings line that does something: icon, title, explanation, chevron.
+     *
+     * <p>The floating button this app used to carry hid four actions behind a
+     * glyph with no label. This is the replacement: the same actions, named, on
+     * the screen that already exists to hold them.
+     */
+    public static View actionRow(Context context, int icon, String title, String description,
+                                 Runnable action) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(context, 12), 0, dp(context, 12));
+        row.setBackground(rounded(context, SURFACE, 14, true));
+
+        ImageView image = new ImageView(context);
+        image.setImageResource(icon);
+        image.setColorFilter(ACCENT);
+        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(
+                dp(context, 22), dp(context, 22));
+        imageParams.leftMargin = dp(context, 14);
+        imageParams.rightMargin = dp(context, 14);
+        row.addView(image, imageParams);
+
+        LinearLayout labels = column(context);
+        labels.addView(text(context, title, 15.5f, TEXT, false));
+        if (description != null && !description.isEmpty()) {
+            TextView detail = text(context, description, 12.5f, TEXT_DIM, false);
+            detail.setPadding(0, dp(context, 3), dp(context, 10), 0);
+            labels.addView(detail);
+        }
+        row.addView(labels, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView chevron = text(context, "\u203A", 22, TEXT_DIM, false);
+        chevron.setPadding(0, 0, dp(context, 14), 0);
+        row.addView(chevron);
+
+        row.setOnClickListener(v -> {
+            // A press that ends where it started, without a ripple: the sheet and
+            // the feed use the same gesture language.
+            row.animate().alpha(0.6f).setDuration(70)
+                    .withEndAction(() -> row.animate().alpha(1f).setDuration(110).start())
+                    .start();
+            action.run();
+        });
+        return row;
     }
 
     public static TextView floatingButton(Context context, String glyph) {

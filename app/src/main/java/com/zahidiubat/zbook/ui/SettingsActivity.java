@@ -2,6 +2,7 @@ package com.zahidiubat.zbook.ui;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -14,6 +15,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.zahidiubat.zbook.R;
+import com.zahidiubat.zbook.Shell;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.notify.Poll;
@@ -49,6 +51,26 @@ public final class SettingsActivity extends Activity {
 
         page.addView(topBar());
         page.addView(Ui.text(this, getString(R.string.settings_subtitle), 12.5f, Ui.TEXT_DIM, false));
+
+        // The four things the floating ⋯ used to hide, named, with icons, on the
+        // screen that exists to hold them.
+        page.addView(Ui.header(this, getString(R.string.settings_section_app)));
+        page.addView(action(R.drawable.ic_reload, R.string.action_reload, R.string.action_reload_desc,
+                () -> {
+                    Shell.request(Shell.RELOAD);
+                    finish();
+                }));
+        page.addView(action(R.drawable.ic_copy, R.string.action_copy_link, R.string.action_copy_link_desc,
+                () -> {
+                    Shell.request(Shell.COPY_LINK);
+                    finish();
+                }));
+        page.addView(action(R.drawable.ic_diagnostics, R.string.action_diagnostics,
+                R.string.action_diagnostics_desc,
+                () -> {
+                    startActivity(new Intent(this, DiagnosticsActivity.class));
+                    overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+                }));
 
         Feature.Section current = null;
         for (Feature feature : Feature.values()) {
@@ -163,6 +185,16 @@ public final class SettingsActivity extends Activity {
                     }
                     changed = true;
                 });
+    }
+
+    private View action(int icon, int title, int description, Runnable run) {
+        LinearLayout row = (LinearLayout) Ui.actionRow(this, icon, getString(title),
+                getString(description), run);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = Ui.dp(this, 8);
+        row.setLayoutParams(params);
+        return row;
     }
 
     private View toggle(String key, String title, String description, boolean fallback) {

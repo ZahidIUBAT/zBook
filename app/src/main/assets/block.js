@@ -37,6 +37,18 @@
     'html.zbook-zoom *{-webkit-user-select:text;}\n';
   (document.head || ROOT).appendChild(style);
 
+  // AMOLED: the WebView's algorithmic darkening handles the page's colours; this
+  // makes the surfaces behind them genuinely black, which is the entire point of
+  // the setting on an OLED panel.
+  if (Z.amoled === true) {
+    var dark = document.createElement('style');
+    dark.id = 'zbook-dark';
+    dark.textContent =
+      'html,body{background-color:#000 !important;}\n' +
+      '[role="feed"],[role="main"]{background-color:#000 !important;}';
+    (document.head || ROOT).appendChild(dark);
+  }
+
   function each(root, selector, fn) {
     var nodes = root.querySelectorAll(selector);
     for (var i = 0; i < nodes.length; i++) fn(nodes[i]);
@@ -174,6 +186,37 @@
     return false;
   }
 
+  // Any text node inside a unit that reads as an ad label. Walking text nodes is
+  // what makes this survive a redesign: it does not care how many spans, icons or
+  // wrappers the label arrived in.
+  function unitHasAdLabel(unit) {
+    if (!unit || !document.createTreeWalker) return false;
+    var walker = document.createTreeWalker(unit, NodeFilter.SHOW_TEXT, null);
+    var node;
+    while ((node = walker.nextNode())) {
+      var text = node.nodeValue;
+      if (!text || text.length > 16) continue;
+      if (isAdLabel(text)) return true;
+    }
+    return false;
+  }
+
+  /** Hide the unit around a label, with a wider card as the second attempt. */
+  function hideUnitOf(node) {
+    var unit = unitOf(node);
+    if (hide(unit)) return true;
+    var card = cardOf(node, 12);
+    if (card && card !== unit) return hide(card);
+    return false;
+  }
+
+  // "Order now", "Shop now", "Learn more": the button every ad has and almost no
+  // organic post does. Not enough on its own — it is paired with a label.
+  var CTA_WORDS = ['order now', 'shop now', 'learn more', 'sign up', 'sign up now',
+    'book now', 'install now', 'send message', 'contact us', 'apply now', 'get offer',
+    'get quote', 'buy now', 'subscribe', 'download', 'get directions', 'message now',
+    'see menu', 'call now', 'get started', 'visit site', 'play now'];
+
   // ------------------------------------------------------------------ features
 
   function hideSponsored() {
@@ -199,7 +242,7 @@
     // 3. Old structural markers that survived the redesigns.
     each(document, '[data-ad-preview], [data-ad-comet-preview], [aria-label="Ad"]',
       function (node) {
-        hide(unitOf(node));
+        hideUnitOf(node);
       });
 
     // 4. Any short text node that reads as an ad label. The length guard comes
@@ -212,7 +255,7 @@
       // allowed more children, a paragraph is not.
       if (node.children.length > 2 && raw.length > 10) return;
       if (!isAdLabel(raw)) return;
-      hide(unitOf(node));
+      hideUnitOf(node);
     });
 
     // 5. The label as an accessible name. Some units render "Ad" as an icon and
@@ -220,7 +263,25 @@
     each(document, '[aria-label]', function (node) {
       var label = node.getAttribute('aria-label');
       if (!label || label.length > 24) return;
-      if (isAdLabel(label)) hide(unitOf(node));
+      if (isAdLabel(label)) hideUnitOf(node);
+    });
+  }
+
+  /**
+   * The shape the phone showed: the advertiser's name, "Ad · globe", a caption
+   * and a button. If the label cannot be parsed for whatever reason, the button
+   * plus a label somewhere in the same unit still identifies it.
+   */
+  function hideByCallToAction() {
+    each(document, '[role="button"], a, button', function (node) {
+      if (node.children.length > 2) return;
+      var raw = node.textContent || '';
+      if (raw.length > 30) return;
+      if (CTA_WORDS.indexOf(normalise(raw)) === -1) return;
+      var unit = unitOf(node);
+      if (!unit || unit === document.body) return;
+      if (!unitHasAdLabel(unit)) return;
+      hide(unit);
     });
   }
 
@@ -557,6 +618,7 @@
   // Everything that reads text or every aria-label on the page.
   var TEXT = [
     ['hide_sponsored', hideSponsored],
+    ['hide_sponsored', hideByCallToAction],
     ['hide_reels', hideReels],
     ['hide_suggested', hideSuggested],
     ['hide_pymk', hidePeopleYouMayKnow],

@@ -63,7 +63,12 @@ public final class Injector {
 
     /** Registers the script for every document loaded in this WebView. */
     public static void install(WebView web, Prefs prefs) {
-        installFor(web, prefs.allFeatures(), prefs.hiddenTotal());
+        installFor(web, prefs.allFeatures(), prefs.hiddenTotal(), prefs.amoled());
+    }
+
+    /** The self-test path: every flag, no AMOLED, no stored count. */
+    public static void installFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart) {
+        installFor(web, flags, hiddenAtStart, false);
     }
 
     /**
@@ -71,8 +76,9 @@ public final class Injector {
      * run every blocker as if the user had switched it on, regardless of what
      * they actually chose.
      */
-    public static void installFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart) {
-        String source = source(web.getContext(), flags, hiddenAtStart);
+    public static void installFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart,
+                                  boolean amoled) {
+        String source = source(web.getContext(), flags, hiddenAtStart, amoled);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
                 WebViewCompat.addDocumentStartJavaScript(web, source, Collections.singleton("*"));
@@ -87,18 +93,24 @@ public final class Injector {
 
     /** Used by the fallback path, and after a settings change reload. */
     public static void injectNow(WebView web, Prefs prefs) {
-        injectNowFor(web, prefs.allFeatures(), prefs.hiddenTotal());
+        injectNowFor(web, prefs.allFeatures(), prefs.hiddenTotal(), prefs.amoled());
     }
 
     public static void injectNowFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart) {
+        injectNowFor(web, flags, hiddenAtStart, false);
+    }
+
+    public static void injectNowFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart,
+                                    boolean amoled) {
         try {
-            web.evaluateJavascript(source(web.getContext(), flags, hiddenAtStart), null);
+            web.evaluateJavascript(source(web.getContext(), flags, hiddenAtStart, amoled), null);
         } catch (RuntimeException error) {
             Log.w(TAG, "injection failed", error);
         }
     }
 
-    private static String source(Context context, Map<String, Boolean> flags, int hiddenAtStart) {
+    private static String source(Context context, Map<String, Boolean> flags, int hiddenAtStart,
+                                 boolean amoled) {
         StringBuilder json = new StringBuilder("{");
         boolean first = true;
         for (Map.Entry<String, Boolean> entry : flags.entrySet()) {
@@ -108,6 +120,7 @@ public final class Injector {
         }
         json.append('}');
 
-        return PREFIX + json + ",hiddenAtStart:" + hiddenAtStart + "};\n" + script(context);
+        return PREFIX + json + ",hiddenAtStart:" + hiddenAtStart
+                + ",amoled:" + amoled + "};\n" + script(context);
     }
 }

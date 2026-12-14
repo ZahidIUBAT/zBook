@@ -10,6 +10,9 @@ import android.webkit.WebView;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.ui.Palette;
 
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
+
 /**
  * WebView construction and configuration.
  *
@@ -78,6 +81,19 @@ public final class ZWebView extends WebView {
         // A renderer that is asked to keep running through a call is less likely
         // to be reaped by the system mid-call.
         web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+        // App, not browser: no glow at the ends of a scroll, no scrollbar gutter.
+        web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+        web.setVerticalScrollBarEnabled(false);
+        // AMOLED asks for a dark page. Android's own algorithmic darkening rewrites
+        // the page's colours rather than inverting the pixels, which is the only
+        // version of "dark mode" that keeps photos and contrast intact.
+        if (prefs.amoled() && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            try {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, true);
+            } catch (RuntimeException error) {
+                android.util.Log.w("zBook/WebView", "darkening refused", error);
+            }
+        }
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
