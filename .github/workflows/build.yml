@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: build-${{ github.ref }}
@@ -75,9 +76,27 @@ jobs:
       - name: Build signed release APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease \
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace assembleRelease \
             -PzbookVersionName="${{ steps.version.outputs.name }}" \
-            -PzbookVersionCode="${{ steps.version.outputs.version_code }}"
+            -PzbookVersionCode="${{ steps.version.outputs.version_code }}" \
+            2>&1 | tee build-output.log
+
+      # The Actions log endpoint is not reachable from every environment, so the
+      # failing output is mirrored onto a pinned issue where it can always be read.
+      - name: Mirror the failure into issue #12
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Build failed — \`${GITHUB_SHA::7}\` on \`${GITHUB_REF_NAME}\`"
+            echo
+            echo '```'
+            tail -c 7000 build-output.log 2>/dev/null || echo "no build-output.log"
+            echo '```'
+          } > /tmp/report.md
+          gh issue comment 12 --body-file /tmp/report.md || true
 
       - name: Locate the APK
         id: apk

@@ -1,0 +1,309 @@
+# zBook — reality check, and the plan that follows from it
+
+Written 2026-12-14. Everything below was checked against the live web and GitHub
+on that date; links are in the last section. The previous attempt in this
+repository is gone — `app/` was deleted and rebuilt from an empty module — so
+nothing here describes code that does not exist.
+
+---
+
+## 1. What you asked for, restated as testable claims
+
+| # | Claim to test | Verdict |
+|---|---|---|
+| 1 | A third-party app can block Facebook's reels, sponsored posts, suggested posts, trackers | **Yes**, with maintenance |
+| 2 | Such an app can be "Facebook Lite but distraction-free, with calls" | **Half yes**: everything except calls is Lite-like; calls are best-effort, not guaranteed |
+| 3 | Facebook Lite has calling, so a Lite-like app should too | **No** — Lite has no calls. The app you are remembering is Messenger Lite, which Meta killed |
+| 4 | Messenger calling works on the web, so it can work in a WebView | **Technically yes, practically fragile.** Meta has been *withdrawing* web calling, not expanding it |
+| 5 | Push notifications like the real app | **No.** Not possible for any third-party client, ever |
+
+The rest of this document explains each verdict, then the implementation.
+
+---
+
+## 2. The ecosystem as it stands (GitHub, December 2026)
+
+The "distraction-free Facebook" niche is a lineage of forks, all WebView
+wrappers, all GPL:
+
+| Project | State | What it is |
+|---|---|---|
+| `ycngmn/Nobook` | **archived** (owner archived it in 2026) | Original: ~2 MB, injects JS to hide reels/stories/sponsored, desktop mode for Messenger |
+| `eepiemi/Materialbook` | semi-dormant | Nobook + Material You theming |
+| `Ufoex/Faceboost` | **active** (pushed 2026-12-09), 42★ | Merge of the Materialbook/AstryxBook/BraveBook forks: reels controls, in-app messages, notifications, ad blocking, PiP |
+| `ofirc73/AstryxBook` | **very active** (v1.64.0 on 2026-12-11) | The test-heavy fork: daily live checks against real facebook.com pages, PiP, lock-screen audio, and the only documented attempt at Messenger calls in a wrapper |
+| `tachiyuu/Facefolio` | active | Another fork of the same line, Material You + feed filters |
+| `AllanWang/Frost-for-Facebook` | **archived Dec 2023**, last release v3.2.0 | The most feature-complete wrapper ever built (multi-account, notification polling, overlay browser, native image viewer) — and proof of how the model ages out |
+
+Two things follow from that table. First, nobody has "solved" this: every project
+is a pile of DOM selectors that break when Facebook ships new markup, which is
+why AstryxBook runs automated daily checks and why Faceboost publishes a release
+on nearly every push. Second, **none of them ships working voice/video calling
+today** — not because the idea was rejected, but because the only attempt
+(AstryxBook PR #37, October 2026) landed the permission plumbing and left the
+actual call as "device check needed".
+
+For comparison, the official thing you asked to match — Facebook Lite — is a
+native app of a few MB with messaging but **no calling**, and Messenger Lite,
+which *did* have 1:1 voice and video, was shut down on **18 September 2023**;
+users were redirected to Messenger or FB Lite. So "Facebook Lite plus calls" is
+not a thing Meta ships; it is a thing only a wrapper (or Messenger itself) could
+give you.
+
+---
+
+## 3. Reality check, point by point
+
+### 3.1 Blocking reels, sponsored posts, suggested posts — yes, with churn
+
+All of it happens inside the page after login:
+
+* **Sponsored posts.** Facebook marks them three ways, and the order matters:
+  a structural one (`data-ad-rendering-role="profile_name"` + `story_message` +
+  `cta-*` on the same post) that is language-independent; an explicit
+  `aria-label="Sponsored"` link; and the visible label text, which is what
+  breaks first because it is translated, abbreviated ("Ad ·") and sometimes
+  split letter-by-letter into separate spans to defeat text filters. zBook tries
+  all three, structural first.
+* **Reels / stories / suggested / people-you-may-know / groups.** Same idea:
+  find the row of `/reel/` links, find the row of `/stories/` links, hide the
+  container rather than the link. Plus a bounce if a reel page itself opens.
+* **Trackers.** Two layers: a small network filter that answers ad-pixel and
+  analytics requests with an empty body before they leave the phone, and link
+  hygiene that strips `fbclid`/`gclid`/`__tn__` and unwraps
+  `l.facebook.com/l.php?u=…`.
+
+Reality: this is a moving target, permanently. When Facebook renames a container,
+that one filter stops matching until the selector is updated. That is the whole
+maintenance burden of this app, and it is why the blocking code is one file
+(`assets/block.js`) with one try/catch per feature: a broken selector costs one
+feature, not the page.
+
+### 3.2 Messaging: the mobile layout cannot message, at all
+
+This is the single most important architectural fact. If you load
+`m.facebook.com` in a WebView and tap Messages, Facebook answers with a
+"your mobile browser can't use Messenger" interstitial — the mobile layout
+refuses messaging to anything that is not the Messenger app. It is reported
+against every fork in the lineage (`eepiemi/Materialbook#22`, `#44`) and it is
+what Nobook's own release notes said years ago.
+
+So Messages and calls only exist in the **desktop layout**
+(`www.facebook.com`, Windows Chrome user agent). That is why zBook has a desktop
+mode and why the Messages screen is a separate desktop-UA WebView rather than a
+tab in the mobile page.
+
+### 3.3 Calling: how it actually works, and why it is fragile
+
+**How desktop calling works (technical):**
+
+1. You press the camera icon in a conversation. Messenger's page calls
+   `navigator.mediaDevices.getUserMedia()` for `audio` (and `video`), then opens
+   the call UI with `window.open(...)` — a *new window*, from inside the
+   existing document.
+2. Signalling runs over a WebSocket to Meta's servers: SDP offer/answer and ICE
+   candidates are exchanged there.
+3. Media is peer-to-peer over WebRTC: STUN to discover the public mapping, TURN
+   relay when NAT traversal fails. DTLS-SRTP encrypts it. Since it is
+   browser-to-browser, **the call is not end-to-end encrypted unless the chat is
+   an E2EE one**; Meta's own help says the session key is handled by its servers.
+4. Because it is a two-party P2P call, your IP address is shared with the other
+   participant (Meta documents this).
+
+**What a WebView must therefore provide** — this is the whole engineering
+problem, and each item is a real, documented failure:
+
+| Requirement | If missing |
+|---|---|
+| `WebChromeClient.onPermissionRequest` granting `RESOURCE_AUDIO_CAPTURE` / `RESOURCE_VIDEO_CAPTURE` | `getUserMedia()` rejects with `NotAllowedError`, instantly, forever |
+| `MODIFY_AUDIO_SETTINGS` in the manifest | Chromium logs *"Unable to select communication device"* and `getUserMedia` fails with `NotReadableError` even with the mic granted |
+| `setSupportMultipleWindows(true)` + `onCreateWindow`/`WebViewTransport` | `window.open` has nowhere to go; the call button does nothing at all |
+| Runtime `RECORD_AUDIO` / `CAMERA` | The web grant is a lie; capture fails one step later |
+| Foreground service of type `microphone` | Mic works until the screen locks, then goes silent (Android 14 rule) |
+| `AudioManager` in `MODE_IN_COMMUNICATION` | Call audio goes to the loudspeaker at full volume with no echo control |
+| A user agent that is not a WebView | Meta's call page gates on browser identity; `wv` in the UA is the worst possible string |
+
+**Why it is still fragile, even done perfectly:** Meta is actively *shrinking*
+web calling. The Messenger desktop app for Mac/Windows has been retired; Meta's
+help pages say calling on the web needs "a supported browser" and that the
+feature is "gradually being introduced"; users on Firefox, and at times on Chrome
+and Edge, see the call buttons greyed out with *"Voice/video calling is not
+supported on this browser"*; group calls are documented as not working in
+Firefox or Edge. An embedded WebView is not on Meta's supported list at all, so a
+server-side gate can switch calls off for this app without warning and without
+any way to fix it locally.
+
+**Plan (a ladder, because that is the honest shape of this problem):**
+
+1. **v0.2 — desktop Messages + call window.** Mic/camera granted to
+   `facebook.com`/`messenger.com` HTTPS origins only, `window.open` captured into
+   a full-screen call layer, `MODE_IN_COMMUNICATION` audio routing,
+   `microphone`-typed foreground service, screen kept awake.
+2. **If the call page loads but reports an unsupported browser:** the call layer
+   is a real WebView with a settable UA; the fix is a UA string that matches a
+   browser Meta currently allows (Chrome-on-Windows), which the app already
+   applies to the Messages layer. If Meta gates on something else
+   (feature flags inside the page), that is where this ends — and the app says so
+   instead of pretending.
+3. **Fallback that always works:** the call row offers "Open in Messenger",
+   handing `m.me/<thread>` to the installed Messenger app. Distraction-free in
+   the feed, a real native call when you actually want one.
+4. **Never promised:** incoming-call ringing while the app is closed. That needs
+   Meta's push channel; no third-party client has it (Frost, Nobook, Faceboost
+   all poll instead).
+
+### 3.4 Facebook Lite and Messenger Lite: what they really do
+
+* **Facebook Lite** (`com.facebook.lite`): a native app, a few MB, built for slow
+  networks. Messaging inside it works (it opens the Messenger section), but
+  **voice/video calling is not part of it** — its help pages talk about calling
+  "on a computer", and multiple trackers state plainly that Lite has no calls.
+* **Messenger Lite** (`com.facebook.mlite`): had 1:1 voice calls from launch and
+  1:1 video calls from March 2018, in under 20 MB. **Discontinued 18 September
+  2023.** Chat history moved to Messenger. Nothing has replaced it.
+* **Messenger** (full): native app, own WebRTC stack, MQTT for signalling,
+  end-to-end encrypted chats since 2023.
+
+Therefore "Facebook Lite with calling" is not achievable by copying Lite's
+feature set; it is achievable (approximately) by being a desktop-web wrapper
+with a call window — which is the design here.
+
+### 3.5 Notifications — the honest limit
+
+A third-party client cannot receive Facebook's push events: those are delivered
+by Meta's servers to Meta's app through their own channel. Everyone else polls.
+Frost polled with JobScheduler; Faceboost added a notification checker. zBook's
+roadmap has the same: a periodic check of the counts Facebook itself renders,
+with a bundled notification, and no pretence of being instant.
+
+### 3.6 Account risk
+
+Wrappers log in with your real credentials inside a WebView that is not a
+supported browser. Meta treats that as an anomaly: users of Nobook and
+Materialbook report "suspicious activity" emails and forced re-login. This cannot
+be engineered away; the app should minimise the footprint (no session
+interception, no token copying, no proxy) and let the page own the login.
+zBook never reads cookies beyond handing them to Android's own DownloadManager.
+
+### 3.7 Your device: Redmi Note 13 Pro 5G, HyperOS 3 (Chinese), Android 14+ target
+
+* **minSdk 34** is what you asked for and it is the right call: it removes every
+  legacy shim (no `WebViewTransport` fallback, no pre-14 foreground-service
+  branches) and the device is on Android 16 anyway.
+* **16 KB page size** (Android 15+): only matters for apps with native
+  libraries. zBook ships none, so there is nothing to align.
+* **HyperOS is the aggressive one.** PowerKeeper freezes background apps and its
+  own "clear all" in recents kills them; on Chinese ROMs this is by design. For a
+  call to survive a locked screen the user must set: `Settings → Apps → zBook →
+  Battery saver → No restrictions`, `Autostart → on`, and lock the card in
+  recents. The app cannot do this for you; it can only be documented (and the
+  app's own foreground service keeps it legal from Android's side).
+* **Chinese ROM WebView provider**: Facebook's pages need a modern Chromium. If
+  Xiaomi's ROM ships an old system WebView, reels/video will misbehave before any
+  of this app's code is involved. There is a debug line planned that prints the
+  WebView provider package and version.
+
+---
+
+## 4. What was actually built today (v0.1)
+
+A ground-up rewrite, not a rescue of the old tree:
+
+* **No Compose, no Material Components, no Kotlin.** Plain Java on the framework
+  `WebView`, one external dependency (`androidx.webkit`, for document-start
+  script injection). Release APK is a few hundred KB, and there is no
+  design-library theming to fight on a Xiaomi skin.
+* **One activity**. Feed WebView, a Messages layer and a call layer that share
+  the same clients — so permissions, popups, file uploads, fullscreen video and
+  downloads behave identically in all three.
+* **Crash-proofing as a feature**, because "instantly crashes" is what you got
+  last time: the WebView is created after the content view, `onRenderProcessGone`
+  rebuilds it instead of killing the app, the uncaught handler logs instead of
+  vanishing, settings are read from `SharedPreferences` (no DataStore
+  initialiser, no coroutine scope, nothing to fail before the first frame), and
+  an offline screen replaces a blank page.
+* **Blocking from the first frame**: `block.js` is registered document-start when
+  the WebView supports it, so ads never paint; 12 toggles in Settings feed one
+  JSON object that the script reads.
+* **Call plumbing in place**: origin-checked mic/camera grants,
+  `MODIFY_AUDIO_SETTINGS`, `window.open` → call layer, `MODE_IN_COMMUNICATION`
+  routing, `microphone` foreground service, keep-screen-on.
+* **Release pipeline**: one workflow, signed release only, one asset in the
+  release, no debug APK, no checksums.
+
+### Feature status
+
+| Feature | v0.1 | Notes |
+|---|---|---|
+| Sponsored / reels / stories / suggested / PYMK / groups / Marketplace / AI / Watch | ✅ shipped, toggle each | selectors are the maintenance surface |
+| Tracker + ad-pixel network filter | ✅ shipped | conservative list, main frame never blocked |
+| Tracking-parameter stripping | ✅ shipped | `fbclid`, `gclid`, `__tn__`, `l.facebook.com` unwrap |
+| Empty-feed mode | ✅ shipped | the "just messages and groups" switch |
+| Messages in desktop layout | ✅ shipped (layer) | mobile layout refuses messaging |
+| Voice/video calls | ⚠️ plumbing shipped, **needs your device check** | see the ladder in 3.3 |
+| File upload, fullscreen video, downloads | ✅ shipped | photo picker, `DownloadManager` |
+| Notification polling | ⏳ v0.3 | impossible as push |
+| Multi-account, PiP, story posting, reel controls | ⏳ later | Faceboost/AstryxBook have working implementations worth porting |
+
+---
+
+## 5. Build and release pipeline (what the YAML does)
+
+`.github/workflows/build.yml`:
+
+* **push to any branch** → builds `assembleRelease` and uploads the signed APK as
+  a workflow artifact (for testing without a release).
+* **push a `vX.Y.Z` tag** or **manual run** → same build, then publishes a GitHub
+  Release with exactly one file: `zBook-<version>.apk`.
+* The APK is signed by Gradle during the build, with `signing/zbook.p12`
+  (RSA 4096, valid ~20 years). The key is committed on purpose: a key that exists
+  only on one machine makes every CI build fail to install over the previous one.
+  Point `ZBOOK_KEYSTORE_BASE64` / `ZBOOK_KEYSTORE_PASSWORD` / `ZBOOK_KEY_ALIAS`
+  at your own keystore to override it.
+* The workflow **refuses to publish** if the APK is debug-signed or marked
+  debuggable, and it fails if no APK was produced. No `.sha256`, no
+  `mapping.txt`, no `-unsigned.apk`, no `-debug.apk`.
+
+Installing: download the APK, open it, allow the install source once. Updates
+install over the previous build because the signing key never changes.
+
+---
+
+## 6. Known gaps and the next three things I would do
+
+1. **Device verification of the call path** (needs your phone and a second
+   account): open Messages → start a voice call → check both directions → note
+   whether Meta's page allows it at all. The result decides whether the collapse
+   to "Open in Messenger" happens now or later.
+2. **A selector-selftest screen** (a page in the app that reports, per feature,
+   how many elements it is currently hiding) so a Facebook markup change is
+   visible in ten seconds rather than after a week of "reels are back".
+3. **Notification polling** (JobScheduler + bundled notification), then
+   multi-account, PiP and story posting — ported from Faceboost/AstryxBook rather
+   than reinvented.
+
+---
+
+## 7. Sources
+
+Ecosystem:
+* https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
+* https://github.com/ofirc73/AstryxBook — active, daily live page checks
+* https://github.com/tachiyuu/Facefolio — Material You fork
+* https://github.com/AllanWang/Frost-for-Facebook — archived Dec 2023; polling notifications
+* https://github.com/eepiemi/Materialbook/issues/22 and `/44` — "mobile browser can't use Messenger"
+
+Calling:
+* https://github.com/ofirc73/AstryxBook/pull/37 — Messenger calls in a WebView: permission grant, `MODIFY_AUDIO_SETTINGS`, `window.open` finding
+* https://github.com/NativePHP/mobile-air/issues/144 — `getUserMedia` fails without `onPermissionRequest` / `MODIFY_AUDIO_SETTINGS`
+* https://www.messenger.com/help/240197935990595 — Meta: calls on a computer need a supported browser, feature "gradually being introduced", IP shared for 1:1
+* https://www.reddit.com/r/firefox/comments/1kvrr6s/ — "Voice/video calling is not supported on this browser"
+* https://www.lilachbullock.com/messenger-video-call-not-working/ — Messenger desktop app retired; group calls fail in Firefox/Edge
+* https://apkpure.com/messenger-lite/com.facebook.mlite — Messenger Lite's 1:1 calling, before it was shut down
+* https://techcrunch.com/2023/08/24/meta-is-shutting-down-messenger-lite-for-android-in-september/ — shutdown date, redirect to Messenger/FB Lite
+* https://alternativeto.net/news/2023/8/meta-has-officially-discontinued-messenger-lite-on-android-causing-user-discontent-over-loss-of-key-features-and-shift-to-facebook-lite/ — FB Lite has no calling
+
+Device:
+* https://llcloud.app/guides/stop-xiaomi-killing-apps/ — Autostart, "No restrictions", recents lock
+* https://xiaomifirmware.com/guides-and-tips/what-is-powerkeeper-com-miui-powerkeeper-hyperos/ — PowerKeeper's freezer and the No-restrictions exemption
+* https://xdaforums.com/t/hyperos-3-0-cn-instantly-kills-my-background-apps.4792408/ — HyperOS 3 CN behaviour
