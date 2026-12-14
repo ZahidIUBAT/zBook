@@ -65,20 +65,30 @@ jobs:
             set -o pipefail
             ./gradlew --no-daemon connectedDebugAndroidTest 2>&1 | tee smoke.log
 
-      # A green emulator step is not proof that the test ran. The JUnit XML is
-      # the proof: one test, zero failures, zero errors.
-      - name: Assert the test really ran
+      # A green emulator step is not proof that the tests ran. The JUnit XML is
+      # the proof: the expected number of tests, zero failures, zero errors.
+      - name: Assert the tests really ran
         run: |
-          XML=$(find app/build/outputs/androidTest-results -name '*.xml' | head -n 1)
-          if [ -z "$XML" ]; then
-            echo "No test result XML — the instrumented test did not run."
+          tests=0; failures=0; errors=0; files=0
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            files=$((files + 1))
+            t=$(grep -o 'tests="[0-9]*"' "$f" | head -n 1 | tr -dc '0-9' || true)
+            fa=$(grep -o 'failures="[0-9]*"' "$f" | head -n 1 | tr -dc '0-9' || true)
+            er=$(grep -o 'errors="[0-9]*"' "$f" | head -n 1 | tr -dc '0-9' || true)
+            tests=$((tests + ${t:-0})); failures=$((failures + ${fa:-0})); errors=$((errors + ${er:-0}))
+          done <<< "$(find app/build/outputs/androidTest-results -name '*.xml' || true)"
+          echo "result files: $files — tests: $tests, failures: $failures, errors: $errors"
+          if [ "$tests" -lt 2 ]; then
+            echo "Expected at least 2 instrumented tests (launch + selector self-test), saw $tests."
             exit 1
           fi
-          grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$XML" | head -n 1
-          if ! grep -q 'tests="1".*failures="0" errors="0"' "$XML"; then
-            echo "The launch test did not pass:"; sed -n '1,60p' "$XML"; exit 1
+          if [ "$failures" -ne 0 ] || [ "$errors" -ne 0 ]; then
+            echo "Instrumented tests failed."
+            find app/build/outputs/androidTest-results -name '*.xml' -exec sed -n '1,80p' {} \;
+            exit 1
           fi
-          echo "Launch smoke test ran and passed on a real Android 14 emulator."
+          echo "Launch test and selector self-test both passed on a real Android 14 emulator."
 
       - name: Upload the test report
         if: always()

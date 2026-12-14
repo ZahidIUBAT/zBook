@@ -47,6 +47,13 @@ pages, from the first frame:
 Messages opens in the desktop layout, because the mobile layout refuses to
 message anything that is not the Messenger app.
 
+**Diagnostics** (menu → Diagnostics) proves the blockers still work: it runs
+every filter against a fixture of Facebook's markup held inside the APK and shows
+one pass/fail row per feature, plus the phone's WebView version and whether that
+WebView supports blocking before first paint. A red row names the selector that
+stopped matching — that is what "reels are back" looks like before it reaches
+your feed.
+
 Calls: mic and camera are granted only to Facebook/Messenger HTTPS origins,
 `window.open` is captured into a full-screen call window, audio is routed as a
 communication call, and a microphone-typed foreground service keeps the mic alive
@@ -61,7 +68,8 @@ for exactly why Meta can switch it off at any time.
 * **No session interception, no token copying, no proxy.** Login happens in
   Facebook's own page and never leaves the WebView.
 * **No claims about calls being supported.** They work or they don't, and the
-  app says which.
+  app says which. Every layer has a **Messenger** button that hands the call to
+  the official app when Meta refuses it inside a WebView.
 
 ## Build it yourself
 
@@ -89,11 +97,13 @@ app/src/main/java/com/zahidiubat/zbook/
   web/                     WebView factory, clients, permission policy, injector,
                            network filter, URL hygiene
   data/                    the Feature list every switch comes from, and Prefs
+  diagnostics/             the selector self-test
   ui/                      settings screen and hand-built widgets
   call/                    audio routing and the microphone foreground service
 app/src/main/assets/
   block.js                 the blocking script (one try/catch per feature)
   blocklist.txt            the network filter
+  selftest/fixture.html    the markup the self-test runs the blockers against
 docs/RESEARCH_REPORT.md    reality check, how web/FB Lite calling works, the plan
 ```
 

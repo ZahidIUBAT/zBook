@@ -242,6 +242,8 @@ A ground-up rewrite, not a rescue of the old tree:
 | Messages in desktop layout | ✅ shipped (layer) | mobile layout refuses messaging |
 | Voice/video calls | ⚠️ plumbing shipped, **needs your device check** | see the ladder in 3.3 |
 | File upload, fullscreen video, downloads | ✅ shipped | photo picker, `DownloadManager` |
+| Selector self-test (Diagnostics) | ✅ shipped in v0.2 | fixture of Facebook's markup, one pass/fail row per feature, asserted by CI on an emulator |
+| "Open in Messenger" escape hatch | ✅ shipped in v0.2 | in every layer's bar, for when Meta refuses a call |
 | Notification polling | ⏳ v0.3 | impossible as push |
 | Multi-account, PiP, story posting, reel controls | ⏳ later | Faceboost/AstryxBook have working implementations worth porting |
 
@@ -292,9 +294,11 @@ APK.
    account): open Messages → start a voice call → check both directions → note
    whether Meta's page allows it at all. The result decides whether the collapse
    to "Open in Messenger" happens now or later.
-2. **A selector-selftest screen** (a page in the app that reports, per feature,
-   how many elements it is currently hiding) so a Facebook markup change is
-   visible in ten seconds rather than after a week of "reels are back".
+2. ~~A selector self-test screen~~ — **done in v0.2**: menu → Diagnostics runs
+   ten checks against `assets/selftest/fixture.html` and CI asserts them on an
+   emulator, so a wiki-wide selector drift fails a build instead of reaching a
+   feed. What is still missing is the *live* version (counts measured against the
+   real site, per feature).
 3. **Notification polling** (JobScheduler + bundled notification), then
    multi-account, PiP and story posting — ported from Faceboost/AstryxBook rather
    than reinvented.
