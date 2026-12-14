@@ -103,6 +103,10 @@ public final class MainActivity extends Activity implements Host {
 
     /** The page in front of the user, kept across a rotation or a theme change. */
     private static final String STATE_URL = "state_url";
+    private static final String STATE_SCROLL = "state_scroll";
+    /** Where the feed was when the activity was last saved; -1 means nowhere. */
+    private int pendingScroll = -1;
+    private boolean scrollRestored;
 
     private Prefs prefs;
     private FrameLayout root;
@@ -164,6 +168,9 @@ public final class MainActivity extends Activity implements Host {
 
         buildUi();
         installWebView(savedInstanceState != null ? savedInstanceState.getString(STATE_URL) : null);
+        if (savedInstanceState != null) {
+            pendingScroll = savedInstanceState.getInt(STATE_SCROLL, -1);
+        }
         registerBackCallback();
 
         // Notification polling: a job the system runs, plus a one-time ask for the
@@ -189,6 +196,10 @@ public final class MainActivity extends Activity implements Host {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if (web != null && web.getUrl() != null) out.putString(STATE_URL, web.getUrl());
+        // A relaunch that lands at the top of the feed is a page load; landing where
+        // the reader was is an app. Android kills backgrounded processes, so this is
+        // saved here rather than left to the WebView's own history.
+        if (web != null) out.putInt(STATE_SCROLL, Math.max(0, web.getScrollY()));
     }
 
     @Override
@@ -812,6 +823,16 @@ public final class MainActivity extends Activity implements Host {
         if (view == web) {
             lastUrl = view.getUrl();
             revealPage(view);
+            if (!scrollRestored && pendingScroll > 0) {
+                scrollRestored = true;
+                final int y = pendingScroll;
+                pendingScroll = -1;
+                view.postDelayed(() -> {
+                    if (web != null) {
+                        web.evaluateJavascript("window.scrollTo(0," + y + ")", null);
+                    }
+                }, 400);
+            }
         }
         Injector.injectNow(view, prefs);
         maybeBeginCall(view, view.getUrl());

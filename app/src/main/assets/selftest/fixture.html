@@ -126,6 +126,26 @@
         <div data-mcomponent="Button" role="button">Book now</div>
     </div>
 
+    <!-- The live layout, exactly: a flat canvas with no story element. Every box is
+         positioned, the nearest ancestor that holds them all is the page itself, and
+         the only way to find the story is to measure it. -->
+    <div style="position:relative; height:1500px">
+        <div id="ad-flat-label" data-mcomponent="TextArea" data-type="text"
+             style="position:absolute; top:0; left:0; width:304px; height:16px;">
+            <span class="f5">Ad&#xF039B;&#xF1657;</span>
+        </div>
+        <div style="position:absolute; top:40px; left:0; width:330px; height:300px;">
+            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                 style="width:330px; height:300px;" alt="creative">
+        </div>
+        <div data-mcomponent="Button" style="position:absolute; top:350px; left:0; width:330px; height:48px;">
+            Book now
+        </div>
+        <div id="normal-below" style="position:absolute; top:470px; left:0; width:330px; height:50px;">
+            An ordinary post below the ad, which must stay.
+        </div>
+    </div>
+
     <!-- No label at all: a call to action whose target leaves Facebook. This is the
          shape that made v0.13.0 stop requiring the label. -->
     <div id="ad-outbound" role="article" aria-posinset="11" data-tracking-duration-id="p11">

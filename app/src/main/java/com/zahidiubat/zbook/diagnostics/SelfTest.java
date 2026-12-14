@@ -63,6 +63,8 @@ public final class SelfTest {
             {"ad-outbound", "Ad with a button that leaves Facebook, no label", "hidden"},
             {"ad-percent", "Ad label with icon-font glyphs on the server-rendered page", "hidden"},
             {"normal-percent", "Ordinary post on that page stays visible", "visible"},
+            {"ad-flat-label", "Ad on a flat canvas with no story element", "hidden"},
+            {"normal-below", "The post under that ad stays visible", "visible"},
             {"reels-card", "Reels card with a header", "hidden"},
             {"app-promo", "\u201COpen app\u201D bar", "hidden"},
     };

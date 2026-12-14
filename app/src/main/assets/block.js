@@ -26,6 +26,9 @@
     return;
   }
   window.__zbookInstalled = true;
+  window.zbook = window.zbook || Z;
+  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0 };
+  var STATS = Z.stats;
 
   // ------------------------------------------------------------------ helpers
 
@@ -65,6 +68,7 @@
   function hide(node) {
     if (!node || node.nodeType !== 1) return false;
     if (node.classList && node.classList.contains(HIDDEN)) return false;
+    try { STATS.hidden++; } catch (e) { /* counting is optional */ }
     // Nothing in this file may hide the page itself. A wrapper only measures
     // this tall when the page is still a skeleton — precisely the moment a rule
     // is most likely to be wrong, and the moment a wrong answer looks like the
@@ -323,13 +327,92 @@
       if (!isAdLabel(raw)) continue;
       if (node.getAttribute('data-zbook-ad') === '1') continue;
       node.setAttribute('data-zbook-ad', '1');
+      STATS.labelHits++;
       var unit = serverUnit(node) || unitOf(node);
-      if (!unit || unit === document.body || unit === document.documentElement) continue;
-      var rect = unit.getBoundingClientRect();
-      if (rect.height > window.innerHeight * 0.92) continue;
-      hide(unit);
+      var rect = unit ? unit.getBoundingClientRect() : null;
+      if (unit && unit !== document.body && unit !== document.documentElement
+          && rect.height > 0 && rect.height <= window.innerHeight * 0.92) {
+        hide(unit);
+      } else {
+        // No story element to hide — measure the story instead.
+        hideAdBand(node);
+      }
       hits++;
     }
+  }
+
+  /**
+   * The story as a rectangle, for a page that has no story elements.
+   *
+   * <p>m.facebook.com's server-rendered feed is a flat canvas: the label, the
+   * caption, the creative and the button are positioned boxes stacked in y, and
+   * the nearest ancestor holding all of them is the whole page. So
+   * {@code serverUnit()} returns null — which is exactly what the phone reported
+   * after v0.14.0: the label was marked, nothing was hidden.
+   *
+   * <p>Here the story is measured instead of found: from the label's top to the
+   * bottom of the run of pictures that follows it, plus room for the button
+   * underneath. Everything whose box lies inside that band is hidden.
+   */
+  function hideAdBand(label) {
+    var lr = label.getBoundingClientRect();
+    if (!lr.height) return 0;
+    var top = lr.top - 6;
+
+    // The row above the label (avatar, page name) belongs to the same story.
+    var above = document.querySelectorAll('img, a[href]');
+    for (var i = 0; i < above.length; i++) {
+      var ar = above[i].getBoundingClientRect();
+      if (ar.height < 18 || ar.height > 70) continue;
+      if (ar.bottom > top + 4 || ar.bottom < top - 110) continue;
+      if (ar.width > window.innerWidth * 0.7) continue;
+      hide(above[i]);
+    }
+
+    var shots = [];
+    var media = document.querySelectorAll('img, video');
+    for (var j = 0; j < media.length; j++) {
+      var mr = media[j].getBoundingClientRect();
+      if (mr.height < 100 || mr.width < 100) continue;
+      if (mr.top < top - 8 || mr.top > top + window.innerHeight * 2.5) continue;
+      shots.push([mr.top, mr.bottom]);
+    }
+    shots.sort(function (a, b) { return a[0] - b[0]; });
+
+    var bottom = shots.length ? shots[0][1] : top + 240;
+    for (var k = 1; k < shots.length; k++) {
+      if (shots[k][0] <= bottom + 96) {
+        if (shots[k][1] > bottom) bottom = shots[k][1];
+      } else {
+        break;
+      }
+    }
+    bottom += 96;                       // the call to action under the creative
+    if (bottom - top < 140) return 0;
+    if (bottom - top > window.innerHeight * 1.8) {
+      bottom = top + window.innerHeight * 1.8;
+    }
+    return hideBand(top, bottom);
+  }
+
+  /** Hides every box that lies wholly inside a rectangle of the viewport. */
+  function hideBand(top, bottom) {
+    var nodes = document.querySelectorAll(
+      '[data-mcomponent], div, img, video, a, span, [role="button"]');
+    var count = 0;
+    for (var i = 0; i < nodes.length && count < 240; i++) {
+      var node = nodes[i];
+      if (node === document.body || node === document.documentElement) continue;
+      if (node.getAttribute('data-zbook-scanned') === 'keep') continue;
+      var r = node.getBoundingClientRect();
+      if (!r.height || !r.width) continue;
+      if (r.top < top - 2 || r.bottom > bottom + 2) continue;
+      if (r.height > window.innerHeight * 0.92) continue;
+      hide(node);
+      count++;
+    }
+    STATS.bandHits += count;
+    return count;
   }
 
   function hideLabelledUnits() {
