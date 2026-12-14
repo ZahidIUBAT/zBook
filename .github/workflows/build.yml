@@ -143,8 +143,25 @@ jobs:
               -A 4 build-output.log | head -160 || true
             echo
             echo "--- tail ---"
-            tail -c 2500 build-output.log || true
+            tail -c 2000 build-output.log || true
             echo '```'
+            # A failing unit test says "there were failing tests" and nothing else,
+            # so read the assertion out of the JUnit XML.
+            python3 - <<'PY' >> /tmp/report.md
+          import glob
+          import xml.etree.ElementTree as ET
+          lines = []
+          for path in sorted(glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')):
+              for case in ET.parse(path).getroot().iter('testcase'):
+                  for failure in case.findall('failure'):
+                      lines.append('### Failing unit test')
+                      lines.append('`%s.%s`' % (case.get('classname'), case.get('name')))
+                      lines.append('```')
+                      lines.append((failure.get('message') or '').strip()[:1200])
+                      lines.append((failure.text or '').strip()[:600])
+                      lines.append('```')
+          print('\n'.join(lines) if lines else '')
+          PY
           } > /tmp/report.md
           gh issue comment 12 --body-file /tmp/report.md || true
 
