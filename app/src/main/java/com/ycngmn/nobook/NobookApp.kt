@@ -68,7 +68,9 @@ class NobookApp : Application() {
         Companion.filesDir = filesDir
         Companion.appContext = applicationContext
         StartupTrace.mark("app-oncreate-end")
-        installCrashHandler()
+        // DIAGNOSTIC: no custom handler, so a throw during composition or draw
+        // dies with the platform's FATAL EXCEPTION instead of being swallowed
+        // into a permanently black screen.
         registerActivityLifecycleCallbacks(activityCallbacks)
         scheduleStallWatchdog()
     }
@@ -82,26 +84,6 @@ class NobookApp : Application() {
         StartupTrace.note("watchdog-fired: ${StartupTrace.summary()}")
         runCatching { Log.e(TAG, "startup stalled: ${StartupTrace.summary()}") }
         runCatching { showDialog("Startup stalled", StartupTrace.summary()) }
-    }
-
-    private fun installCrashHandler() {
-        // DIAGNOSTIC: keep a handle on the platform handler so a throw is loud
-        // (reported below, then rethrown to the default handler) instead of
-        // being swallowed into a permanently black screen.
-        val platformHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            val report = runCatching { buildReport(thread, throwable) }
-                .getOrElse { "${throwable.javaClass.name}: ${throwable.message}" }
-            runCatching { Log.e(TAG, report) }
-            runCatching { writeReport(report) }
-            runCatching {
-                showDialog(
-                    "Nobook stopped unexpectedly",
-                    "${throwable.javaClass.simpleName}: ${throwable.message ?: "no message"}"
-                )
-            }
-            platformHandler?.unhandledException(thread, throwable)
-        }
     }
 
     private fun buildReport(thread: Thread, throwable: Throwable): String {
