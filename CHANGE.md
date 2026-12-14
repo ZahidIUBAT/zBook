@@ -177,3 +177,5 @@ feed, blocking or Messenger behaviour changes.
 - Release workflow installs Android 16 (API 36) platform and build-tools,
   zip-aligns the APK, signs it, and verifies the signature before publishing.
 - Release pipeline publishes exactly one signed APK; no debug or checksum files.
+
+<!-- build-check probe -->
