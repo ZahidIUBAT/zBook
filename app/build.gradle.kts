@@ -21,8 +21,8 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.ycngmn.nobook"
         minSdk = 23
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.2.1-diag1"
+        versionCode = 22
+        versionName = "0.2.1-diag2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

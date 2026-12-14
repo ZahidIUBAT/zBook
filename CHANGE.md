@@ -1,3 +1,24 @@
+## 0.2.1-diag2 — diagnostic build (not a product release)
+
+Companion to `0.2.1-diag1`, which replaced Compose entirely with a plain
+`FrameLayout`. That build separates "the window cannot composite" from "Compose
+never paints"; this one separates "Compose cannot paint in this app" from "the
+WebView blocks the first frame".
+
+`MainActivity` keeps `setContent { NobookTheme { … } }` — the same Compose host,
+the same Material 3 theme and the same `dynamicDarkColorScheme` path — but the
+only content is a single `Box` with a solid `#121212` background and one `Text`.
+The platform WebView, `NobookWebView`, `MainViewModel`, `SettingsViewModel`,
+`StartupTrace` and the JS bridges are all out of the startup path.
+`window.setWindowAnimations(0)` is retained from rc11 so the window setup is
+otherwise unchanged.
+
+- Text visible → Compose paints in this app, and the WebView/JS layer is what
+  starves the first frame.
+- Black → Compose itself produces no drawable frame here, independent of the
+  WebView; the remaining suspects are Compose runtime behaviour or the
+  window/theme configuration.
+
 ## 0.2.1-diag1 — diagnostic build (not a product release)
 
 Two consecutive candidate fixes (`rc10`: defer WebView construction behind a

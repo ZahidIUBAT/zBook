@@ -1,39 +1,41 @@
 package com.ycngmn.nobook
 
 import android.os.Bundle
-import android.view.Gravity
-import android.widget.FrameLayout
-import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.ycngmn.nobook.ui.theme.NobookTheme
 
 /**
- * DIAGNOSTIC BUILD (v0.2.1-diag1).
+ * DIAGNOSTIC BUILD (v0.2.1-diag2).
  *
- * Deliberately bypasses Compose, the WebView, the ViewModels and StartupTrace:
- * a plain FrameLayout with a solid background and one TextView. If this paints,
- * the Activity window composites normally and the fault sits in the Compose or
- * WebView layer; if it stays black, the window itself is never composited.
+ * Compose is retained, but the WebView, the ViewModels, the JS bridges and
+ * StartupTrace are not: the screen is one Box with one Text. This separates
+ * "Compose cannot draw in this app" from "the WebView blocks the first frame".
  */
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setWindowAnimations(0)
         enableEdgeToEdge()
-        val root = FrameLayout(this).apply { setBackgroundColor(0xFF121212.toInt()) }
-        val label = TextView(this).apply {
-            text = "Nobook diagnostic build\nwindow reached onCreate"
-            setTextColor(0xFFE8E8E8.toInt())
-            textSize = 24f
-            gravity = Gravity.CENTER
+        setContent {
+            NobookTheme {
+                Box(modifier = Modifier.fillMaxSize().background(Color(0xFF121212))) {
+                    Text(
+                        text = "Nobook diagnostic build - Compose reached composition",
+                        color = Color(0xFFE8E8E8),
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+            }
         }
-        root.addView(
-            label,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-        setContentView(root)
     }
 }
