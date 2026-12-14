@@ -449,6 +449,11 @@ public final class MainActivity extends Activity implements Host {
         web = ZWebView.create(this, prefs, desktop);
         faded = false;
         web.setAlpha(0f);
+        // A page that never reports a commit would otherwise stay invisible: the
+        // fade is a courtesy, not a state machine.
+        pageHost.postDelayed(() -> {
+            if (web != null) revealPage(web);
+        }, 3000);
         Playback.attach(web);
         web.setWebViewClient(new ZWebViewClient(this));
         web.setWebChromeClient(new ZChromeClient(this) {

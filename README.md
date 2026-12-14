@@ -96,11 +96,17 @@ Feed returns to the top of the feed (and closes the Messages layer if it is
 open), Messenger opens the same layer the menu opens, Settings is the switches.
 The bar stays on the Messenger screen with that tab lit — the bottom edge of the
 app should not move when a screen opens on top of it — and it steps out of the
-way during a call and in picture-in-picture. The floating **⋯** still holds
-reload, desktop mode, Diagnostics and copy-page-link.
+way during a call and in picture-in-picture.
+
+There is no floating button. Everything that used to hide behind one lives in
+**Settings → The app**, with an icon and a sentence each: **Reload Facebook**,
+**Copy this page's link**, **Diagnostics**; desktop mode is the switch just below
+them. Nothing is behind a glyph you have to guess at.
 
 While a page is loading there is a small **Loading…** pill over it: a black
-rectangle is not an answer to "is it working?".
+rectangle is not an answer to "is it working?". When it arrives it fades in over
+180 ms instead of snapping, and an opened screen rises into place — the app is not
+a browser waiting to paint.
 
 ## Pictures and videos
 
@@ -131,8 +137,11 @@ clip.
 
 Dark by design and free of Material Components: hand-built widgets, one accent
 colour, no design library in the APK. **AMOLED black** in Settings turns the
-chrome true `#000000`, so on an OLED panel those pixels switch off
-instead of glowing near-black.
+chrome true `#000000`, and asks the WebView to darken the page itself — Android's
+own algorithmic darkening, which rewrites colours instead of inverting pixels, so
+photos and contrast survive; the page's backdrop is forced to true black on top of
+that. Facebook's own dark mode (Facebook settings → Dark mode) is still the
+cleanest result, and the two do not conflict.
 
 Two quirks of Facebook's composer are handled deliberately: the network filter
 never blocks an endpoint that writes (uploads, the composer, GraphQL) — blocking
