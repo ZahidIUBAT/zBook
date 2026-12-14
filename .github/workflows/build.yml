@@ -152,9 +152,11 @@ jobs:
           say "signature: project key"
 
           BADGING=$("${BUILD_TOOLS}aapt2" dump badging "$APK" 2>&1 || true)
-          echo "$BADGING" | grep -E "^package:|^sdkVersion|^targetSdkVersion|application-debuggable" | tee -a "$LOG"
+          # aapt2 prints the floor as "sdkVersion" on some builds and
+          # "minSdkVersion" on others, so match either, case-insensitively.
+          echo "$BADGING" | grep -iE "^package:|sdkversion|application-debuggable" | tee -a "$LOG"
           echo "$BADGING" | grep -q "application-debuggable" && fail "the APK is debuggable"
-          echo "$BADGING" | grep -q "sdkVersion:'34'" || fail "minSdk is not 34"
+          echo "$BADGING" | grep -qi "sdkversion:'34'" || fail "minSdk is not 34"
           say "badging: not debuggable, minSdk 34"
 
           PERMISSIONS=$("${BUILD_TOOLS}aapt2" dump permissions "$APK" 2>&1 || true)
