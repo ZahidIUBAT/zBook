@@ -1,3 +1,29 @@
+## 0.2.1-diag4 — full UI, no startup tracing (candidate usable build)
+
+diag2 showed Compose paints in this app once the WebView, the ViewModels and
+`StartupTrace` are out of the startup path. This build puts the WebView and the
+ViewModels back and removes `StartupTrace` from the startup path instead: no
+`mark()`/`note()` calls in `MainActivity`, `NobookWV` or `NobookApp`, and the
+15-second stall watchdog is disabled (it would otherwise raise a spurious
+"Startup stalled" dialog, since the stage never reaches `ready`).
+
+The reasoning is that `mark()` runs synchronously on the main thread inside the
+composition that produces the first frame, and does three blocking file writes
+per line (`filesDir`, `getExternalFilesDir(null)`, and the `Downloads` mirror).
+If any of those stalls on this device, composition never completes and the
+window paints nothing — which is consistent with rc10's splash-first build still
+being black, and inconsistent with diag2 (no tracing at all) painting.
+
+`StartupTrace` itself stays in the tree untouched; only the calls are removed,
+so it can be re-added later behind a background dispatcher.
+
+- Feed appears → tracing was the blocker; this build is the usable baseline and
+  tracing can be restored asynchronously.
+- Still black → tracing was not the cause; the fault is in the WebView or
+  ViewModel path itself.
+- Fatal crash → an exception in the restored tree; the stack trace now names
+  the line, since the custom handler is still absent.
+
 ## 0.2.1-diag3 — full app, no custom exception handler
 
 diag2 showed that a Compose tree paints in this app once the WebView, the

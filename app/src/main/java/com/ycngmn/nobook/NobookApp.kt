@@ -63,16 +63,13 @@ class NobookApp : Application() {
     override fun onCreate() {
         // First line: proves the Application subclass was instantiated at all.
         // filesDir is not set yet, so this only reaches the Downloads mirror.
-        StartupTrace.note("app-oncreate-enter (filesDir not yet set)")
         super.onCreate()
         Companion.filesDir = filesDir
         Companion.appContext = applicationContext
-        StartupTrace.mark("app-oncreate-end")
         // DIAGNOSTIC: no custom handler, so a throw during composition or draw
         // dies with the platform's FATAL EXCEPTION instead of being swallowed
         // into a permanently black screen.
         registerActivityLifecycleCallbacks(activityCallbacks)
-        scheduleStallWatchdog()
     }
 
     private fun scheduleStallWatchdog() {
