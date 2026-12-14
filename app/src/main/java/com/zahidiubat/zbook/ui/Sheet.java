@@ -63,6 +63,9 @@ public final class Sheet {
 
         dialog.setContentView(box);
         dialog.show();
+        // A sheet that appears is a dialog; one that rises is a sheet.
+        box.setTranslationY(Ui.dp(activity, 48));
+        box.animate().translationY(0f).setDuration(170).start();
 
         Window window = dialog.getWindow();
         if (window != null) {

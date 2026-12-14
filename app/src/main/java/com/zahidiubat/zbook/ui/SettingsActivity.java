@@ -72,6 +72,20 @@ public final class SettingsActivity extends Activity {
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
                 }));
 
+        // The pages the user silenced by long-press. Nothing else in this app is
+        // allowed to forget a decision the person made, so here is the undo.
+        final int silenced = prefs.hiddenProfiles().size();
+        if (silenced > 0) {
+            page.addView(Ui.actionRow(this, R.drawable.ic_reload,
+                    getResources().getQuantityString(R.plurals.restore_pages, silenced, silenced),
+                    getString(R.string.restore_pages_desc), () -> {
+                        prefs.clearHiddenProfiles();
+                        changed = true;
+                        Toast.makeText(this, R.string.restore_pages_done, Toast.LENGTH_SHORT).show();
+                        recreate();
+                    }));
+        }
+
         Feature.Section current = null;
         for (Feature feature : Feature.values()) {
             if (feature.section != current) {

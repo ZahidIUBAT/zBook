@@ -24,7 +24,14 @@ public final class Bridge {
 
     /** The activity's handler for a long press on a picture or video. */
     public interface MediaListener {
-        void onMedia(String mediaUrl, String linkUrl, boolean video);
+        /**
+         * @param mediaUrl a fetchable http(s) file, or "" when there is none
+         * @param linkUrl  the link under the finger, or ""
+         * @param video    the media is a video
+         * @param profile  the post author's path ("/liberate.labs"), or ""
+         * @param name     the post author's name as rendered, or ""
+         */
+        void onMedia(String mediaUrl, String linkUrl, boolean video, String profile, String name);
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -75,10 +82,11 @@ public final class Bridge {
      * before fetching anything.
      */
     @JavascriptInterface
-    public void mediaContext(String mediaUrl, String linkUrl, boolean video) {
+    public void mediaContext(String mediaUrl, String linkUrl, boolean video,
+                             String profile, String name) {
         final MediaListener listener = mediaListener;
         if (listener == null) return;
-        MAIN.post(() -> listener.onMedia(mediaUrl, linkUrl, video));
+        MAIN.post(() -> listener.onMedia(mediaUrl, linkUrl, video, profile, name));
     }
 
     @JavascriptInterface

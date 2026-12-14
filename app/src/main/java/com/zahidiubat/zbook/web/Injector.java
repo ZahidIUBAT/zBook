@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Runs the blocking script inside Facebook's pages.
@@ -63,12 +64,13 @@ public final class Injector {
 
     /** Registers the script for every document loaded in this WebView. */
     public static void install(WebView web, Prefs prefs) {
-        installFor(web, prefs.allFeatures(), prefs.hiddenTotal(), prefs.amoled());
+        installFor(web, prefs.allFeatures(), prefs.hiddenTotal(), prefs.amoled(),
+                prefs.hiddenProfiles());
     }
 
-    /** The self-test path: every flag, no AMOLED, no stored count. */
+    /** The self-test path: every flag, no AMOLED, no stored count, no profiles. */
     public static void installFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart) {
-        installFor(web, flags, hiddenAtStart, false);
+        installFor(web, flags, hiddenAtStart, false, Collections.<String>emptySet());
     }
 
     /**
@@ -77,8 +79,8 @@ public final class Injector {
      * they actually chose.
      */
     public static void installFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart,
-                                  boolean amoled) {
-        String source = source(web.getContext(), flags, hiddenAtStart, amoled);
+                                  boolean amoled, Set<String> profiles) {
+        String source = source(web.getContext(), flags, hiddenAtStart, amoled, profiles);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
                 WebViewCompat.addDocumentStartJavaScript(web, source, Collections.singleton("*"));
@@ -93,24 +95,26 @@ public final class Injector {
 
     /** Used by the fallback path, and after a settings change reload. */
     public static void injectNow(WebView web, Prefs prefs) {
-        injectNowFor(web, prefs.allFeatures(), prefs.hiddenTotal(), prefs.amoled());
+        injectNowFor(web, prefs.allFeatures(), prefs.hiddenTotal(), prefs.amoled(),
+                prefs.hiddenProfiles());
     }
 
     public static void injectNowFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart) {
-        injectNowFor(web, flags, hiddenAtStart, false);
+        injectNowFor(web, flags, hiddenAtStart, false, Collections.<String>emptySet());
     }
 
     public static void injectNowFor(WebView web, Map<String, Boolean> flags, int hiddenAtStart,
-                                    boolean amoled) {
+                                    boolean amoled, Set<String> profiles) {
         try {
-            web.evaluateJavascript(source(web.getContext(), flags, hiddenAtStart, amoled), null);
+            web.evaluateJavascript(source(web.getContext(), flags, hiddenAtStart, amoled, profiles),
+                    null);
         } catch (RuntimeException error) {
             Log.w(TAG, "injection failed", error);
         }
     }
 
     private static String source(Context context, Map<String, Boolean> flags, int hiddenAtStart,
-                                 boolean amoled) {
+                                 boolean amoled, Set<String> profiles) {
         StringBuilder json = new StringBuilder("{");
         boolean first = true;
         for (Map.Entry<String, Boolean> entry : flags.entrySet()) {
@@ -120,7 +124,32 @@ public final class Injector {
         }
         json.append('}');
 
+        StringBuilder list = new StringBuilder("[");
+        boolean firstProfile = true;
+        if (profiles != null) {
+            for (String profile : profiles) {
+                if (profile == null || profile.isEmpty()) continue;
+                if (!firstProfile) list.append(',');
+                firstProfile = false;
+                list.append(quote(profile));
+            }
+        }
+        list.append(']');
+
         return PREFIX + json + ",hiddenAtStart:" + hiddenAtStart
-                + ",amoled:" + amoled + "};\n" + script(context);
+                + ",amoled:" + amoled + ",profiles:" + list + "};\n" + script(context);
+    }
+
+    /** JSON string quoting for the one value that comes from the user. */
+    private static String quote(String value) {
+        StringBuilder out = new StringBuilder("\"");
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '"' || c == '\\') out.append('\\');
+            if (c == '\n') continue;
+            out.append(c);
+        }
+        out.append('"');
+        return out.toString();
     }
 }

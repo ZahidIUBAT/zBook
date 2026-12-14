@@ -45,7 +45,15 @@
     dark.id = 'zbook-dark';
     dark.textContent =
       'html,body{background-color:#000 !important;}\n' +
-      '[role="feed"],[role="main"]{background-color:#000 !important;}';
+      '[role="feed"],[role="main"],main,header,[role="banner"],[role="article"]' +
+      '{background-color:#000 !important;}\n' +
+      // Cards painted inline rather than by a class: the pale band that was left
+      // between posts after darkening. Near-black, not black, so a card still
+      // reads as a card.
+      '[style*="background-color: rgb(255, 255, 255)"],' +
+      '[style*="background: rgb(255, 255, 255)"],' +
+      '[style*="background-color:#fff"],[style*="background:#fff"]' +
+      '{background-color:#0c0c0c !important;}';
     (document.head || ROOT).appendChild(dark);
   }
 
@@ -184,6 +192,28 @@
     // Obfuscated "S·p·o·n·s·o·r·e·d" letter splitting.
     if (t.replace(/[^a-z]/g, '') === 'sponsored') return true;
     return false;
+  }
+
+  // Profiles the user silenced by long-pressing a post. No guessing involved:
+  // this is the one rule whose input came from a person looking at the screen.
+  var PROFILES = Array.isArray(Z.profiles) ? Z.profiles.slice() : [];
+
+  function pathMatches(href, path) {
+    if (!href || !path) return false;
+    return href === path || href.indexOf(path + '?') === 0 || href.indexOf(path + '/') === 0;
+  }
+
+  function hideProfileUnits() {
+    if (!PROFILES.length) return;
+    each(document, 'a[href]', function (anchor) {
+      var href = anchor.getAttribute('href') || '';
+      for (var i = 0; i < PROFILES.length; i++) {
+        if (pathMatches(href, PROFILES[i])) {
+          hideUnitOf(anchor);
+          return;
+        }
+      }
+    });
   }
 
   // Any text node inside a unit that reads as an ad label. Walking text nodes is
@@ -633,6 +663,7 @@
       // eye; four times a second bought nothing but heat.
       if (Date.now() - lastText >= TEXT_GAP) {
         lastText = Date.now();
+        hideProfileUnits();
         runJobs(TEXT);
       }
     };
@@ -676,6 +707,22 @@
   }
 
   window.__zbookSweep = sweep;
+
+  /** "Hide this post" from the long-press sheet. */
+  window.__zbookHideLast = function () {
+    return lastUnit && lastUnit !== document.body ? hide(lastUnit) : false;
+  };
+
+  /** "Hide posts from this page": remembered by the app, applied here at once. */
+  window.__zbookHideProfile = function (path) {
+    if (!path) return 0;
+    if (PROFILES.indexOf(path) === -1) PROFILES.push(path);
+    var count = 0;
+    each(document, 'a[href]', function (anchor) {
+      if (pathMatches(anchor.getAttribute('href') || '', path) && hideUnitOf(anchor)) count++;
+    });
+    return count;
+  };
 
   // ---------------------------------------------------------------------- media
   //
@@ -756,17 +803,46 @@
     return url.indexOf('/dash') === -1;
   }
 
+  /**
+   * Which unit was under the finger, and who wrote it.
+   *
+   * <p>The profile path is what makes "never show me this page again" possible
+   * without guessing at markup: it is the link the post's own header points at.
+   */
+  function postContext(el) {
+    var unit = unitOf(el);
+    if (!unit || unit === document.body) return { unit: null, profile: '', name: '' };
+    var links = unit.querySelectorAll('a[href]');
+    for (var i = 0; i < links.length && i < 12; i++) {
+      var href = links[i].getAttribute('href') || '';
+      if (!href || href.charAt(0) !== '/' || href.length > 60) continue;
+      if (/^\/(photo|story|permalink|reel|reels|watch|events?|hashtag|share|sharer|login|help)/.test(href)) {
+        continue;
+      }
+      var name = textOf(links[i]);
+      if (!name || name.length > 60) continue;
+      return { unit: unit, profile: href.split('?')[0], name: name };
+    }
+    return { unit: unit, profile: '', name: '' };
+  }
+
+  var lastUnit = null;
+
   function reportMedia(el) {
     var media = mediaUnder(el);
-    if (!media || !media.url) return;
     var link = '';
     try {
       var anchor = el.closest && el.closest('a[href]');
       if (anchor) link = anchor.href;
     } catch (e) { /* no link is fine */ }
+    var ctx = postContext(el);
+    lastUnit = ctx.unit;
+    if (!media && !ctx.profile && !link) return;
     try {
       if (window.zbookBridge && window.zbookBridge.mediaContext) {
-        window.zbookBridge.mediaContext(savable(media.url) ? media.url : '', link, media.video);
+        var url = media && savable(media.url) ? media.url : '';
+        window.zbookBridge.mediaContext(url, link, media ? media.video : false,
+          ctx.profile, ctx.name);
       }
     } catch (e) { /* the bridge is optional */ }
   }

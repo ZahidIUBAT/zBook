@@ -4,7 +4,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Settings storage. SharedPreferences is boring and cannot fail the way a
@@ -21,6 +23,7 @@ public final class Prefs {
     public static final String PINCH_ZOOM = "layout_pinch_zoom";
     public static final String OPEN_EXTERNAL = "layout_open_external";
     public static final String HIDDEN_TOTAL = "stats_hidden";
+    public static final String HIDDEN_PROFILES = "hidden_profiles";
     public static final String NOTIF_POLL = "notif_poll";
     public static final String AMOLED = "theme_amoled";
     public static final String USER_AGENT = "webview_user_agent";
@@ -90,6 +93,46 @@ public final class Prefs {
 
     public void setLastPoll(long when) {
         prefs.edit().putLong(LAST_POLL, when).apply();
+    }
+
+    /**
+     * Profiles whose posts the user asked not to see again.
+     *
+     * <p>Stored as newline-separated paths ("/liberate.labs"): a set of a few
+     * dozen strings, read on every page load, written when a long-press asks for
+     * it. This is the one hiding rule in the app that is not a guess about
+     * Facebook's markup — it is what the person looking at the screen said.
+     */
+    public void addHiddenProfile(String path) {
+        if (path == null) return;
+        String clean = path.trim();
+        if (clean.isEmpty() || clean.length() > 120) return;
+        Set<String> all = hiddenProfiles();
+        if (!all.add(clean)) return;
+        prefs.edit().putString(HIDDEN_PROFILES, join(all)).apply();
+    }
+
+    public Set<String> hiddenProfiles() {
+        Set<String> out = new LinkedHashSet<>();
+        String raw = prefs.getString(HIDDEN_PROFILES, "");
+        if (raw == null || raw.isEmpty()) return out;
+        for (String line : raw.split("\n")) {
+            if (!line.trim().isEmpty()) out.add(line.trim());
+        }
+        return out;
+    }
+
+    public void clearHiddenProfiles() {
+        prefs.edit().remove(HIDDEN_PROFILES).apply();
+    }
+
+    private static String join(Set<String> values) {
+        StringBuilder out = new StringBuilder();
+        for (String value : values) {
+            if (out.length() > 0) out.append('\n');
+            out.append(value);
+        }
+        return out.toString();
     }
 
     public int hiddenTotal() {

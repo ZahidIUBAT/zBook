@@ -1027,11 +1027,23 @@ public final class MainActivity extends Activity implements Host {
      * a URL, and {@code data:}/{@code blob:}/{@code javascript:} have no business
      * reaching the downloader.
      */
-    private void showMediaSheet(String mediaUrl, String linkUrl, boolean video) {
+    private void showMediaSheet(String mediaUrl, String linkUrl, boolean video,
+                                String profile, String name) {
         String media = safeMedia(mediaUrl);
         String link = safeLink(linkUrl);
+        String who = name == null || name.trim().isEmpty() ? null : name.trim();
+        String path = profile == null || profile.trim().isEmpty() ? null : profile.trim();
 
         List<Sheet.Row> rows = new ArrayList<>();
+        // The user's own choices come first: they are the ones that cannot be
+        // wrong about Facebook's markup.
+        if (path != null) {
+            rows.add(new Sheet.Row(who == null
+                    ? getString(R.string.menu_hide_profile_generic)
+                    : getString(R.string.menu_hide_profile, who),
+                    () -> hideProfile(path)));
+        }
+        rows.add(new Sheet.Row(getString(R.string.menu_hide_post), this::hideLastPost));
         if (media != null) {
             rows.add(new Sheet.Row(getString(video ? R.string.media_save_video : R.string.media_save_image),
                     () -> saveMedia(media)));
@@ -1045,7 +1057,30 @@ public final class MainActivity extends Activity implements Host {
                     () -> openExternal(link)));
         }
         if (rows.isEmpty()) return;
-        Sheet.show(this, getString(video ? R.string.media_video : R.string.media_image), rows);
+        String title = who != null ? who : getString(video ? R.string.media_video : R.string.media_image);
+        Sheet.show(this, title, rows);
+    }
+
+    /** Hides the post under the finger, here and now. */
+    private void hideLastPost() {
+        if (web != null) {
+            web.evaluateJavascript("window.__zbookHideLast&&window.__zbookHideLast()", null);
+        }
+    }
+
+    /**
+     * Silences a page or a person.
+     *
+     * <p>Written to the settings file so it survives a reload, and applied to the
+     * live page so it takes effect before the sheet has finished closing.
+     */
+    private void hideProfile(String path) {
+        prefs.addHiddenProfile(path);
+        if (web != null) {
+            web.evaluateJavascript("window.__zbookHideProfile&&window.__zbookHideProfile('"
+                    + path.replace("\\", "\\\\").replace("'", "\\'") + "')", null);
+        }
+        Toast.makeText(this, R.string.menu_hide_profile_done, Toast.LENGTH_SHORT).show();
     }
 
     private void saveMedia(String url) {
