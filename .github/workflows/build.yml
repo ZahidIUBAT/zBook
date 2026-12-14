@@ -104,7 +104,7 @@ jobs:
             tests=$((tests + ${t:-0})); failures=$((failures + ${fa:-0})); errors=$((errors + ${er:-0}))
           done <<< "$(find app/build/test-results/testDebugUnitTest -name 'TEST-*.xml' 2>/dev/null || true)"
           echo "unit tests: $tests, failures: $failures, errors: $errors"
-          if [ "$tests" -lt 8 ] || [ "$failures" -ne 0 ] || [ "$errors" -ne 0 ]; then
+          if [ "$tests" -lt 20 ] || [ "$failures" -ne 0 ] || [ "$errors" -ne 0 ]; then
             echo "Unit tests missing or failing."
             exit 1
           fi

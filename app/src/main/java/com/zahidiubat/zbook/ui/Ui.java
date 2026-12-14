@@ -1,7 +1,9 @@
 package com.zahidiubat.zbook.ui;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -10,6 +12,8 @@ import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
+
+import com.zahidiubat.zbook.data.Prefs;
 
 /**
  * Hand-built widgets.
@@ -20,15 +24,38 @@ import android.widget.TextView;
  */
 public final class Ui {
 
-    public static final int BG = 0xFF0B0F14;
-    public static final int SURFACE = 0xFF141A21;
-    public static final int STROKE = 0xFF253040;
+    /**
+     * Chosen once per screen by {@link #applyTheme(Context)}. Deliberately not
+     * {@code final}: a compile-time constant would be inlined into every widget at
+     * build time, and the AMOLED switch could never change anything.
+     */
+    public static int BG = Palette.background(false);
+    public static int SURFACE = Palette.surface(false);
+    public static int STROKE = Palette.stroke(false);
+
     public static final int TEXT = 0xFFE8EEF5;
     public static final int TEXT_DIM = 0xFF9AA7B4;
     public static final int ACCENT = 0xFF3DDC97;
     public static final int DANGER = 0xFFFF6B6B;
 
     private Ui() {
+    }
+
+    /** Reads the chosen palette. Call from {@code onCreate}, before building views. */
+    public static void applyTheme(Context context) {
+        boolean amoled = new Prefs(context).amoled();
+        BG = Palette.background(amoled);
+        SURFACE = Palette.surface(amoled);
+        STROKE = Palette.stroke(amoled);
+    }
+
+    /** Same, and repaints the window behind the views (status and navigation bars). */
+    public static void applyTheme(Activity activity) {
+        applyTheme((Context) activity);
+        if (activity.getWindow() == null) return;
+        activity.getWindow().setBackgroundDrawable(new ColorDrawable(BG));
+        activity.getWindow().setStatusBarColor(BG);
+        activity.getWindow().setNavigationBarColor(BG);
     }
 
     public static int dp(Context context, float value) {
@@ -116,7 +143,7 @@ public final class Ui {
     public static TextView floatingButton(Context context, String glyph) {
         TextView view = text(context, glyph, 20, TEXT, true);
         view.setGravity(Gravity.CENTER);
-        view.setBackground(rounded(context, 0xE6141A21, 24, true));
+        view.setBackground(rounded(context, SURFACE, 24, true));
         return view;
     }
 }

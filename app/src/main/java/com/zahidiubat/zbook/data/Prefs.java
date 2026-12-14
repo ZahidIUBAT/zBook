@@ -22,6 +22,7 @@ public final class Prefs {
     public static final String OPEN_EXTERNAL = "layout_open_external";
     public static final String HIDDEN_TOTAL = "stats_hidden";
     public static final String NOTIF_POLL = "notif_poll";
+    public static final String AMOLED = "theme_amoled";
 
     private final SharedPreferences prefs;
 
@@ -43,6 +44,11 @@ public final class Prefs {
             out.put(feature.key, feature(feature));
         }
         return out;
+    }
+
+    /** True black chrome, for OLED panels. */
+    public boolean amoled() {
+        return prefs.getBoolean(AMOLED, false);
     }
 
     public boolean get(String key, boolean fallback) {

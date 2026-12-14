@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -38,8 +39,10 @@ import com.zahidiubat.zbook.call.CallAudio;
 import com.zahidiubat.zbook.call.CallService;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
+import com.zahidiubat.zbook.media.MediaSaver;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.ui.SettingsActivity;
+import com.zahidiubat.zbook.ui.Sheet;
 import com.zahidiubat.zbook.ui.Ui;
 import com.zahidiubat.zbook.web.Host;
 import com.zahidiubat.zbook.web.Injector;
@@ -106,7 +109,14 @@ public final class MainActivity extends Activity implements Host {
     private ValueCallback<Uri[]> pendingFileCallback;
 
     private boolean desktop;
+    private boolean amoledSnapshot;
     private Map<String, Boolean> flagsSnapshot;
+
+    /** Where the last finger-down landed, in view pixels; used to find the picture. */
+    private float lastTouchX;
+    private float lastTouchY;
+    /** True while a picker activity is on screen, so a second request cannot open one. */
+    private boolean chooserOpen;
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -114,7 +124,9 @@ public final class MainActivity extends Activity implements Host {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        Ui.applyTheme(this);
         prefs = new Prefs(this);
+        amoledSnapshot = prefs.amoled();
         Net.load(this);
         Net.setEnabled(prefs.feature(Feature.NETWORK_BLOCK));
         desktop = prefs.get(Prefs.DESKTOP_MODE, false);
@@ -165,6 +177,12 @@ public final class MainActivity extends Activity implements Host {
         super.onResume();
         // No alerts while the counts are on screen.
         Poll.appVisible = true;
+        // A colour change touches every widget, so the honest way to apply it is
+        // to rebuild the screen rather than repaint half of it.
+        if (prefs.amoled() != amoledSnapshot) {
+            recreate();
+            return;
+        }
         if (web != null) web.onResume();
         if (settingsChanged()) applySettings();
     }
@@ -181,6 +199,10 @@ public final class MainActivity extends Activity implements Host {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (pendingFileCallback != null) {
+            pendingFileCallback.onReceiveValue(null);
+            pendingFileCallback = null;
+        }
         closeLayer();
         if (web != null) {
             pageHost.removeView(web);
@@ -242,6 +264,7 @@ public final class MainActivity extends Activity implements Host {
         menu.getMenu().add(0, 3, 2, desktop ? R.string.desktop_mode_on : R.string.desktop_mode_off);
         menu.getMenu().add(0, 4, 3, R.string.settings);
         menu.getMenu().add(0, 5, 4, "Diagnostics");
+        menu.getMenu().add(0, 6, 5, R.string.menu_copy_page);
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -264,6 +287,9 @@ public final class MainActivity extends Activity implements Host {
                     return true;
                 case 5:
                     startActivity(new Intent(this, com.zahidiubat.zbook.ui.DiagnosticsActivity.class));
+                    return true;
+                case 6:
+                    if (web != null) MediaSaver.copy(this, web.getUrl());
                     return true;
                 default:
                     return false;
@@ -293,6 +319,18 @@ public final class MainActivity extends Activity implements Host {
         });
         web.setDownloadListener((downloadUrl, userAgent, contentDisposition, mimeType, length) ->
                 download(downloadUrl, userAgent, contentDisposition, mimeType, length));
+        // The long-press menus need the point the finger was on: Facebook reports
+        // "image with a link" without saying which image, and the DOM is the only
+        // place that answers it. Recording the touch and returning false keeps the
+        // page's own gestures intact.
+        web.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                lastTouchX = event.getX();
+                lastTouchY = event.getY();
+            }
+            return false;
+        });
+        web.setOnLongClickListener(v -> onLongPress());
         pageHost.addView(web);
         web.loadUrl(url != null ? url : (desktop ? HOME_DESKTOP : HOME_MOBILE));
     }
@@ -540,6 +578,13 @@ public final class MainActivity extends Activity implements Host {
         }
         pendingFileCallback = callback;
 
+        // A composer with two inputs fires this twice within a second. Opening a
+        // second picker on top of the first is the bug people report as "it
+        // uploads the photo twice"; the picker already on screen answers the
+        // newest callback, and the older one was just given null above.
+        if (chooserOpen) return;
+        chooserOpen = true;
+
         Intent intent = null;
         try {
             intent = params.createIntent();
@@ -557,6 +602,7 @@ public final class MainActivity extends Activity implements Host {
         try {
             startActivityForResult(intent, REQ_FILE);
         } catch (ActivityNotFoundException error) {
+            chooserOpen = false;
             pendingFileCallback = null;
             callback.onReceiveValue(null);
             Toast.makeText(this, "No file picker on this phone", Toast.LENGTH_SHORT).show();
@@ -567,6 +613,7 @@ public final class MainActivity extends Activity implements Host {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQ_FILE) return;
+        chooserOpen = false;
 
         ValueCallback<Uri[]> callback = pendingFileCallback;
         pendingFileCallback = null;
@@ -644,7 +691,7 @@ public final class MainActivity extends Activity implements Host {
     public void download(String url, String userAgent, String contentDisposition,
                          String mimeType, long length) {
         if (url == null || url.startsWith("blob:") || url.startsWith("data:")) {
-            Toast.makeText(this, "That video is played in the page, not downloaded",
+            Toast.makeText(this, R.string.media_not_downloadable,
                     Toast.LENGTH_SHORT).show();
             return;
         }
@@ -659,6 +706,135 @@ public final class MainActivity extends Activity implements Host {
         if (manager == null) return;
         manager.enqueue(request);
         Toast.makeText(this, "Downloading " + fileName, Toast.LENGTH_SHORT).show();
+    }
+
+    // --------------------------------------------------------------- media
+
+    private boolean onLongPress() {
+        if (web == null) return false;
+        WebView.HitTestResult hit = web.getHitTestResult();
+        if (hit == null) return false;
+
+        String extra = hit.getExtra();
+        switch (hit.getType()) {
+            case WebView.HitTestResult.IMAGE_TYPE:
+            case WebView.HitTestResult.IMAGE_ANCHOR_TYPE:
+                askForImage(extra, null);
+                return true;
+            case WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE:
+                // Reports the link, not the picture it wraps.
+                askForImage(null, extra);
+                return true;
+            case WebView.HitTestResult.ANCHOR_TYPE:
+            case WebView.HitTestResult.SRC_ANCHOR_TYPE:
+                showLinkSheet(extra);
+                return true;
+            default:
+                // Text selection and everything else belong to the page.
+                return false;
+        }
+    }
+
+    private void askForImage(String knownImage, String rawLink) {
+        String link = safeLink(rawLink);
+        if (knownImage != null && !knownImage.isEmpty()) {
+            showImageSheet(safeMedia(knownImage), link);
+            return;
+        }
+        imageUnderFinger(image -> showImageSheet(image, link));
+    }
+
+    /** Finds the picture under the finger, including a CSS background image. */
+    private void imageUnderFinger(java.util.function.Consumer<String> callback) {
+        if (web == null) {
+            callback.accept(null);
+            return;
+        }
+        float scale = web.getScale() > 0 ? web.getScale() : 1f;
+        // The lookup itself lives in block.js, where the DOM is. All this does is
+        // convert view pixels into the CSS pixels elementFromPoint expects.
+        String js = "(function(){var f=window.__zbookImageAt;"
+                + "return f ? f(" + (lastTouchX / scale) + "," + (lastTouchY / scale) + ") : '';})()";
+        try {
+            web.evaluateJavascript(js, value -> callback.accept(safeMedia(unquote(value))));
+        } catch (RuntimeException error) {
+            Log.w(TAG, "could not look up the image under the finger", error);
+            callback.accept(null);
+        }
+    }
+
+    private void showImageSheet(String image, String link) {
+        List<Sheet.Row> rows = new ArrayList<>();
+        if (image != null) {
+            rows.add(new Sheet.Row(getString(R.string.media_save_image),
+                    () -> saveImage(image)));
+            rows.add(new Sheet.Row(getString(R.string.media_copy_image),
+                    () -> MediaSaver.copy(this, image)));
+        }
+        if (link != null) {
+            rows.add(new Sheet.Row(getString(R.string.media_copy_link),
+                    () -> MediaSaver.copy(this, link)));
+            rows.add(new Sheet.Row(getString(R.string.media_open_browser),
+                    () -> openExternal(link)));
+        }
+        Sheet.show(this, getString(R.string.media_image), rows);
+    }
+
+    private void showLinkSheet(String rawLink) {
+        String link = safeLink(rawLink);
+        if (link == null) {
+            Toast.makeText(this, R.string.media_link_unsupported, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<Sheet.Row> rows = new ArrayList<>();
+        rows.add(new Sheet.Row(getString(R.string.media_copy_link),
+                () -> MediaSaver.copy(this, link)));
+        rows.add(new Sheet.Row(getString(R.string.media_open_browser),
+                () -> openExternal(link)));
+        Sheet.show(this, getString(R.string.media_link), rows);
+    }
+
+    private void saveImage(String url) {
+        Toast.makeText(this, R.string.media_saving, Toast.LENGTH_SHORT).show();
+        String agent = web != null ? web.getSettings().getUserAgentString() : null;
+        MediaSaver.save(this, url, agent, (saved, message) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            Toast.makeText(this, message, saved ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+        }));
+    }
+
+    /** http(s) only, with Facebook's own schemes translated back to a web page. */
+    private static String safeLink(String raw) {
+        if (raw == null) return null;
+        String url = raw.trim();
+        if (url.isEmpty()) return null;
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) return url;
+        return Urls.fbSchemeToHttps(url);
+    }
+
+    /** A URL that can be fetched: no {@code data:}, no {@code blob:}. */
+    private static String safeMedia(String raw) {
+        if (raw == null) return null;
+        String url = raw.trim();
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) return url;
+        return null;
+    }
+
+    /** evaluateJavascript hands back JSON: a quoted string, or the literal null. */
+    private static String unquote(String json) {
+        if (json == null || json.isEmpty() || "null".equals(json)) return null;
+        try {
+            Object value = new org.json.JSONTokener(json).nextValue();
+            if (value instanceof String) {
+                String text = ((String) value).trim();
+                return text.isEmpty() ? null : text;
+            }
+        } catch (Exception ignored) {
+            // nextValue() throws a checked JSONException; not JSON after all.
+        }
+        return null;
     }
 
     // -------------------------------------------------------------- error view

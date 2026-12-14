@@ -70,8 +70,37 @@ alert. No hidden browser: it is one HTTPS request carrying the WebView's own
 login cookies, reading the counts out of the mobile site's tab bar.
 
 This is polling, so it is never instant: Meta's servers only push to Meta's own
-apps. It is off in no way hidden — the switch is in Settings, and Diagnostics has
-a **Check notifications now** button that reports exactly what the poll sees.
+apps. It is in no way hidden — the switch is in Settings, and Diagnostics has a
+**Check notifications now** button that reports exactly what the poll sees.
+
+## Pictures and links
+
+Long-press a picture for **Save image** and **Copy image address**; long-press a
+link for **Copy link** and **Open in browser**. **Copy link to this page** is in
+the menu, with tracking parameters already stripped.
+
+Saving asks Facebook's CDN for the image's real file instead of copying the
+scaled-down version off the screen. The file lands in `Pictures/zBook` through
+MediaStore: no storage permission, no path the app was not given, invisible to
+the gallery until it is complete. The login cookie is only ever sent to
+`facebook.com` — the CDN needs none, and a redirect that leaves Facebook takes no
+cookie with it.
+
+Videos play inside the page and are not downloadable; the app says so rather than
+pretending.
+
+## Look
+
+Dark by design and free of Material Components: hand-built widgets, one accent
+colour, no design library in the APK. **AMOLED black** in Settings turns the
+chrome true `#000000`, so on an OLED panel those pixels switch off
+instead of glowing near-black.
+
+Two quirks of Facebook's composer are handled deliberately: the network filter
+never blocks a request that writes (uploads, the composer, GraphQL), because
+blocking one is how a wrapper ends up with an upload that hangs at 0%; and the
+photo picker cannot be opened twice by a composer that fires two file inputs,
+which is the bug people report as "it uploaded my photo twice".
 
 ## What it deliberately does not do
 
@@ -107,10 +136,11 @@ builds, and it must stay stable for updates to install). Override it with the
 app/src/main/java/com/zahidiubat/zbook/
   MainActivity.java        the shell: feed WebView + Messages layer + call layer
   web/                     WebView factory, clients, permission policy, injector,
-                           network filter, URL hygiene
+                           network filter (rules in BlockRules), URL hygiene
   data/                    the Feature list every switch comes from, and Prefs
+  media/                   saving pictures through MediaStore, and safe file names
   diagnostics/             the selector self-test
-  ui/                      settings screen and hand-built widgets
+  ui/                      settings screen, palette, bottom sheet, hand-built widgets
   call/                    audio routing and the microphone foreground service
 app/src/main/assets/
   block.js                 the blocking script (one try/catch per feature)

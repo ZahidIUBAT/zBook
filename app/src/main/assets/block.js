@@ -396,6 +396,35 @@
 
   window.__zbookSweep = sweep;
 
+  // ------------------------------------------------------------------ long press
+  //
+  // The app's long-press menu needs to know which picture is under the finger.
+  // Facebook's hit test reports "an image inside a link" without saying which
+  // image, and only the DOM can answer it — so ask here, where the page is.
+  // Returns an absolute URL, or '' when there is nothing to offer.
+  window.__zbookImageAt = function (x, y) {
+    try {
+      var start = document.elementFromPoint(x, y);
+      var el = start;
+      while (el && el.tagName !== 'IMG' && el.tagName !== 'VIDEO') el = el.parentElement;
+      if (el) return el.currentSrc || el.src || '';
+      // No replaced element: a cover photo is often a CSS background image.
+      el = start;
+      while (el && el !== document.documentElement) {
+        var bg = window.getComputedStyle(el).backgroundImage;
+        if (bg && bg.indexOf('url(') === 0) {
+          var url = bg.slice(4, bg.length - 1);
+          url = url.split('"').join('').split("'").join('');
+          if (url) return url;
+        }
+        el = el.parentElement;
+      }
+    } catch (e) {
+      // Nothing to offer; the menu simply omits the image actions.
+    }
+    return '';
+  };
+
   function start() {
     if (running) return;
     running = true;

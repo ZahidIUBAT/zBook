@@ -2,13 +2,13 @@ package com.zahidiubat.zbook.web;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.Color;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 import com.zahidiubat.zbook.data.Prefs;
+import com.zahidiubat.zbook.ui.Palette;
 
 /**
  * WebView construction and configuration.
@@ -40,7 +40,9 @@ public final class ZWebView extends WebView {
         ZWebView web = new ZWebView(context);
         web.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        web.setBackgroundColor(Color.BLACK);
+        // Matching the app's background stops a white flash between pages, and in
+        // AMOLED mode the gap between pages is genuinely black.
+        web.setBackgroundColor(Palette.background(prefs.amoled()));
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -50,7 +52,11 @@ public final class ZWebView extends WebView {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
+        // Content access, on purpose: a photo picked with ACTION_GET_CONTENT is a
+        // content:// URI, and with this off the renderer cannot read what the user
+        // chose — the upload sits at 0% forever. File-system access stays off, and
+        // pages are still only reachable over https.
+        s.setAllowContentAccess(true);
         s.setSaveFormData(false);
         s.setGeolocationEnabled(false);
         s.setLoadWithOverviewMode(true);

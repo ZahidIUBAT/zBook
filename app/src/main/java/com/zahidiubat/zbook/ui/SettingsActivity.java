@@ -36,8 +36,12 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.applyTheme(this);
         prefs = new Prefs(this);
-        changed = false;
+        // Only a fresh visit clears the flag: this screen recreates itself to apply
+        // a colour change, and that must not throw away the notification that
+        // something changed.
+        if (savedInstanceState == null) changed = false;
 
         LinearLayout page = Ui.column(this);
         page.setBackgroundColor(Ui.BG);
@@ -66,6 +70,17 @@ public final class SettingsActivity extends Activity {
         page.addView(Ui.divider(this));
         page.addView(toggle(Prefs.OPEN_EXTERNAL, getString(R.string.settings_open_external),
                 "A link to another site opens in your browser; a Facebook link stays here.", true));
+
+        page.addView(Ui.header(this, "Look"));
+        page.addView(Ui.toggleRow(this, getString(R.string.settings_amoled),
+                getString(R.string.settings_amoled_desc), prefs.amoled(),
+                (CompoundButton button, boolean checked) -> {
+                    prefs.set(Prefs.AMOLED, checked);
+                    changed = true;
+                    Ui.applyTheme(this);
+                    recreate();
+                }));
+        page.addView(Ui.divider(this));
 
         page.addView(Ui.header(this, "Notifications"));
         page.addView(notificationRow());

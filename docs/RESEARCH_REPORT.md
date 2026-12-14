@@ -271,8 +271,8 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.3.0** carries exactly one
-  asset, `zBook-0.3.0.apk`, **146 KB**.
+* `Build and release APK` completed green. Release **v0.4.0** carries exactly one
+  asset, `zBook-0.4.0.apk`, about **150 KB**. Earlier: v0.3.0 (146 KB).
 * The build now runs `testDebugUnitTest` **before** R8, and a separate step reads
   the JUnit XML and fails unless at least eight unit tests ran with zero failures
   — nine `CountsTest` cases cover parsing the tab bar, thousands separators, the
@@ -315,8 +315,33 @@ install over the previous build because the signing key never changes.
    followed by hand and only to Facebook's own https hosts, because
    `HttpURLConnection` would otherwise carry the login cookie to a redirect
    target. Nine JVM tests pin the decision logic, and CI asserts they ran.
-4. **Next:** multi-account, PiP and story posting — ported from
-   Faceboost/AstryxBook rather than reinvented, plus a live version of the
+4. ~~Saving pictures and links~~ — **done in v0.4**: long-press a picture for save
+   / copy address, long-press a link to copy or open it. The file is fetched
+   from Facebook's CDN at full size and inserted through `MediaStore`
+   (`Pictures/zBook`), so no storage permission is asked for. The cookie is sent
+   only to `facebook.com`; an image CDN needs none, and a redirect leaving
+   Facebook carries no cookie. File names are decoded, stripped to
+   `[A-Za-z0-9._-]`, length-capped and never start with a dot — nine JVM tests
+   cover that, because the name is the only part of a URL that reaches the
+   filesystem.
+5. ~~AMOLED and the composer bugs~~ — **done in v0.4**: a true-black theme
+   (`#000000` chrome, chosen once per screen, screen rebuilt to apply) and two
+   fixes for the composer problems other wrappers ship:
+   * the network filter **never blocks a request that writes** — upload paths,
+     `/composer`, `/graphql` and every other `/ajax/` submission pass, while
+     beacons (`/tr`, `/ajax/bz`, `/ajax/logging`) are still blocked even when
+     POSTed. The old filter could not tell an upload from a pixel, which is one
+     plausible cause of the "upload hangs at 0%" reports;
+   * a composer with two file inputs can no longer open two pickers — the picker
+     already on screen answers the newest request and the older one is cancelled,
+     which is the reported "it uploaded my photo twice";
+   * `setAllowContentAccess(true)`, because a photo picked with
+     `ACTION_GET_CONTENT` is a `content://` URI the renderer must be allowed to
+     read. File-system access stays off.
+   `BlockRules` was extracted from `Net` so the filter's decisions are pure Java
+   and unit-tested (nine cases: look-alike hosts, the page never blocking itself,
+   uploads passing, beacons still dying).
+6. **Next:** multi-account, PiP/lock-screen audio, and a live version of the
    diagnostics (per-feature counts measured against the real site).
 
 ---

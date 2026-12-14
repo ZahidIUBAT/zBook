@@ -49,6 +49,7 @@ public final class DiagnosticsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.applyTheme(this);
         prefs = new Prefs(this);
         setContentView(build());
         runSelfTest();
