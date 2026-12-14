@@ -64,7 +64,7 @@ public class CountsTest {
 
     @Test
     public void aRiseNotifies() {
-        Map<Counts.Action> actions = Counts.decide(
+        Map<Counts.Kind, Counts.Action> actions = Counts.decide(
                 counts(2, 1, 0), counts(5, 1, 0), true);
 
         assertEquals(Counts.Action.NOTIFY, actions.get(Counts.Kind.MESSAGES));
@@ -73,7 +73,7 @@ public class CountsTest {
 
     @Test
     public void theFirstCheckAfterInstallingIsSilent() {
-        Map<Counts.Action> actions = Counts.decide(
+        Map<Counts.Kind, Counts.Action> actions = Counts.decide(
                 Collections.emptyMap(), counts(47, 9, 3), false);
 
         for (Counts.Action action : actions.values()) {
@@ -83,7 +83,7 @@ public class CountsTest {
 
     @Test
     public void readingEverythingClearsTheAlert() {
-        Map<Counts.Action> actions = Counts.decide(
+        Map<Counts.Kind, Counts.Action> actions = Counts.decide(
                 counts(3, 0, 0), counts(0, 0, 0), true);
 
         assertEquals(Counts.Action.CLEAR, actions.get(Counts.Kind.MESSAGES));
@@ -94,7 +94,7 @@ public class CountsTest {
     public void aDropThatIsNotToZeroDoesNotClear() {
         // Facebook's counters go down when a message is read on another device;
         // the alert should stay until there is nothing left to read.
-        Map<Counts.Action> actions = Counts.decide(counts(5, 0, 0), counts(2, 0, 0), true);
+        Map<Counts.Kind, Counts.Action> actions = Counts.decide(counts(5, 0, 0), counts(2, 0, 0), true);
         assertEquals(Counts.Action.NOTHING, actions.get(Counts.Kind.MESSAGES));
     }
 
