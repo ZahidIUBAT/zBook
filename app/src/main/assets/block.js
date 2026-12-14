@@ -326,21 +326,22 @@
       if (!raw || raw.length > 40) continue;
       if (!isAdLabel(raw)) continue;
       if (node.getAttribute('data-zbook-ad') === '1') continue;
-      node.setAttribute('data-zbook-ad', '1');
       STATS.labelHits++;
+
       var unit = serverUnit(node) || unitOf(node);
       var rect = unit ? unit.getBoundingClientRect() : null;
-      // A story has a picture in it. Without that test, the fallback in unitOf()
-      // (node.parentElement) can hand back a wrapper that also holds the next post.
-      var looksLikeStory = unit && (unit.querySelector('img, video') !== null
-          || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
-      if (looksLikeStory && unit !== document.body && unit !== document.documentElement
-          && rect.height > 0 && rect.height <= window.innerHeight * 0.92) {
-        hide(unit);
-      } else {
-        // No story element to hide — measure the story instead.
-        hideAdBand(node);
-      }
+      // A story is a box with a picture in it, and it has been laid out. Both
+      // halves matter: unitOf() falls back to node.parentElement, which can be a
+      // wrapper holding the next post as well, and before layout every height is
+      // zero — the trap that hid a whole feed in v0.1.0.
+      var story = unit && unit !== document.body && unit !== document.documentElement
+          && rect && rect.height > 120 && rect.height <= window.innerHeight * 0.92
+          && (unit.querySelector('img, video') !== null
+              || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
+
+      var done = story ? hide(unit) : (hideAdBand(node) > 0);
+      if (!done) continue;              // the page has not laid out yet: ask again
+      node.setAttribute('data-zbook-ad', '1');
       hits++;
     }
   }
