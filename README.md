@@ -53,7 +53,9 @@ every filter against a fixture of Facebook's markup held inside the APK and show
 one pass/fail row per feature, plus the phone's WebView version and whether that
 WebView supports blocking before first paint. A red row names the selector that
 stopped matching — that is what "reels are back" looks like before it reaches
-your feed.
+your feed. **Page health** is there too: how many times the page's process was
+killed and the last main-frame error, because "it went black" is otherwise two
+different problems wearing the same face.
 
 Calls: mic and camera are granted only to Facebook/Messenger HTTPS origins,
 `window.open` is captured into a full-screen call window, audio is routed as a
@@ -90,8 +92,13 @@ behind it.
 At the bottom there is a three-part bar: **Feed**, **Messenger**, **Settings**.
 Feed returns to the top of the feed (and closes the Messages layer if it is
 open), Messenger opens the same layer the menu opens, Settings is the switches.
-The floating **⋯** still holds reload, desktop mode, Diagnostics and
-copy-page-link.
+The bar stays on the Messenger screen with that tab lit — the bottom edge of the
+app should not move when a screen opens on top of it — and it steps out of the
+way during a call and in picture-in-picture. The floating **⋯** still holds
+reload, desktop mode, Diagnostics and copy-page-link.
+
+While a page is loading there is a small **Loading…** pill over it: a black
+rectangle is not an answer to "is it working?".
 
 ## Pictures and videos
 

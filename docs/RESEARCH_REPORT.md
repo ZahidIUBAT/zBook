@@ -451,7 +451,43 @@ holds more than one post, which is what keeps a sweep ~O(posts) rather than
 
 ---
 
-## 9. Sources
+## 9. v0.8.0 — the black screen, and a bar that stays
+
+The next photographs from the same phone: the feed arrives with Facebook's
+skeleton placeholders and a half-full progress line, and then the whole page is
+black — status bar, bottom bar and the ⋯ button still there, page gone. In
+Messenger the bottom bar was missing entirely.
+
+**The bar in Messenger** was simply not built there: the Messages layer is a
+dialog with its own top bar, and the app's bottom edge changed shape when it
+opened. It now carries the same three tabs with Messenger lit, and Feed closes
+the layer. During a call — or a call started from inside Messages — the bar is
+removed, because Feed there would end the call by closing the window under it.
+
+**The black page** is the interesting one, and the honest answer is that it
+cannot be reproduced from a desktop: no phone, no Facebook account, no WebView
+renderer to kill. What can be done is remove the way this app could have caused
+it, and make the next occurrence diagnosable instead of photographic.
+
+| Suspect | Why it is plausible | What changed |
+|---|---|---|
+| The v0.7.0 “Open app” rule | It hid the *pinned ancestor* of a promo pill. Facebook's app shell is pinned too, and while the page is still a skeleton that shell has almost no text and few controls — exactly the state in the screenshot | a pinned ancestor is only hidden when it is a **bar**: at most 160 px tall, at most two controls, no `header`/`nav`/`main`/`[role=article]`/`[role=feed]` inside, short text. The pill itself is hidden either way |
+| Any rule climbing to a wrapper | `unitOf()` walks up while an ancestor still looks like one card. On a page with a single post — or with no posts yet — the largest such ancestor is the page | `unitOf()` refuses to pick anything taller than 85% of the viewport, and `hide()` itself now refuses to hide anything taller than 95% of it. That single guard makes "the app hid the page" impossible for every rule in the file, present and future |
+| The renderer being reaped | A 4 GB phone showing Facebook's feed is a good candidate for the system killing the WebView renderer; the shell then rebuilt it, reloaded, and got killed again — a loop that looks exactly like a black screen | the first crash still rebuilds silently; a second inside a minute stops the loop, tears the dead WebView down and shows the error screen with **Retry** (which reopens the URL that failed, not the home page). Feed in the bottom bar also rebuilds from nothing |
+| Not knowing which of the above | From a screenshot, "never loaded" and "loaded then died" are indistinguishable | **Diagnostics → Page health**: renderer crashes with the time of the last one, and the last main-frame error. Plus a **Loading…** pill while a page is painting, so blank is never ambiguous |
+
+The second half of that table is the part worth keeping: two of these are
+invariants rather than fixes. No selector may hide the page, and a crash loop
+must end in a screen with a button instead of a loop.
+
+What is still unproven: whether any of this was *the* cause. If it happens again,
+Diagnostics → Page health says which shape it is — a report of crashes means the
+renderer, a recorded error means the network, and neither means a rule over-reached
+again and the guard above needs a case adding.
+
+---
+
+## 10. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
