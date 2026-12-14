@@ -272,7 +272,13 @@ install over the previous build because the signing key never changes.
 **Verified on 2026-12-14, by running it:**
 
 * `Build and release APK` completed green. Release **v0.4.0** carries exactly one
-  asset, `zBook-0.4.0.apk`, about **150 KB**. Earlier: v0.3.0 (146 KB).
+  asset, `zBook-0.4.0.apk`, **158 KB**. Earlier: v0.3.0 (146 KB), v0.2.0
+  (137 KB), v0.1.1, v0.1.0.
+* Two of the twenty-seven unit tests earned their place during this release by
+  failing first: the filter let a POSTed `/tr` beacon through, and the filter's
+  test fixture asserted blocking of `/ajax/bz` while not containing the rule that
+  blocks it. Both are the kind of mistake that reaches a phone silently — which
+  is why the tests exist and why CI now prints the failing assertion.
 * The build now runs `testDebugUnitTest` **before** R8, and a separate step reads
   the JUnit XML and fails unless at least eight unit tests ran with zero failures
   — nine `CountsTest` cases cover parsing the tab bar, thousands separators, the
