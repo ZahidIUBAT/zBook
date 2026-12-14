@@ -1,0 +1,244 @@
+package com.zahidiubat.zbook.notify;
+
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+import android.webkit.CookieManager;
+import android.webkit.WebSettings;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
+
+/**
+ * Polls Facebook for unread counters and turns a rise into an Android
+ * notification.
+ *
+ * <p>This is a plain HTTPS GET carrying the WebView's cookies — no hidden
+ * WebView, no headless browser, no Meta API. It reads the tab bar out of the
+ * mobile site's HTML (see {@link Counts}), which is the whole trick: the counts
+ * are in server-rendered markup, so a request of a few kilobytes replaces
+ * spinning up Chromium every fifteen minutes.
+ *
+ * <p>Two rules keep it safe:
+ * <ul>
+ *   <li><b>Redirects are followed by hand, and only to https facebook.com.</b>
+ *       {@link HttpURLConnection} would happily forward the login cookie to
+ *       wherever a redirect points; that is a session-stealing bug waiting for
+ *       one DNS entry.</li>
+ *   <li><b>A page without the tab bar is not a zero.</b> Login walls, error
+ *       pages and interstitials all arrive as HTTP 200; treating them as "0
+ *       unread" would clear every alert and then re-alert on the next rise.</li>
+ * </ul>
+ */
+public final class Poll {
+
+    private static final String TAG = "zBook/Poll";
+    private static final String HOME = "https://m.facebook.com/";
+    private static final String NOTIFICATIONS_PAGE = HOME + "notifications/";
+    private static final int JOB_ID = 4301;
+    private static final String STORE = "zbook_notif";
+    private static final int MAX_REDIRECTS = 4;
+
+    /** False while the app is on screen: the badges are already in front of the user. */
+    public static volatile boolean appVisible = true;
+
+    /** What a check found, for diagnostics and for the job's log. */
+    public static final class Report {
+        public final boolean signedIn;
+        public final boolean pageOk;
+        public final Map<Counts.Kind, Integer> counts;
+        public final String detail;
+
+        Report(boolean signedIn, boolean pageOk, Map<Counts.Kind, Integer> counts, String detail) {
+            this.signedIn = signedIn;
+            this.pageOk = pageOk;
+            this.counts = counts;
+            this.detail = detail;
+        }
+
+        public String summary() {
+            if (!signedIn) return "Not signed in — open Facebook in zBook once.";
+            if (!pageOk) return detail;
+            if (counts.isEmpty()) return "The page carried no counters.";
+            StringBuilder text = new StringBuilder();
+            for (Map.Entry<Counts.Kind, Integer> entry : counts.entrySet()) {
+                if (text.length() > 0) text.append(" · ");
+                text.append(entry.getKey().tab).append(' ').append(entry.getValue());
+            }
+            return text.toString();
+        }
+    }
+
+    private Poll() {
+    }
+
+    /** Periodic check every 15 minutes, the shortest a job may be scheduled for. */
+    public static void schedule(Context context, boolean enabled) {
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        if (scheduler == null) return;
+        if (!enabled) {
+            scheduler.cancel(JOB_ID);
+            return;
+        }
+        if (scheduler.getPendingJob(JOB_ID) != null) return;
+        JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(context, PollService.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(15 * 60 * 1000L)
+                .setPersisted(true)
+                .build();
+        try {
+            scheduler.schedule(job);
+        } catch (IllegalArgumentException error) {
+            Log.w(TAG, "the system refused the polling job", error);
+        }
+    }
+
+    /**
+     * One check. With {@code alert} false nothing is stored and nothing is
+     * posted — that is the mode the diagnostics screen uses, so looking at the
+     * counters does not silence the next real alert.
+     */
+    public static Report check(Context context, boolean alert) {
+        String cookies = CookieManager.getInstance().getCookie(HOME);
+        if (cookies == null || !cookies.contains("c_user=")) {
+            return new Report(false, false, Collections.emptyMap(), "Not signed in");
+        }
+
+        String html;
+        try {
+            html = fetch(NOTIFICATIONS_PAGE, cookies, userAgent(context));
+        } catch (IOException error) {
+            return new Report(true, false, Collections.emptyMap(), "Network: " + error.getMessage());
+        }
+
+        if (!Counts.looksLikeMobileSite(html)) {
+            return new Report(true, false, Collections.emptyMap(),
+                    "Facebook answered with a page that is not the mobile site (login wall or error).");
+        }
+
+        Map<Counts.Kind, Integer> now = Counts.parse(html);
+        if (now.isEmpty()) {
+            return new Report(true, false, Collections.emptyMap(), "No counters on the page.");
+        }
+
+        if (alert) apply(context, now);
+        return new Report(true, true, now, "ok");
+    }
+
+    private static void apply(Context context, Map<Counts.Kind, Integer> now) {
+        SharedPreferences store = context.getSharedPreferences(STORE, Context.MODE_PRIVATE);
+        boolean primed = store.getBoolean("primed", false);
+
+        Map<Counts.Kind, Integer> before = new EnumMap<>(Counts.Kind.class);
+        for (Counts.Kind kind : Counts.Kind.values()) {
+            before.put(kind, store.getInt(kind.tab, 0));
+        }
+
+        // A tab with nothing unread carries no "N new" at all, so absence means
+        // zero here — not "unknown". "Unknown" was already handled above, by the
+        // check that the page was the mobile site at all.
+        Map<Counts.Kind, Integer> complete = new EnumMap<>(Counts.Kind.class);
+        for (Counts.Kind kind : Counts.Kind.values()) {
+            complete.put(kind, now.containsKey(kind) ? now.get(kind) : 0);
+        }
+
+        Map<Counts.Kind, Counts.Action> actions = Counts.decide(before, complete, primed);
+        for (Map.Entry<Counts.Kind, Counts.Action> entry : actions.entrySet()) {
+            Counts.Kind kind = entry.getKey();
+            switch (entry.getValue()) {
+                case NOTIFY:
+                    if (!appVisible) Alerts.post(context, kind, complete.get(kind));
+                    break;
+                case CLEAR:
+                    Alerts.cancel(context, kind);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        SharedPreferences.Editor editor = store.edit();
+        for (Map.Entry<Counts.Kind, Integer> entry : complete.entrySet()) {
+            editor.putInt(entry.getKey().tab, entry.getValue());
+        }
+        editor.putBoolean("primed", true);
+        editor.apply();
+    }
+
+    /**
+     * A GET with the login's cookies, following redirects only to Facebook's own
+     * https pages.
+     */
+    private static String fetch(String start, String cookies, String agent) throws IOException {
+        URL url = new URL(start);
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+            try {
+                connection.setInstanceFollowRedirects(false);
+                connection.setRequestProperty("Cookie", cookies);
+                connection.setRequestProperty("User-Agent", agent);
+                // The "new" in the tab labels is English in every locale; ask for it.
+                connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
+                connection.setRequestProperty("Upgrade-Insecure-Requests", "1");
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+
+                int code = connection.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = connection.getHeaderField("Location");
+                    if (location == null) return "";
+                    URL next = new URL(url, location);
+                    if (!isFacebookHttps(next)) {
+                        Log.w(TAG, "refusing to follow a redirect off Facebook: " + next.getHost());
+                        return "";
+                    }
+                    url = next;
+                    continue;
+                }
+                if (code != 200) return "";
+
+                StringBuilder body = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(connection.getInputStream(), "UTF-8"))) {
+                    char[] buffer = new char[8192];
+                    int read;
+                    while ((read = reader.read(buffer)) > 0) {
+                        body.append(buffer, 0, read);
+                        // The tab bar is near the top; no need to pull a whole feed.
+                        if (body.length() > 400_000) break;
+                    }
+                }
+                return body.toString();
+            } finally {
+                connection.disconnect();
+            }
+        }
+        return "";
+    }
+
+    static boolean isFacebookHttps(URL url) {
+        if (!"https".equals(url.getProtocol())) return false;
+        String host = url.getHost();
+        return "facebook.com".equals(host) || host.endsWith(".facebook.com");
+    }
+
+    private static String userAgent(Context context) {
+        try {
+            return WebSettings.getDefaultUserAgent(context);
+        } catch (RuntimeException error) {
+            // Without a WebView on this thread, a plain mobile Chrome identity
+            // still gets the mobile site.
+            return "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Chrome/140.0.0.0 Mobile Safari/537.36";
+        }
+    }
+}

@@ -22,6 +22,7 @@ import com.zahidiubat.zbook.BuildConfig;
 import com.zahidiubat.zbook.R;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.diagnostics.SelfTest;
+import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.web.Net;
 
 import java.util.List;
@@ -41,6 +42,7 @@ import java.util.List;
 public final class DiagnosticsActivity extends Activity {
 
     private LinearLayout resultsBox;
+    private TextView notifStatus;
     private Prefs prefs;
     private String lastReport = "";
 
@@ -89,6 +91,17 @@ public final class DiagnosticsActivity extends Activity {
         actions.addView(Ui.button(this, "Run again", Ui.ACCENT, this::runSelfTest), half);
         actions.addView(Ui.button(this, "Copy report", Ui.TEXT, this::copyReport), half);
         page.addView(actions);
+
+        page.addView(Ui.header(this, "Notifications"));
+        page.addView(Ui.text(this,
+                "Notification polling reads the unread counts out of the mobile site's tab bar with "
+                        + "the login's own cookies. Checking here changes nothing: no counters are "
+                        + "stored and no alerts are posted.",
+                12.5f, Ui.TEXT_DIM, false));
+        notifStatus = Ui.text(this, "Not checked yet.", 13.5f, Ui.TEXT, false);
+        notifStatus.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        page.addView(notifStatus);
+        page.addView(Ui.button(this, "Check notifications now", Ui.ACCENT, this::checkNotifications));
 
         page.addView(Ui.header(this, "Environment"));
         page.addView(environment());
@@ -181,6 +194,17 @@ public final class DiagnosticsActivity extends Activity {
         line.addView(Ui.text(this, value, 13.5f, Ui.TEXT, false));
         box.addView(line);
         box.addView(Ui.divider(this));
+    }
+
+    private void checkNotifications() {
+        notifStatus.setText("Checking…");
+        new Thread(() -> {
+            Poll.Report report = Poll.check(this, false);
+            String text = report.summary();
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) notifStatus.setText(text);
+            });
+        }, "zbook-diagnose").start();
     }
 
     private void copyReport() {

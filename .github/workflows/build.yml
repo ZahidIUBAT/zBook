@@ -76,11 +76,13 @@ jobs:
           echo "code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           echo "Building version ${NAME} (code ${{ github.run_number }})"
 
-      - name: Build signed release APK
+      - name: Unit tests and signed release APK
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace assembleRelease \
+          # testDebugUnitTest first: the polling logic is pure Java and fails in
+          # seconds if it is wrong, long before R8 runs.
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleRelease \
             -PzbookVersionName="${{ steps.version.outputs.name }}" \
             -PzbookVersionCode="${{ steps.version.outputs.version_code }}" \
             2>&1 | tee build-output.log

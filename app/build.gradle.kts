@@ -111,6 +111,9 @@ android {
 dependencies {
     implementation(libs.androidx.webkit)
 
+    // JVM tests: the polling decision logic, which needs no device.
+    testImplementation(libs.junit)
+
     // Only the smoke test uses these; they are not in the APK. The runner is
     // listed explicitly because ext:junit does not bring it: without it the test
     // APK has no AndroidJUnitRunner and the instrumentation dies on bind.

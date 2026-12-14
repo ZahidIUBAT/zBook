@@ -21,6 +21,7 @@ public final class Prefs {
     public static final String PINCH_ZOOM = "layout_pinch_zoom";
     public static final String OPEN_EXTERNAL = "layout_open_external";
     public static final String HIDDEN_TOTAL = "stats_hidden";
+    public static final String NOTIF_POLL = "notif_poll";
 
     private final SharedPreferences prefs;
 

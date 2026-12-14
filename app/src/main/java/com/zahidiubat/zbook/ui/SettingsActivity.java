@@ -1,6 +1,8 @@
 package com.zahidiubat.zbook.ui;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -14,6 +16,7 @@ import android.widget.Toast;
 import com.zahidiubat.zbook.R;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
+import com.zahidiubat.zbook.notify.Poll;
 
 /**
  * Settings, built from {@link Feature} so the screen cannot fall out of step
@@ -64,6 +67,10 @@ public final class SettingsActivity extends Activity {
         page.addView(toggle(Prefs.OPEN_EXTERNAL, getString(R.string.settings_open_external),
                 "A link to another site opens in your browser; a Facebook link stays here.", true));
 
+        page.addView(Ui.header(this, "Notifications"));
+        page.addView(notificationRow());
+        page.addView(Ui.divider(this));
+
         page.addView(Ui.header(this, getString(R.string.settings_section_calls)));
         page.addView(toggle(Prefs.KEEP_SCREEN_ON_CALLS, getString(R.string.settings_keep_screen),
                 "Keeps the screen awake while a call window is open.", true));
@@ -110,6 +117,27 @@ public final class SettingsActivity extends Activity {
         return Ui.toggleRow(this, feature.title, feature.description, prefs.feature(feature),
                 (CompoundButton button, boolean checked) -> {
                     prefs.setFeature(feature, checked);
+                    changed = true;
+                });
+    }
+
+    /**
+     * Enabling this has two side effects the generic row cannot express: the job
+     * has to be scheduled, and Android 13+ needs the notification permission.
+     */
+    private View notificationRow() {
+        return Ui.toggleRow(this,
+                getString(R.string.settings_notifications),
+                getString(R.string.settings_notifications_desc),
+                prefs.get(Prefs.NOTIF_POLL, true),
+                (CompoundButton button, boolean checked) -> {
+                    prefs.set(Prefs.NOTIF_POLL, checked);
+                    Poll.schedule(this, checked);
+                    if (checked && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(
+                                new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4200);
+                    }
                     changed = true;
                 });
     }

@@ -38,6 +38,7 @@ import com.zahidiubat.zbook.call.CallAudio;
 import com.zahidiubat.zbook.call.CallService;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
+import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.ui.SettingsActivity;
 import com.zahidiubat.zbook.ui.Ui;
 import com.zahidiubat.zbook.web.Host;
@@ -81,6 +82,9 @@ public final class MainActivity extends Activity implements Host {
     private static final int REQ_WEB_PERMISSION = 4102;
     private static final int REQ_NOTIFICATIONS = 4103;
 
+    /** Extra a poll's notification uses to say which page to open. */
+    public static final String EXTRA_OPEN_URL = "zbook_open_url";
+
     private Prefs prefs;
     private FrameLayout root;
     private FrameLayout pageHost;
@@ -120,8 +124,14 @@ public final class MainActivity extends Activity implements Host {
         installWebView(null);
         registerBackCallback();
 
+        // Notification polling: a job the system runs, plus a one-time ask for the
+        // permission Android 13+ needs before any of it can be seen.
+        Poll.schedule(this, prefs.get(Prefs.NOTIF_POLL, true));
+        ensureNotificationPermissionOnce();
+
         Intent intent = getIntent();
-        if (intent != null && intent.getData() != null) {
+        if (intent != null && (intent.getData() != null
+                || intent.getStringExtra(EXTRA_OPEN_URL) != null)) {
             loadIntent(intent);
         }
     }
@@ -129,10 +139,15 @@ public final class MainActivity extends Activity implements Host {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent != null && intent.getData() != null) loadIntent(intent);
+        if (intent != null) loadIntent(intent);
     }
 
     private void loadIntent(Intent intent) {
+        String fromNotification = intent.getStringExtra(EXTRA_OPEN_URL);
+        if (fromNotification != null && web != null) {
+            web.loadUrl(fromNotification);
+            return;
+        }
         Uri data = intent.getData();
         if (data == null) return;
         String url = data.toString();
@@ -148,6 +163,8 @@ public final class MainActivity extends Activity implements Host {
     @Override
     protected void onResume() {
         super.onResume();
+        // No alerts while the counts are on screen.
+        Poll.appVisible = true;
         if (web != null) web.onResume();
         if (settingsChanged()) applySettings();
     }
@@ -155,6 +172,7 @@ public final class MainActivity extends Activity implements Host {
     @Override
     protected void onPause() {
         super.onPause();
+        Poll.appVisible = false;
         // Pausing the WebView stops its media; a call must not stop when the
         // screen turns off, and the foreground service is what keeps it legal.
         if (web != null && !callActive) web.onPause();
@@ -412,6 +430,15 @@ public final class MainActivity extends Activity implements Host {
         layerIsCall = false;
         CallAudio.end(this);
         CallService.stop(this);
+    }
+
+    private void ensureNotificationPermissionOnce() {
+        if (!prefs.get(Prefs.NOTIF_POLL, true)) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) return;
+        if (prefs.get("asked_notifications", false)) return;
+        prefs.set("asked_notifications", true);
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
     }
 
     private void ensureNotificationPermission() {
