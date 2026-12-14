@@ -86,6 +86,8 @@ public final class PageProbe {
         try {
             Object value = new JSONTokener(raw).nextValue();
             return value == null ? "" : String.valueOf(value);
+        } catch (org.json.JSONException error) {
+            return raw;
         } catch (RuntimeException error) {
             return raw;
         }
