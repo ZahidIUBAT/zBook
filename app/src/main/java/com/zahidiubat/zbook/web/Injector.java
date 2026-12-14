@@ -36,12 +36,12 @@ public final class Injector {
      * <p>It was {@code "*"} — every page, including whatever a link dragged into
      * this WebView. Facebook and Messenger only; anything else is opened outside.
      */
-    private static final java.util.List<String> SCRIPTS_INTO =
-            java.util.Collections.unmodifiableList(java.util.Arrays.asList(
+    private static final java.util.Set<String> SCRIPTS_INTO =
+            java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(java.util.Arrays.asList(
                     "https://facebook.com",
                     "https://*.facebook.com",
                     "https://messenger.com",
-                    "https://*.messenger.com"));
+                    "https://*.messenger.com")));
     private static final String PREFIX = "window.zbook = {flags:";
     private static String script;
 
