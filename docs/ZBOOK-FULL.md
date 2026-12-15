@@ -1,6 +1,6 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.20.0 · **APK:** 217.6 KB (`zBook-0.20.0.apk`, 222 846 bytes) ·
+**Version:** 0.21.0 · **APK:** 220.4 KB (`zBook-0.21.0.apk`, 225 722 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
 dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
@@ -59,7 +59,7 @@ Reflection, no analytics, no network calls except Facebook's own.
 ## 2. The journey
 
 Versions are shipped, installed and verified on a real phone (Realme 2312DRA50C, Android 16,
-WebView 158) — not on an emulator. Every release has: 65 unit tests, 3 instrumented tests, a
+WebView 158) — not on an emulator. Every release has: 65 unit tests, 4 instrumented tests, a
 self-test that runs the actual blocker against a fixture in a WebView, and an APK published to
 GitHub Releases by CI.
 
@@ -337,7 +337,37 @@ that the live mobile site always exposes the video as a `<source>`. The fixture 
 no media page; these rules are verified against the URL shapes seen in the probes, not
 against the feed. The Diagnostics block exists because of exactly that gap.
 
-### 2.17 The standing user requirements, verbatim in spirit
+### 2.17 v0.21.0 — the long press that never fired
+
+"Doesn't show options. Nothing shows up." The sheet existed; the gesture that opens
+it did not reach the script on a phone.
+
+* **Capture phase.** The listeners were on `document` in the bubble phase. A page
+  that stops propagation in its own touch handlers — Facebook does — never lets the
+  event reach `document`, so the timer was never armed. Capture runs first and cannot
+  be stopped by a page.
+* **380 ms, not 520.** Chromium claims a long press at roughly half a second and
+  cancels the touch stream (`touchcancel`), which cleared the old timer a moment
+  before it expired. The timer now fires below that threshold.
+* **The context menu as a second trigger.** On Android the `contextmenu` event *is*
+  the long press; it now opens the sheet and suppresses the selection bar, so the two
+  no longer race for the same gesture.
+* **Every press is a new press.** A `pressHandled` flag was set on the first press
+  and never cleared, so only the first long press of a session did anything. That one
+  line may be the whole bug.
+* **Look inside the pressed element, not only up from it.** The mobile site's
+  `[data-mcomponent="Image"]` holds the real background one level below the box a
+  finger lands on.
+* **A press on media always answers.** Nothing usable found is now a sentence on the
+  screen instead of silence — and Diagnostics keeps the payload verbatim.
+
+Two new self-test rows (26 now): a photo rendered the way the mobile site renders one
+(a div with a background image and a `stp=…s600x600` URL) must be found by the save
+sheet's discovery, and a video with two files and a poster must report both files and
+`video: true`. The gesture itself still cannot be tested on a runner — no finger — but
+the half that silently returns nothing can.
+
+### 2.18 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -438,7 +468,7 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 ---
 
 ## 6. The source, file by file
-87 text files, exactly as they are in the repository at v0.20.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
+87 text files, exactly as they are in the repository at v0.21.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
 
 ### `LICENSE`
 
@@ -5177,7 +5207,12 @@ public final class MainActivity extends Activity implements Host {
             rows.add(new Sheet.Row(getString(R.string.media_open_browser),
                     () -> openExternal(postLink)));
         }
-        if (rows.isEmpty()) return;
+        if (rows.isEmpty()) {
+            // Silence is the worst answer a long press can give: say so, and say
+            // where the evidence is (Diagnostics keeps the payload verbatim).
+            Toast.makeText(this, R.string.media_nothing_found, Toast.LENGTH_LONG).show();
+            return;
+        }
         String title = who != null ? who : getString(video ? R.string.media_video : R.string.media_image);
         Sheet.show(this, title, rows);
     }
@@ -6101,6 +6136,40 @@ public final class SelfTest {
      * it works in a WebView that is not attached to a window. block.js marks what
      * it hides with the zbook-hidden class and an inline display:none.
      */
+    /**
+     * The save sheet's half of the self-test, in JavaScript.
+     *
+     * <p>The gesture cannot be tested from here — there is no finger — but the part
+     * that silently finds nothing when Facebook moves its markup can: the fixture
+     * holds a photo as the mobile site renders one (a div with a background image and
+     * a CDN URL that names its size) and a video with two files and a poster.
+     */
+    private static String mediaChecks() {
+        return """
+                var media=window.__zbookMediaPayload;
+                if(typeof media!=='function'){
+                  out.push({title:'The save sheet can ask the page what it found',pass:false,
+                            detail:'__zbookMediaPayload is missing'});
+                }else{
+                  var photoEl=document.getElementById('media-photo-image');
+                  var photo=photoEl?media(photoEl):null;
+                  var photoUrls=(photo&&photo.media)||[];
+                  out.push({title:'A long press on a photo finds the photo',
+                            pass:photoUrls.length>0,
+                            detail:photoEl?(photoUrls.length+' file(s)'
+                              +(photoUrls.length?', first '+String(photoUrls[0].u).slice(0,72):''))
+                              :'the fixture has no photo'});
+                  var videoEl=document.getElementById('media-video-player');
+                  var video=videoEl?media(videoEl):null;
+                  var videoUrls=(video&&video.media)||[];
+                  out.push({title:'A long press on a video finds its files',
+                            pass:!!(video&&video.video&&videoUrls.length>=2),
+                            detail:videoEl?(videoUrls.length+' file(s), video: '+(video&&video.video))
+                              :'the fixture has no video'});
+                }
+                """;
+    }
+
     private static String checkScript() {
         StringBuilder ids = new StringBuilder("[");
         for (int i = 0; i < EXPECTATIONS.length; i++) {
@@ -6136,6 +6205,11 @@ public final class SelfTest {
                 + "  out.push({title:specs[i].title,pass:h===want,"
                 + "            detail:(h?'hidden':'visible')+' (expected '+(want?'hidden':'visible')+')'+why});"
                 + "}"
+                // The save sheet's discovery, measured on the fixture's own media.
+                // A text block: this is JavaScript, and every quote that has to
+                // be escaped to live in a Java literal is a chance to break the
+                // build — which is exactly what happened once.
+                + mediaChecks()
                 + "return JSON.stringify(out);"
                 + "})()";
     }
@@ -11875,6 +11949,29 @@ public class UrlsTest {
     // The press itself, then up to fourteen ancestors: a tap on a picture's
     // wrapper is a tap on the picture, and a tap on a video's poster is a tap on
     // the video.
+    // The press lands on a wrapper as often as on the picture: the mobile site's
+    // <div data-mcomponent="Image"> holds the real background one level down. Look
+    // inside first, then climb.
+    if (el && el.querySelector && el.tagName !== 'IMG' && el.tagName !== 'VIDEO') {
+      var inner = el.querySelectorAll('img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]');
+      for (var k = 0; k < inner.length && k < 4; k++) {
+        var child = inner[k];
+        if (child.tagName === 'IMG') {
+          add(child.currentSrc || child.getAttribute('src'), false,
+              child.naturalWidth || 0, child.naturalHeight || 0);
+          addSrcset(child);
+        } else if (child.tagName === 'VIDEO') {
+          add(child.currentSrc || child.getAttribute('src'), true, 0, 0);
+          var childSources = child.querySelectorAll('source');
+          for (var c = 0; c < childSources.length; c++) {
+            add(childSources[c].getAttribute('src') || childSources[c].src, true, 0, 0);
+          }
+        }
+        var childLayers = backgroundUrls(child);
+        for (var d = 0; d < childLayers.length; d++) add(childLayers[d], false, 0, 0);
+      }
+    }
+
     var node = el;
     var videoNearby = null;
     for (var depth = 0; depth < 14 && node && node !== document.body; depth++) {
@@ -11948,15 +12045,16 @@ public class UrlsTest {
   var lastUnit = null;
 
   /**
-   * What a long press found, as one JSON message.
+   * What a long press found, as one object: the files, the stream addresses that are
+   * not files, the post's link and who wrote it.
    *
-   * <p>Everything the sheet needs, so the app never has to guess at Facebook's
-   * markup a second time: the files (with the size the page reported, when it did),
-   * the stream addresses that are not files, the post's link, and who wrote it. The
-   * same string is kept by the app for Diagnostics, so a phone that offers nothing
-   * to save can say what it saw instead of only that it failed.
+   * <p>Split out of {@link reportMedia} so it can be measured without a gesture: the
+   * self-test calls {@code window.__zbookMediaPayload(el)} on the fixture's own
+   * markup and asserts that a photo reports a photo. The gesture itself cannot be
+   * tested that way — but the discovery, which is the part that returns nothing when
+   * Facebook moves something, can.
    */
-  function reportMedia(el) {
+  function mediaPayload(el) {
     var media = mediaUnder(el);
     var link = '';
     try {
@@ -11964,12 +12062,9 @@ public class UrlsTest {
       if (anchor) link = anchor.href;
     } catch (e) { /* no link is fine */ }
     var ctx = postContext(el);
-    lastUnit = ctx.unit;
 
     var files = (media && media.files) || [];
     var streams = (media && media.streams) || [];
-    if (!files.length && !streams.length && !ctx.profile && !link) return;
-
     var video = false;
     var list = [];
     for (var i = 0; i < files.length && i < 12; i++) {
@@ -11979,26 +12074,92 @@ public class UrlsTest {
     var stream = '';
     for (var j = 0; j < streams.length && !stream; j++) stream = streams[j].url;
 
+    // Was the finger on media at all? A press inside a picture or a player that
+    // found nothing savable still deserves an answer ("no file here"), and a press
+    // on a paragraph of text does not deserve a menu.
+    var mediaish = false;
+    try {
+      mediaish = !!(el.closest && el.closest(
+          'img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]'));
+    } catch (e) { /* no closest: fall back to what was found */ }
+    if (!mediaish) mediaish = list.length > 0 || stream !== '';
+
+    return {
+      unit: ctx.unit,
+      payload: {
+        mediaish: mediaish,
+        video: video,
+        link: link || '',
+        profile: ctx.profile || '',
+        name: ctx.name || '',
+        stream: stream,
+        media: list
+      }
+    };
+  }
+
+  function reportMedia(el) {
+    var built = mediaPayload(el);
+    lastUnit = built.unit;
+    var payload = built.payload;
+    // A press on media always gets an answer, even when the answer is "this one
+    // cannot be saved". A press on text stays silent, so selection still works.
+    if (!payload.mediaish && !payload.profile && !payload.link) return;
+    // The last thing the page found, for the Diagnostics screen: a phone whose
+    // sheet offers nothing can say what it saw instead of only that it failed.
+    window.__zbookLastMedia = payload;
     try {
       if (window.zbookBridge && window.zbookBridge.mediaCandidates) {
-        window.zbookBridge.mediaCandidates(JSON.stringify({
-          video: video,
-          link: link || '',
-          profile: ctx.profile || '',
-          name: ctx.name || '',
-          stream: stream,
-          media: list
-        }));
+        window.zbookBridge.mediaCandidates(JSON.stringify(payload));
       }
     } catch (e) { /* the bridge is optional */ }
   }
 
-  function cancelPress() {
-    if (pressTimer) {
-      clearTimeout(pressTimer);
-      pressTimer = null;
+  /**
+   * The payload for an element, for the self-test and for the app when it wants to
+   * ask again. Never sends anything.
+   */
+  window.__zbookMediaPayload = function (el) {
+    try {
+      return mediaPayload(el).payload;
+    } catch (e) {
+      return null;
     }
-    pressOrigin = null;
+  };
+
+  /**
+   * The long press, three times over.
+   *
+   * <p>The first version listened for {@code touchstart} in the bubble phase with a
+   * 520 ms timer and never fired on a phone. Two reasons, both invisible in an
+   * emulator: Chromium claims a long press at roughly 500 ms and cancels the touch
+   * stream, so the timer was cleared just before it expired; and a page that stops
+   * propagation on its own touch handlers never lets the event reach {@code document}
+   * at all. So: capture phase (nothing can stop it), a timer below the system's
+   * threshold, and the {@code contextmenu} event — which is exactly "long press" on
+   * Android — as a second trigger, with its default suppressed so the selection menu
+   * does not appear on top of our sheet.
+   */
+  var PRESS_MS = 380;
+  var pressHandled = false;
+
+  function pressed(el) {
+    if (pressHandled) return;
+    pressHandled = true;
+    reportMedia(el);
+  }
+
+  function pendingPress(el) {
+    if (!el) return;
+    cancelPress();
+    // A new press is a new press: without this the second long press of a session
+    // was ignored, because the first one had already marked itself handled.
+    pressHandled = false;
+    pressOrigin = { x: 0, y: 0 };
+    pressTimer = setTimeout(function () {
+      pressTimer = null;
+      pressed(el);
+    }, PRESS_MS);
   }
 
   document.addEventListener('touchstart', function (event) {
@@ -12009,14 +12170,10 @@ public class UrlsTest {
       return;
     }
     if (!event.touches || event.touches.length !== 1) return;
-    var target = event.target;
-    pressOrigin = { x: event.touches[0].clientX, y: event.touches[0].clientY };
-    if (pressTimer) clearTimeout(pressTimer);
-    pressTimer = setTimeout(function () {
-      pressTimer = null;
-      reportMedia(target);
-    }, 520);
-  }, { passive: true });
+    var origin = event.touches[0];
+    pressOrigin = { x: origin.clientX, y: origin.clientY };
+    pendingPress(event.target);
+  }, { passive: true, capture: true });
 
   document.addEventListener('touchmove', function (event) {
     if (!pressTimer || !pressOrigin || !event.touches || !event.touches.length) return;
@@ -12024,11 +12181,27 @@ public class UrlsTest {
     var dy = event.touches[0].clientY - pressOrigin.y;
     // 10 px: a scroll, not a press.
     if (dx * dx + dy * dy > 100) cancelPress();
-  }, { passive: true });
+  }, { passive: true, capture: true });
 
   ['touchend', 'touchcancel'].forEach(function (name) {
-    document.addEventListener(name, cancelPress, { passive: true });
+    document.addEventListener(name, cancelPress, { passive: true, capture: true });
   });
+
+  // Chromium's own long press. Preventing the default is what stops the text
+  // selection handle and the "copy / share" bar from covering the sheet.
+  document.addEventListener('contextmenu', function (event) {
+    if (!event.target) return;
+    event.preventDefault();
+    pressed(event.target);
+  }, { capture: true });
+
+  // A mouse (a tablet, or a desktop-mode window) holds the button instead.
+  document.addEventListener('mousedown', function (event) {
+    if (event.button !== 0 || !event.target) return;
+    pressHandled = false;
+    pendingPress(event.target);
+  }, { capture: true });
+  document.addEventListener('mouseup', cancelPress, { capture: true });
 
   function start() {
     if (running) return;
@@ -12355,6 +12528,28 @@ public class UrlsTest {
         <div><video src=""></video></div>
     </div>
 
+    <!-- A photo the way the mobile site renders one: a div with a background, and a
+         CDN URL that names the size it was rendered at. The save sheet has to find
+         this, and the app has to be able to ask for the bigger one. -->
+    <div id="media-photo" role="article" aria-posinset="11" data-tracking-duration-id="p11">
+        <div><a href="/photo.author"><span>Photo Author</span></a></div>
+        <div id="media-photo-box" data-mcomponent="MContainer" style="height:240px; width:330px;">
+            <div id="media-photo-image" data-mcomponent="Image"
+                 style="height:240px; width:330px;
+                        background-image: url('https://scontent.xx.fbcdn.net/v/t1/photo_n.jpg?stp=dst-jpg_s600x600&amp;oh=1&amp;oe=2');"></div>
+        </div>
+    </div>
+
+    <!-- A video with two files and a poster: the menu must offer the video first. -->
+    <div id="media-video" role="article" aria-posinset="12" data-tracking-duration-id="p12">
+        <div><a href="/video.author"><span>Video Author</span></a></div>
+        <video id="media-video-player" poster="https://scontent.xx.fbcdn.net/v/t15/poster.jpg"
+               style="height:200px; width:330px;">
+            <source src="https://video.xx.fbcdn.net/v/hd.mp4" type="video/mp4">
+            <source src="https://video.xx.fbcdn.net/v/sd.mp4" type="video/mp4">
+        </video>
+    </div>
+
     <!-- The "Open app" bar the mobile site pins to the bottom of the screen. -->
     <div id="app-promo" style="position: fixed; bottom: 0; left: 0; right: 0;">
         <a href="intent://app#Intent;package=com.facebook.katana;end"><span>Open app</span></a>
@@ -12636,6 +12831,7 @@ public class UrlsTest {
     <string name="restore_pages_done">Restored. The feed reloads when you go back.</string>
     <string name="media_copy_stream">Copy stream address (cannot be saved as one file)</string>
     <string name="media_copy_address">Copy media address</string>
+    <string name="media_nothing_found">Nothing under the finger to save. Try holding a photo or a video — Diagnostics keeps what the page reported.</string>
     <string name="media_copy_link">Copy link</string>
     <string name="media_share_link">Share post</string>
     <string name="media_open_browser">Open in browser</string>
@@ -13173,10 +13369,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.20.0** carries exactly one
-  asset, `zBook-0.20.0.apk`, **217.6 KB** (222 846 bytes); 65 unit tests and
-  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.19.0
-  (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
+* `Build and release APK` completed green. Release **v0.21.0** carries exactly one
+  asset, `zBook-0.21.0.apk`, **220.4 KB** (225 722 bytes); 65 unit tests and
+  twenty-six self-test rows, all green on an Android 14 emulator. Earlier: v0.20.0
+  (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
@@ -13956,7 +14152,48 @@ last long press verbatim — a phone that offers nothing to save can say what it
 
 ---
 
-## 22. Sources
+## 22. v0.21.0 — the gesture, not the menu
+
+"Doesn't show options. Nothing shows up." v0.20.0 built the menu; this release is the
+answer to why it never appeared.
+
+**Five defects, one of which was probably the whole thing.**
+
+* **Bubble phase.** The touch listeners sat on `document` and waited for the event to
+  bubble. Facebook stops propagation in its own touch handlers, so on a phone the
+  event never arrived and the timer was never armed. They are capture-phase now,
+  which runs before any page handler and cannot be stopped by one.
+* **520 ms.** Chromium claims a long press at about half a second and cancels the
+  touch stream. The old timer expired *after* the `touchcancel` that cleared it. It is
+  380 ms now.
+* **Two triggers instead of one.** The `contextmenu` event is what a long press
+  actually raises on Android; it now opens the sheet and suppresses the selection
+  bar, and the two paths share a "already answered" flag so the sheet cannot open
+  twice.
+* **`pressHandled` was never reset.** The first long press of a session worked and
+  every press after it was ignored. One missing line.
+* **The picture is inside the box the finger lands on.** The mobile site's
+  `[data-mcomponent="Image"]` holds the background one level down; the search now
+  looks inside the pressed element before climbing out of it.
+
+**And when it still finds nothing**, an empty menu became one sentence on screen
+("Nothing under the finger to save… try holding a photo or a video") instead of
+nothing at all, with the payload kept in Diagnostics for the next report.
+
+**Measured:** 225 722 bytes (220.4 KB), up 2 876 from v0.20.0. 26 self-test rows
+(was 24): the save sheet's discovery is now measured against a photo rendered the way
+the mobile site renders one — a div with a background image and a `stp=…s600x600`
+URL — and a video with two files and a poster. 65 unit tests unchanged; both CI jobs
+green.
+
+**Not proven by CI:** whether a real finger on a real feed now opens the sheet.
+Emulators can dispatch synthetic events but not the system's own long-press claim,
+which is the exact interaction that was broken. That is why the failure now produces
+a message and a Diagnostics record instead of silence.
+
+---
+
+## 23. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

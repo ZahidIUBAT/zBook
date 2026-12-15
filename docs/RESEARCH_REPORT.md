@@ -272,10 +272,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.20.0** carries exactly one
-  asset, `zBook-0.20.0.apk`, **217.6 KB** (222 846 bytes); 65 unit tests and
-  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.19.0
-  (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
+* `Build and release APK` completed green. Release **v0.21.0** carries exactly one
+  asset, `zBook-0.21.0.apk`, **220.4 KB** (225 722 bytes); 65 unit tests and
+  twenty-six self-test rows, all green on an Android 14 emulator. Earlier: v0.20.0
+  (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
@@ -1055,7 +1055,48 @@ last long press verbatim — a phone that offers nothing to save can say what it
 
 ---
 
-## 22. Sources
+## 22. v0.21.0 — the gesture, not the menu
+
+"Doesn't show options. Nothing shows up." v0.20.0 built the menu; this release is the
+answer to why it never appeared.
+
+**Five defects, one of which was probably the whole thing.**
+
+* **Bubble phase.** The touch listeners sat on `document` and waited for the event to
+  bubble. Facebook stops propagation in its own touch handlers, so on a phone the
+  event never arrived and the timer was never armed. They are capture-phase now,
+  which runs before any page handler and cannot be stopped by one.
+* **520 ms.** Chromium claims a long press at about half a second and cancels the
+  touch stream. The old timer expired *after* the `touchcancel` that cleared it. It is
+  380 ms now.
+* **Two triggers instead of one.** The `contextmenu` event is what a long press
+  actually raises on Android; it now opens the sheet and suppresses the selection
+  bar, and the two paths share a "already answered" flag so the sheet cannot open
+  twice.
+* **`pressHandled` was never reset.** The first long press of a session worked and
+  every press after it was ignored. One missing line.
+* **The picture is inside the box the finger lands on.** The mobile site's
+  `[data-mcomponent="Image"]` holds the background one level down; the search now
+  looks inside the pressed element before climbing out of it.
+
+**And when it still finds nothing**, an empty menu became one sentence on screen
+("Nothing under the finger to save… try holding a photo or a video") instead of
+nothing at all, with the payload kept in Diagnostics for the next report.
+
+**Measured:** 225 722 bytes (220.4 KB), up 2 876 from v0.20.0. 26 self-test rows
+(was 24): the save sheet's discovery is now measured against a photo rendered the way
+the mobile site renders one — a div with a background image and a `stp=…s600x600`
+URL — and a video with two files and a poster. 65 unit tests unchanged; both CI jobs
+green.
+
+**Not proven by CI:** whether a real finger on a real feed now opens the sheet.
+Emulators can dispatch synthetic events but not the system's own long-press claim,
+which is the exact interaction that was broken. That is why the failure now produces
+a message and a Diagnostics record instead of silence.
+
+---
+
+## 23. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
