@@ -1,13 +1,13 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.19.0 · **APK:** 212.4 KB (`zBook-0.19.0.apk`, 217 494 bytes) ·
+**Version:** 0.20.0 · **APK:** 217.6 KB (`zBook-0.20.0.apk`, 222 846 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
 dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
 
 This single file contains (a) what the app is, (b) how it got here, release by release,
 (c) how it is built, (d) every trap that cost a release, and (e) the complete source of all
-83 text files. It is written to be pasted into another AI as the whole working context of
+87 text files. It is written to be pasted into another AI as the whole working context of
 the project.
 
 > **If you are an AI reading this to continue the work:** read §2.10 (the honest state) and §4
@@ -59,7 +59,7 @@ Reflection, no analytics, no network calls except Facebook's own.
 ## 2. The journey
 
 Versions are shipped, installed and verified on a real phone (Realme 2312DRA50C, Android 16,
-WebView 158) — not on an emulator. Every release has: 51 unit tests, 3 instrumented tests, a
+WebView 158) — not on an emulator. Every release has: 65 unit tests, 3 instrumented tests, a
 self-test that runs the actual blocker against a fixture in a WebView, and an APK published to
 GitHub Releases by CI.
 
@@ -299,7 +299,45 @@ unrelated file, and a manual install.
 switch. The check, the parsing and the version rule are covered; the two screens
 Android owns can only be exercised on a phone.
 
-### 2.16 The standing user requirements, verbatim in spirit
+### 2.16 v0.20.0 — the save sheet lists options, largest first
+
+"Desperately need media download feature. At the highest possible quality. It should
+give me options to save." The long press existed; what it offered was one guess.
+
+* **Every address around the press, not one.** The page now reports the `<img>` (and
+  its `srcset` entries), the `<video>` and each of its `<source>` files, the poster,
+  every layered `url()` in a computed background — which is what the mobile site's
+  `[data-mcomponent="Image"]` actually is — and the video anywhere in the same post
+  when the finger landed on its poster.
+* **The largest the CDN serves, asked for explicitly.** `?stp=dst-jpg_s600x600` means
+  "give me this picture at 600 pixels", so saving that URL saves a thumbnail. The
+  same URL with `s2048x2048` is offered as its own line, with orientation preserved
+  (`s960x540` becomes `s2048x1152`, not a square).
+* **The menu says what each line is:** "Save video · 1280 × 720", "Save photo · 2048
+  × 2048", "Save photo · largest the CDN serves". Videos lead; then the biggest.
+* **The save falls through the list.** A CDN that refuses the larger size answers
+  404; the next address on the same menu is tried, so a save degrades to the rendered
+  copy instead of failing.
+* **Nothing unsavable is offered as a file:** a blob, a `data:` URL, a DASH manifest
+  and an HLS playlist are dropped from the save lines and kept only as "copy stream
+  address".
+* **The sheet also offers:** copy media address, copy post link, share post, open in
+  browser — and, as before, hide this post and silence this page.
+* **Diagnostics shows the last long press verbatim**, so a phone that offers nothing
+  can say what it saw instead of only that it failed.
+
+Two of these are unit-tested to death because they are string operations that fail
+quietly: the URL rewrite (six tests, including the fractional crop prefix
+`stp=c0.5000x0.5000f_dst-jpg_p960x960`, which must not be mistaken for a size) and the
+menu builder (eight tests: ordering, labels, dedupe, the five-line cap, and that an
+unusable press produces an empty menu rather than a crash). Unit tests are now 65.
+
+**Not proven by CI:** that Facebook's CDN honours `s2048x2048` for every file, and
+that the live mobile site always exposes the video as a `<source>`. The fixture has
+no media page; these rules are verified against the URL shapes seen in the probes, not
+against the feed. The Diagnostics block exists because of exactly that gap.
+
+### 2.17 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -324,7 +362,7 @@ MainActivity ─────────────── the only Activity: na
 │   ├── PageProbe           the live-page probe (Diagnostics)
 │   └── PageHealth          did the page load at all? blank-page detection
 ├── data/Prefs              every switch and every hidden page, in one place
-├── media/                  MediaSaver (cookies, redirects, MediaStore), MediaName, Playback
+├── media/                  MediaSaver, MediaChoices (what the sheet offers), MediaUrl (sizes), MediaName, Playback
 ├── notify/Poll             notification count via the mobile endpoint
 ├── ui/                     Sheet (bottom sheet), SettingsActivity, DiagnosticsActivity, Ui (dp/text/button)
 ├── diagnostics/SelfTest    runs block.js against assets/selftest/fixture.html in a real WebView
@@ -400,7 +438,7 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 ---
 
 ## 6. The source, file by file
-83 text files, exactly as they are in the repository at v0.19.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
+87 text files, exactly as they are in the repository at v0.20.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
 
 ### `LICENSE`
 
@@ -2085,6 +2123,295 @@ tasks.withType(org.gradle.api.tasks.testing.Test::class.java).configureEach {
 }
 ```
 
+### `app/src/main/java/com/zahidiubat/zbook/media/MediaChoices.java`
+
+```java
+package com.zahidiubat.zbook.media;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * What the save sheet offers, in the order a person would want it.
+ *
+ * <p>The complaint that produced this class: "it should give me options to save".
+ * A long press used to offer one guess — "Save image" — built from whichever URL
+ * happened to be under the finger, usually the thumbnail the page rendered. This
+ * turns everything the page can see into a short, labelled, ordered menu: the full
+ * size first, then what was rendered, then the original as a fallback, and a video
+ * with whichever files the player actually listed.
+ *
+ * <p>Pure Java and free of Android types so the ordering and the labels — the parts
+ * that can be wrong without anything crashing — are unit-tested.
+ */
+public final class MediaChoices {
+
+    /** One address the page offered, before anything is decided about it. */
+    public static final class Raw {
+        public final String url;
+        public final boolean video;
+        /** From the page when it knew (naturalWidth, a srcset width); 0 otherwise. */
+        public final int width;
+        public final int height;
+        /** True for a URL this app generated at full size, not one the page had. */
+        public final boolean fullSize;
+
+        public Raw(String url, boolean video, int width, int height, boolean fullSize) {
+            this.url = url;
+            this.video = video;
+            this.width = width;
+            this.height = height;
+            this.fullSize = fullSize;
+        }
+
+        public static Raw of(String url, boolean video) {
+            return new Raw(url, video, 0, 0, false);
+        }
+    }
+
+    /** One line in the sheet. */
+    public static final class Choice {
+        public final String url;
+        public final boolean video;
+        public final String label;
+        /** Bigger is better; only used for ordering. */
+        final long score;
+
+        Choice(String url, boolean video, String label, long score) {
+            this.url = url;
+            this.video = video;
+            this.label = label;
+            this.score = score;
+        }
+
+        @Override
+        public String toString() {
+            return label + " " + url;
+        }
+    }
+
+    /** Five is a menu. Twelve is a research project. */
+    static final int MAX_CHOICES = 5;
+
+    private MediaChoices() {
+    }
+
+    /**
+     * Deduplicates, drops what cannot be saved as one file, orders (videos, then
+     * largest), and labels.
+     *
+     * <p>A manifest ({@code .mpd}, {@code .m3u8}) and a blob are not files: saving
+     * one writes a few kilobytes of text into the gallery named {@code .mp4}. They
+     * are still worth <em>offering</em> as a copied address, which the caller does
+     * from the raw list — this method's job is only the files.
+     */
+    public static List<Choice> build(List<Raw> raws) {
+        Map<String, Raw> unique = new LinkedHashMap<>();
+        for (Raw raw : raws) {
+            if (raw == null || raw.url == null) continue;
+            String url = raw.url.trim();
+            if (!savable(url)) continue;
+            Raw existing = unique.get(url);
+            if (existing == null) {
+                unique.put(url, new Raw(url, raw.video, raw.width, raw.height, raw.fullSize));
+            } else if (raw.width * raw.height > existing.width * existing.height) {
+                // The same file seen twice, once with a size attached: keep the size.
+                unique.put(url, new Raw(url, raw.video, raw.width, raw.height, raw.fullSize));
+            }
+        }
+
+        List<Choice> choices = new ArrayList<>();
+        for (Raw raw : unique.values()) {
+            choices.add(new Choice(raw.url, raw.video, label(raw), score(raw)));
+        }
+        // Videos first, then bigger first. A post that has a video also has its
+        // poster as an image, and the poster is not what the person held the finger
+        // on; comparing a 1280x720 video to a 600x600 poster by pixel count would
+        // put the poster on top, which is the bug this line fixes.
+        choices.sort((one, other) -> {
+            if (one.video != other.video) return one.video ? -1 : 1;
+            return Long.compare(other.score, one.score);
+        });
+
+        // Two labels that say the same thing are a menu with two identical lines,
+        // which reads as a bug. Keep the first (highest scoring) of each label.
+        Map<String, Choice> byLabel = new LinkedHashMap<>();
+        for (Choice choice : choices) {
+            byLabel.putIfAbsent(choice.label, choice);
+        }
+        List<Choice> result = new ArrayList<>(byLabel.values());
+        return result.size() > MAX_CHOICES ? new ArrayList<>(result.subList(0, MAX_CHOICES)) : result;
+    }
+
+    /**
+     * True when this address can become one file in the gallery.
+     *
+     * <p>Mirrors {@code savable()} in {@code block.js}: the page decides what to
+     * offer, this decides what to promise. A blob or a data URL has no bytes to
+     * fetch; a DASH or HLS manifest is a directory of fragments, not a video.
+     */
+    public static boolean savable(String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("blob:") || lower.startsWith("data:")) return false;
+        // https only: the downloader refuses anything else, and a menu line that
+        // always fails is worse than no line.
+        if (!lower.startsWith("https://")) return false;
+        if (lower.matches(".*\\.(mpd|m3u8)(\\?|$).*")) return false;
+        return !lower.contains("/dash");
+    }
+
+    /** "Save photo · 2048 × 2048", "Save video", "Save photo · full size". */
+    static String label(Raw raw) {
+        String kind = raw.video ? "Save video" : "Save photo";
+        int width = raw.width;
+        int height = raw.height;
+        if (width <= 0 || height <= 0) {
+            int[] fromUrl = MediaUrl.size(raw.url);
+            width = fromUrl[0];
+            height = fromUrl[1];
+        }
+        if (width > 0 && height > 0 && Math.max(width, height) > 0) {
+            // The full-size URL is a request, not a measurement: labelling it with
+            // the number that was asked for would be a claim the file may not meet.
+            if (raw.fullSize) return kind + " · largest the CDN serves";
+            return kind + " · " + width + " × " + height;
+        }
+        return raw.fullSize ? kind + " · largest the CDN serves" : kind;
+    }
+
+    static long score(Raw raw) {
+        long pixels = (long) raw.width * raw.height;
+        if (pixels <= 0) pixels = MediaUrl.pixels(raw.url);
+        // A generated full-size URL cannot be measured before it is fetched, so it
+        // sorts above the measured thumbnail it was derived from but below a
+        // measured candidate that is already big.
+        if (raw.fullSize) return Math.max(pixels, (long) MediaUrl.FULL * MediaUrl.FULL);
+        // A video has no size in its URL; put it above an unmeasured image and let
+        // the sheet's own order (one video per post) do the rest.
+        if (raw.video && pixels <= 0) return 1;
+        return pixels;
+    }
+}
+```
+
+### `app/src/main/java/com/zahidiubat/zbook/media/MediaUrl.java`
+
+```java
+package com.zahidiubat.zbook.media;
+
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Facebook's CDN URLs, and the size they are asking for.
+ *
+ * <p>The mobile site does not link to a file, it links to a <em>rendering</em> of
+ * one: {@code ?stp=dst-jpg_s600x600} is "give me this picture at 600 pixels". The
+ * file behind it is usually far larger, and the same URL with a bigger size serves
+ * the bigger file. Saving the URL the page rendered is therefore how "download
+ * media" quietly produces a thumbnail — the exact complaint this class exists to
+ * end.
+ *
+ * <p>Everything here is a string operation on a URL, which is why it is plain Java
+ * with unit tests. It never promises that the CDN will serve the larger size; it
+ * asks, and {@link MediaChoices} keeps the original as the fallback.
+ */
+public final class MediaUrl {
+
+    /** The largest size Facebook's own web client asks for. */
+    public static final int FULL = 2048;
+
+    /**
+     * A size token: one letter, then two to four digits either side of an "x".
+     *
+     * <p>Facebook writes them three ways — {@code s600x600} in {@code stp},
+     * {@code p1080x1080} for portrait crops, and {@code /s600x600/} as a path
+     * segment — and the letter matters: rewriting {@code p} to {@code s} changes a
+     * crop into a fit.
+     */
+    private static final Pattern SIZE_TOKEN =
+            Pattern.compile("(?<![0-9a-zA-Z])([spc])(\\d{2,4})x(\\d{2,4})(?![0-9])");
+
+    private MediaUrl() {
+    }
+
+    /** True for the hosts this app is willing to rewrite or label. */
+    public static boolean isFacebookMedia(String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase(Locale.ROOT);
+        return lower.contains("fbcdn.net") || lower.contains("fbsbx.com")
+                || lower.contains("facebook.com");
+    }
+
+    /**
+     * The same file asked for at {@link #FULL} pixels, or the URL unchanged when
+     * there is no size token to raise (already full size, or not a Facebook CDN).
+     */
+    public static String fullSize(String url) {
+        if (url == null || url.isEmpty() || !isFacebookMedia(url)) return url;
+        Matcher matcher = SIZE_TOKEN.matcher(url);
+        if (!matcher.find()) return url;
+        StringBuffer out = new StringBuffer();
+        do {
+            int width = parse(matcher.group(2));
+            int height = parse(matcher.group(3));
+            // Orientation survives: a 16:9 crop stays 16:9 at the largest side the
+            // CDN serves, instead of silently turning square.
+            int newWidth = width;
+            int newHeight = height;
+            if (width > 0 && height > 0) {
+                if (width >= height) {
+                    newWidth = FULL;
+                    newHeight = Math.max(1, Math.round(height * (FULL / (float) width)));
+                } else {
+                    newHeight = FULL;
+                    newWidth = Math.max(1, Math.round(width * (FULL / (float) height)));
+                }
+            }
+            // Every match appends, even an unchanged one: skipping the call would
+            // drop that stretch of the URL from the result.
+            matcher.appendReplacement(out, Matcher.quoteReplacement(
+                    matcher.group(1) + newWidth + "x" + newHeight));
+        } while (matcher.find());
+        matcher.appendTail(out);
+        return out.toString();
+    }
+
+    /**
+     * The size the URL asks for, as {width, height}, or {0, 0} when it does not say.
+     *
+     * <p>Used for the label in the sheet ("Save photo · 600 × 600") and for putting
+     * the biggest candidate first: a person choosing what to save should see which
+     * one is the big one.
+     */
+    public static int[] size(String url) {
+        if (url == null) return new int[]{0, 0};
+        Matcher matcher = SIZE_TOKEN.matcher(url);
+        if (!matcher.find()) return new int[]{0, 0};
+        return new int[]{parse(matcher.group(2)), parse(matcher.group(3))};
+    }
+
+    /** Pixels in the URL's size token: the sort key when nothing else is known. */
+    public static long pixels(String url) {
+        int[] size = size(url);
+        return (long) size[0] * size[1];
+    }
+
+    private static int parse(String digits) {
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException impossible) {
+            return 0;
+        }
+    }
+}
+```
+
 ### `app/src/main/java/com/zahidiubat/zbook/update/UpdateInstallReceiver.java`
 
 ```java
@@ -2726,6 +3053,218 @@ public final class Version {
         if (suffix.isEmpty()) return false;
         // A numeric suffix is build metadata ("1.0.0-2"), not a pre-release.
         return !suffix.chars().allMatch(Character::isDigit);
+    }
+}
+```
+
+### `app/src/test/java/com/zahidiubat/zbook/media/MediaChoicesTest.java`
+
+```java
+package com.zahidiubat.zbook.media;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * The menu half of "it should give me options to save".
+ *
+ * <p>What is tested here is the part that can be wrong without an exception: which
+ * candidate comes first, what each line is called, and that a list of addresses a
+ * page offered never turns into a line that cannot possibly work.
+ */
+public class MediaChoicesTest {
+
+    private static final String THUMB =
+            "https://scontent.xx.fbcdn.net/v/t39.30808-6/1_n.jpg?stp=dst-jpg_s600x600&oh=1&oe=2";
+    private static final String POSTER = "https://scontent.xx.fbcdn.net/v/t15/p720x720/poster.jpg";
+
+    @Test
+    public void theLargestIsOfferedFirst() {
+        List<MediaChoices.Raw> raws = new ArrayList<>();
+        raws.add(new MediaChoices.Raw(THUMB, false, 0, 0, false));
+        raws.add(new MediaChoices.Raw(MediaUrl.fullSize(THUMB), false, 0, 0, true));
+
+        List<MediaChoices.Choice> choices = MediaChoices.build(raws);
+        assertEquals(2, choices.size());
+        assertEquals(MediaUrl.fullSize(THUMB), choices.get(0).url);
+        assertTrue(choices.get(0).label.contains("largest the CDN serves"));
+        assertTrue(choices.get(1).label.contains("600"));
+    }
+
+    @Test
+    public void whatThePageMeasuredBeatsWhatTheUrlClaims() {
+        // The page said 1080x1080 for the poster; the other URL only says 600x600
+        // in its own parameters. What was measured is what the person sees.
+        List<MediaChoices.Raw> raws = new ArrayList<>();
+        raws.add(new MediaChoices.Raw(
+                "https://scontent.xx.fbcdn.net/v/b.jpg?stp=dst-jpg_s600x600", false, 0, 0, false));
+        raws.add(new MediaChoices.Raw(POSTER, false, 1080, 1080, false));
+
+        List<MediaChoices.Choice> choices = MediaChoices.build(raws);
+        assertEquals(POSTER, choices.get(0).url);
+        assertEquals("Save photo \u00b7 1080 \u00d7 1080", choices.get(0).label);
+    }
+
+    @Test
+    public void filesThatCannotBeSavedAreNotOffered() {
+        List<MediaChoices.Raw> raws = Arrays.asList(
+                new MediaChoices.Raw("blob:https://www.facebook.com/1234", true, 0, 0, false),
+                new MediaChoices.Raw("data:image/png;base64,AAAA", false, 0, 0, false),
+                new MediaChoices.Raw("https://video.xx.fbcdn.net/x/manifest.mpd?bytestart=0", true, 0, 0, false),
+                new MediaChoices.Raw("https://video.xx.fbcdn.net/x/playlist.m3u8", true, 0, 0, false),
+                new MediaChoices.Raw("https://video.xx.fbcdn.net/dash/thing.mp4", true, 0, 0, false),
+                new MediaChoices.Raw("http://scontent.xx.fbcdn.net/plain.jpg", false, 0, 0, false),
+                new MediaChoices.Raw(THUMB, false, 0, 0, false));
+        List<MediaChoices.Choice> choices = MediaChoices.build(raws);
+        assertEquals(1, choices.size());
+        assertEquals(THUMB, choices.get(0).url);
+    }
+
+    @Test
+    public void theSameAddressTwiceIsOneLine() {
+        List<MediaChoices.Raw> raws = Arrays.asList(
+                new MediaChoices.Raw(THUMB, false, 0, 0, false),
+                new MediaChoices.Raw(THUMB, false, 600, 600, false));
+        List<MediaChoices.Choice> choices = MediaChoices.build(raws);
+        assertEquals(1, choices.size());
+        // The size that arrived with the second copy is kept for the label.
+        assertEquals("Save photo \u00b7 600 \u00d7 600", choices.get(0).label);
+    }
+
+    @Test
+    public void videosAreLabelledAsVideosAndOrderedBySize() {
+        List<MediaChoices.Raw> raws = Arrays.asList(
+                new MediaChoices.Raw("https://video.xx.fbcdn.net/v/sd.mp4", true, 640, 360, false),
+                new MediaChoices.Raw("https://video.xx.fbcdn.net/v/hd.mp4", true, 1280, 720, false),
+                new MediaChoices.Raw(THUMB, false, 0, 0, false));
+        List<MediaChoices.Choice> choices = MediaChoices.build(raws);
+        // Videos first: the photo here is the video's poster, and pixel count alone
+        // would put a 600x600 poster above a 640x360 stream.
+        assertEquals("https://video.xx.fbcdn.net/v/hd.mp4", choices.get(0).url);
+        assertEquals("Save video \u00b7 1280 \u00d7 720", choices.get(0).label);
+        assertEquals("https://video.xx.fbcdn.net/v/sd.mp4", choices.get(1).url);
+        assertEquals(THUMB, choices.get(2).url);
+    }
+
+    @Test
+    public void aVideoWithNoSizeStillGetsALine() {
+        List<MediaChoices.Choice> choices = MediaChoices.build(Arrays.asList(
+                new MediaChoices.Raw("https://video.xx.fbcdn.net/v/clip.mp4", true, 0, 0, false)));
+        assertEquals(1, choices.size());
+        assertEquals("Save video", choices.get(0).label);
+        assertTrue(choices.get(0).video);
+    }
+
+    @Test
+    public void fiveLinesIsAMenuAndTwelveIsAResearchProject() {
+        List<MediaChoices.Raw> raws = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            raws.add(new MediaChoices.Raw("https://scontent.xx.fbcdn.net/v/" + i
+                    + "_n.jpg?stp=dst-jpg_s" + (100 + i) + "x" + (100 + i), false, 0, 0, false));
+        }
+        List<MediaChoices.Choice> choices = MediaChoices.build(raws);
+        assertEquals(5, choices.size());
+        // Largest first: the last one added is the biggest of the twelve.
+        assertTrue(choices.get(0).label.contains("111"));
+    }
+
+    @Test
+    public void nothingUsableIsAnEmptyMenuNotACrash() {
+        assertTrue(MediaChoices.build(new ArrayList<>()).isEmpty());
+        assertTrue(MediaChoices.build(Arrays.asList(
+                new MediaChoices.Raw(null, false, 0, 0, false))).isEmpty());
+        assertFalse(MediaChoices.savable(""));
+        assertFalse(MediaChoices.savable(null));
+        assertTrue(MediaChoices.savable(THUMB));
+    }
+}
+```
+
+### `app/src/test/java/com/zahidiubat/zbook/media/MediaUrlTest.java`
+
+```java
+package com.zahidiubat.zbook.media;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/**
+ * The URL half of "highest possible quality", tested on the shapes Facebook
+ * actually serves.
+ *
+ * <p>These strings are the difference between saving a 2048-pixel photograph and
+ * saving the 600-pixel copy the feed rendered. Every case below is a URL shape seen
+ * in this project's own probes or in the public client.
+ */
+public class MediaUrlTest {
+
+    private static final String THUMB =
+            "https://scontent-lax3-1.xx.fbcdn.net/v/t39.30808-6/12345_n.jpg"
+                    + "?stp=dst-jpg_s600x600&_nc_cat=101&oh=00_abc&oe=6700ABCD";
+
+    @Test
+    public void theRenderedSizeIsRaisedToTheLargest() {
+        String full = MediaUrl.fullSize(THUMB);
+        assertTrue(full.contains("dst-jpg_s2048x2048"));
+        assertFalse(full.contains("s600x600"));
+        // Everything else in the URL — signature parameters included — is untouched:
+        // drop the oh/oe pair and the CDN answers 403.
+        assertTrue(full.contains("oh=00_abc"));
+        assertTrue(full.contains("oe=6700ABCD"));
+    }
+
+    @Test
+    public void orientationSurvivesTheRaise() {
+        String wide = MediaUrl.fullSize("https://scontent.xx.fbcdn.net/v/a.jpg?stp=dst-jpg_s960x540");
+        assertTrue(wide.contains("s2048x1152"));
+        String tall = MediaUrl.fullSize("https://scontent.xx.fbcdn.net/v/a.jpg?stp=dst-jpg_p540x960");
+        assertTrue(tall.contains("p1152x2048"));
+    }
+
+    @Test
+    public void aCropPrefixIsNotMistakenForASize() {
+        // stp=c0.5000x0.5000f_dst-jpg_p960x960 is a fractional crop plus a size.
+        String url = "https://scontent.xx.fbcdn.net/v/a.jpg?stp=c0.5000x0.5000f_dst-jpg_p960x960";
+        String full = MediaUrl.fullSize(url);
+        assertTrue(full.contains("c0.5000x0.5000f_dst-jpg_p2048x2048"));
+    }
+
+    @Test
+    public void urlsWithoutASizeAreLeftAlone() {
+        String plain = "https://scontent.xx.fbcdn.net/v/t39.30808-6/12345_n.jpg?oh=1&oe=2";
+        assertEquals(plain, MediaUrl.fullSize(plain));
+        // A size in the path is a size, though.
+        String path = "https://scontent.xx.fbcdn.net/v/t1/s600x600/12345_n.jpg";
+        assertTrue(MediaUrl.fullSize(path).contains("/s2048x2048/"));
+    }
+
+    @Test
+    public void nothingOutsideFacebookIsRewritten() {
+        String other = "https://example.com/picture?stp=dst-jpg_s600x600";
+        assertEquals(other, MediaUrl.fullSize(other));
+        assertFalse(MediaUrl.isFacebookMedia(other));
+        assertTrue(MediaUrl.isFacebookMedia(THUMB));
+    }
+
+    @Test
+    public void theSizeIsReadBackForTheLabel() {
+        assertArrayEquals(new int[]{600, 600}, MediaUrl.size(THUMB));
+        assertArrayEquals(new int[]{960, 540},
+                MediaUrl.size("https://x.fbcdn.net/a.jpg?stp=dst-jpg_s960x540"));
+        assertArrayEquals(new int[]{0, 0}, MediaUrl.size("https://x.fbcdn.net/a.jpg"));
+        assertArrayEquals(new int[]{0, 0}, MediaUrl.size(null));
+        assertEquals(600L * 600L, MediaUrl.pixels(THUMB));
     }
 }
 ```
@@ -3438,10 +3977,16 @@ import com.zahidiubat.zbook.call.CallService;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.media.BackgroundAudio;
+import com.zahidiubat.zbook.media.MediaChoices;
 import com.zahidiubat.zbook.media.MediaName;
 import com.zahidiubat.zbook.media.MediaSaver;
+import com.zahidiubat.zbook.media.MediaUrl;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.update.Updater;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import com.zahidiubat.zbook.ui.SettingsActivity;
 import com.zahidiubat.zbook.ui.Sheet;
 import com.zahidiubat.zbook.ui.Ui;
@@ -3502,6 +4047,9 @@ public final class MainActivity extends Activity implements Host {
     private boolean scrollRestored;
 
     private Prefs prefs;
+
+    /** What the last long press offered, so a save can fall back through it. */
+    private List<MediaChoices.Choice> lastChoices = Collections.emptyList();
     private FrameLayout root;
     private FrameLayout content;
     private LinearLayout navBar;
@@ -4526,58 +5074,133 @@ public final class MainActivity extends Activity implements Host {
     // --------------------------------------------------------------- media
 
     /**
-     * The page reported a long press on a picture or a video.
+     * The page reported a long press: here is what can be done with it.
      *
-     * <p>Both URLs are re-validated here: the page is Facebook, but a URL is still
-     * a URL, and {@code data:}/{@code blob:}/{@code javascript:} have no business
-     * reaching the downloader.
+     * <p>Nothing in the message is trusted. Every URL is re-checked here, the ones
+     * that cannot become a file are kept only as an address to copy, and the sheet
+     * is built from {@link MediaChoices} — the tested part that decides the order
+     * and the labels, largest first.
      */
-    private void showMediaSheet(android.webkit.WebView source, String mediaUrl, String linkUrl,
-                                boolean video, String profile, String name, String bestUrl,
-                                String streamUrl) {
+    private void showMediaSheet(android.webkit.WebView source, String json) {
         // Only the feed's own long-press opens a sheet. A press inside the Messages
         // layer used to open one too, and every action in it ran against the feed.
         if (source != null && source != web) return;
-        String media = safeMedia(mediaUrl);
-        String best = safeMedia(bestUrl);
-        String link = safeLink(linkUrl);
-        String who = name == null || name.trim().isEmpty() ? null : name.trim();
-        String path = profile == null || profile.trim().isEmpty() ? null : profile.trim();
 
+        final List<MediaChoices.Raw> raws = new ArrayList<>();
+        String link = null;
+        String stream = null;
+        String who = null;
+        String path = null;
+        boolean video = false;
+        String firstFile = null;
+        try {
+            JSONObject payload = new JSONObject(json);
+            link = safeLink(payload.optString("link", ""));
+            stream = safeMedia(payload.optString("stream", ""));
+            String name = payload.optString("name", "");
+            who = name.trim().isEmpty() ? null : name.trim();
+            String profile = payload.optString("profile", "");
+            path = profile.trim().isEmpty() ? null : profile.trim();
+            video = payload.optBoolean("video", false);
+            JSONArray media = payload.optJSONArray("media");
+            for (int i = 0; media != null && i < media.length(); i++) {
+                JSONObject item = media.optJSONObject(i);
+                if (item == null) continue;
+                String url = safeMedia(item.optString("u", ""));
+                if (url == null) continue;
+                boolean isVideo = item.optInt("v", 0) == 1;
+                raws.add(new MediaChoices.Raw(url, isVideo,
+                        item.optInt("w", 0), item.optInt("h", 0), false));
+                if (firstFile == null) firstFile = url;
+                // The same picture asked for at the largest size Facebook serves.
+                // Only for images: a video URL has no size token to raise, and
+                // rewriting one would produce a 404 that looks like a broken app.
+                if (!isVideo) {
+                    String full = MediaUrl.fullSize(url);
+                    if (full == null || full.equals(url)) continue;
+                    if (!MediaSaver.isAllowedMediaUrl(full)) continue;
+                    raws.add(new MediaChoices.Raw(full, false, 0, 0, true));
+                }
+            }
+        } catch (JSONException | RuntimeException broken) {
+            Log.w(TAG, "the long press did not parse", broken);
+        }
+
+        // Lambdas in the sheet capture these; a variable assigned inside the try
+        // block above is not effectively final.
+        final String streamUrl = stream;
+        final String postLink = link;
+        final String profilePath = path;
+
+        List<MediaChoices.Choice> choices = MediaChoices.build(raws);
+        lastChoices = choices;
         List<Sheet.Row> rows = new ArrayList<>();
-        // The user's own choices come first: they are the ones that cannot be
-        // wrong about Facebook's markup.
-        if (path != null) {
+
+        // Saving comes first: it is what the press was for.
+        for (MediaChoices.Choice choice : choices) {
+            rows.add(new Sheet.Row(choice.label, () -> saveMedia(choice)));
+        }
+        if (choices.isEmpty() && firstFile != null) {
+            // Savable by the page's judgement, not by ours (an odd host): one row,
+            // and the downloader's own allow-list is the final word.
+            String url = firstFile;
+            rows.add(new Sheet.Row(getString(video ? R.string.media_save_video
+                    : R.string.media_save_image), () -> saveMedia(url, new String[]{url})));
+        }
+
+        // The user's own choices next: they are the ones that cannot be wrong about
+        // Facebook's markup.
+        if (profilePath != null) {
             rows.add(new Sheet.Row(who == null
                     ? getString(R.string.menu_hide_profile_generic)
                     : getString(R.string.menu_hide_profile, who),
-                    () -> hideProfile(path)));
+                    () -> hideProfile(profilePath)));
         }
         rows.add(new Sheet.Row(getString(R.string.menu_hide_post), this::hideLastPost));
-        if (media != null) {
-            rows.add(new Sheet.Row(getString(video ? R.string.media_save_video : R.string.media_save_image),
-                    () -> saveMedia(best != null ? best : media, media)));
-            rows.add(new Sheet.Row(getString(video ? R.string.media_copy_video : R.string.media_copy_image),
-                    () -> MediaSaver.copy(this, media)));
+
+        String firstSaved = choices.isEmpty() ? firstFile : choices.get(0).url;
+        if (firstSaved != null) {
+            rows.add(new Sheet.Row(getString(R.string.media_copy_address),
+                    () -> MediaSaver.copy(this, firstSaved)));
         }
-        if (media == null) {
+        if (streamUrl != null) {
             // A manifest or a blob cannot be saved as one file, but the address is
             // still the thing a person can hand to something that can.
-            String stream = safeLink(streamUrl);
-            if (stream != null) {
-                rows.add(new Sheet.Row(getString(R.string.media_copy_stream),
-                        () -> MediaSaver.copy(this, stream)));
-            }
+            rows.add(new Sheet.Row(getString(R.string.media_copy_stream),
+                    () -> MediaSaver.copy(this, streamUrl)));
         }
-        if (link != null) {
+        if (postLink != null) {
             rows.add(new Sheet.Row(getString(R.string.media_copy_link),
-                    () -> MediaSaver.copy(this, link)));
+                    () -> MediaSaver.copy(this, postLink)));
+            rows.add(new Sheet.Row(getString(R.string.media_share_link),
+                    () -> shareLink(postLink)));
             rows.add(new Sheet.Row(getString(R.string.media_open_browser),
-                    () -> openExternal(link)));
+                    () -> openExternal(postLink)));
         }
         if (rows.isEmpty()) return;
         String title = who != null ? who : getString(video ? R.string.media_video : R.string.media_image);
         Sheet.show(this, title, rows);
+    }
+
+    /** Saves one choice, with the rest of the menu as fallbacks behind it. */
+    private void saveMedia(MediaChoices.Choice choice) {
+        List<String> chain = new ArrayList<>();
+        chain.add(choice.url);
+        for (MediaChoices.Choice other : lastChoices) {
+            if (!other.url.equals(choice.url) && other.video == choice.video) chain.add(other.url);
+        }
+        saveMedia(choice.url, chain.toArray(new String[0]));
+    }
+
+    /** The system share sheet: the post is sometimes the thing worth keeping. */
+    private void shareLink(String url) {
+        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, url);
+        try {
+            startActivity(Intent.createChooser(share, getString(R.string.media_share_link)));
+        } catch (ActivityNotFoundException missing) {
+            MediaSaver.copy(this, url);
+        }
     }
 
     /** Hides the post under the finger, here and now. */
@@ -4603,9 +5226,14 @@ public final class MainActivity extends Activity implements Host {
     }
 
     private void saveMedia(String url, String fallback) {
+        saveMedia(url, fallback == null ? null : new String[]{fallback});
+    }
+
+    private void saveMedia(String url, String[] chain) {
         Toast.makeText(this, R.string.media_saving, Toast.LENGTH_SHORT).show();
         String agent = web != null ? web.getSettings().getUserAgentString() : null;
-        MediaSaver.save(this, url, fallback, agent, (saved, message) -> runOnUiThread(() -> {
+        MediaSaver.save(this, chain == null ? new String[]{url} : chain, agent,
+                (saved, message) -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             Toast.makeText(this, message, saved ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
         }));
@@ -5936,9 +6564,22 @@ public final class MediaSaver {
      */
     public static void save(Context context, String url, String fallback, String userAgent,
                             Listener listener) {
+        save(context, candidates(url, fallback), userAgent, listener);
+    }
+
+    /**
+     * Saves the first address in the list that works, in the order given.
+     *
+     * <p>The list is what the sheet showed, best first: the same file asked for at
+     * full size, then whatever the page had rendered, then the next candidate the
+     * page offered. Falling through is deliberate — a CDN that will not produce the
+     * bigger size answers 404, and a save that quietly degrades to the rendered copy
+     * is better than an error dialog about a picture the person can see on screen.
+     */
+    public static void save(Context context, String[] candidates, String userAgent,
+                            Listener listener) {
         final Context app = context.getApplicationContext();
         final String agent = userAgent == null ? "Mozilla/5.0" : userAgent;
-        final String[] candidates = candidates(url, fallback);
         SAVES.execute(() -> {
             String message = "There was nothing to save.";
             for (String candidate : candidates) {
@@ -6955,6 +7596,32 @@ public final class DiagnosticsActivity extends Activity {
         probeBox.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         page.addView(probeBox);
         page.addView(Ui.button(this, "Inspect the live page", Ui.ACCENT, this::probePage));
+
+        // What the last long press actually found. A save that offers nothing is
+        // either a press that found no media or a menu that dropped it, and this is
+        // the only thing that tells those two apart without guessing.
+        page.addView(Ui.header(this, "The last long press"));
+        page.addView(Ui.text(this,
+                "Everything the page reported under the finger: the files, the sizes it "
+                        + "claimed, the stream address when there is no file, and the post. "
+                        + "This is what the save sheet was built from.",
+                12.5f, Ui.TEXT_DIM, false));
+        final TextView pressBox = Ui.text(this,
+                com.zahidiubat.zbook.web.Bridge.lastPress().isEmpty()
+                        ? "No long press since the app started."
+                        : com.zahidiubat.zbook.web.Bridge.lastPress(),
+                11.5f, Ui.TEXT, false);
+        pressBox.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        page.addView(pressBox);
+        page.addView(Ui.button(this, "Copy the last long press", Ui.TEXT, () -> {
+            String json = com.zahidiubat.zbook.web.Bridge.lastPress();
+            if (json.isEmpty()) return;
+            android.content.ClipboardManager manager =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (manager != null) {
+                manager.setPrimaryClip(android.content.ClipData.newPlainText("zBook", json));
+            }
+        }));
 
         page.addView(Ui.header(this, "Page health"));
         page.addView(Ui.text(this,
@@ -8074,29 +8741,29 @@ import java.util.concurrent.atomic.AtomicInteger;
  * were hidden, whether a video is playing — so the count in Settings is real
  * rather than decorative and picture-in-picture knows when to offer itself.
  *
- * <p>{@link #mediaContext} is the one exception: it carries the address of the
- * picture or video a finger rested on. It cannot make the app fetch anything on
- * its own — the activity re-validates both URLs, and what the page gets is a
- * menu to choose from, not a download.
+ * <p>{@link #mediaCandidates} is the one exception: it carries what a finger
+ * rested on — the files the page can see, with the sizes it reported. It cannot
+ * make the app fetch anything on its own: the activity re-validates every address
+ * against the media allow-list, and what the page gets is a menu to choose from,
+ * not a download.
  */
 public final class Bridge {
 
     /** The activity's handler for a long press on a picture or video. */
     public interface MediaListener {
         /**
-         * @param mediaUrl a fetchable http(s) file, or "" when there is none
-         * @param linkUrl  the link under the finger, or ""
-         * @param video    the media is a video
-         * @param profile  the post author's path ("/liberate.labs"), or ""
-         * @param name     the post author's name as rendered, or ""
-         * @param bestUrl  the same file asked for at full size, or "" for none
+         * @param json everything the page found, as one JSON object: the files it
+         *             can see with their reported sizes, the stream addresses that
+         *             are not files, the post's link, and the author. The activity
+         *             is the only thing that decides what to offer and what to
+         *             fetch.
          */
-        void onMedia(android.webkit.WebView source, String mediaUrl, String linkUrl, boolean video,
-                     String profile, String name, String bestUrl, String streamUrl);
+        void onMedia(android.webkit.WebView source, String json);
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile MediaListener mediaListener;
+    private static volatile String lastPress = "";
 
     public static void setMediaListener(MediaListener listener) {
         mediaListener = listener;
@@ -8140,26 +8807,31 @@ public final class Bridge {
     /**
      * A long press landed on a picture or a video.
      *
-     * <p>The gesture is detected in the page because the WebView's own long-press
-     * is claimed by text selection on most versions — which is why the menu felt
-     * broken on a phone. Both URLs are plain strings; the app re-validates them
-     * before fetching anything.
+     * <p>The gesture is detected in the page because the WebView's own long-press is
+     * claimed by text selection on most versions — which is why the menu felt broken
+     * on a phone. The argument is one JSON string of URLs and sizes: nothing in it
+     * can make the app fetch anything, and every address in it is re-validated
+     * against the media allow-list before it is used.
      */
     @JavascriptInterface
-    /**
-     * @param streamUrl the page's own media address when it cannot be saved as one
-     *                  file (an HLS/DASH manifest or a blob), for "copy address"
-     */
-    public void mediaContext(String mediaUrl, String linkUrl, boolean video,
-                             String profile, String name, String bestUrl, String streamUrl) {
+    public void mediaCandidates(String json) {
         final MediaListener listener = mediaListener;
+        if (json == null || json.isEmpty()) return;
+        // Kept for Diagnostics: the only way a phone that offers nothing to save can
+        // say what it actually saw under the finger.
+        lastPress = json.length() > 4000 ? json.substring(0, 4000) : json;
         if (listener == null) return;
         // The view that asked is part of the message: the app has a feed, a Messages
         // layer and a call window, and acting on the wrong one is how a long-press in
         // the layer hid a post in the feed.
         final android.webkit.WebView source = owner == null ? null : owner.get();
-        MAIN.post(() -> listener.onMedia(source, mediaUrl, linkUrl, video, profile, name,
-                bestUrl, streamUrl));
+        final String payload = lastPress;
+        MAIN.post(() -> listener.onMedia(source, payload));
+    }
+
+    /** The most recent long press, verbatim, for the Diagnostics screen. */
+    public static String lastPress() {
+        return lastPress;
     }
 
     @JavascriptInterface
@@ -11142,59 +11814,112 @@ public class UrlsTest {
   var pressTimer = null;
   var pressOrigin = null;
 
+  /**
+   * Everything under the finger that could be saved, not just one guess.
+   *
+   * <p>The old version returned a single URL: whichever <img> or background image
+   * it met first while climbing. That is why the sheet often offered a thumbnail —
+   * the mobile site renders a 600-pixel copy and puts the real file behind a
+   * different parameter. This collects every address it can find around the press
+   * (the element's own, a srcset's larger entries, a <video>'s <source> list, the
+   * post's video if the press was on its poster) and lets the app decide what to
+   * offer, in what order, with what label.
+   */
   function mediaUnder(el) {
+    var found = [];
+    var seen = {};
+
+    function add(url, video, w, h) {
+      if (!url || typeof url !== 'string') return;
+      if (url.indexOf('blob:') === 0) {
+        // Not a file, but the address still matters: it is what "copy stream
+        // address" hands to something that can read it.
+        if (!seen[url]) { seen[url] = true; found.push({ url: url, video: video, w: 0, h: 0, stream: true }); }
+        return;
+      }
+      if (url.indexOf('http') !== 0) return;
+      if (seen[url]) return;
+      seen[url] = true;
+      found.push({ url: url, video: !!video, w: w || 0, h: h || 0, stream: false });
+    }
+
+    function addSrcset(img) {
+      var srcset = img.getAttribute('srcset');
+      if (!srcset) return;
+      var parts = srcset.split(',');
+      for (var i = 0; i < parts.length; i++) {
+        var bits = parts[i].trim().split(/\s+/);
+        if (!bits[0]) continue;
+        var width = 0;
+        var height = 0;
+        if (bits[1] && /w$/.test(bits[1])) width = parseInt(bits[1], 10) || 0;
+        if (bits[1] && /h$/.test(bits[1])) height = parseInt(bits[1], 10) || 0;
+        add(bits[0], false, width, height);
+      }
+    }
+
+    /** Every url() in a computed background, quotes and layered gradients included. */
+    function backgroundUrls(node) {
+      var value = '';
+      try { value = window.getComputedStyle(node).backgroundImage || ''; } catch (e) { return []; }
+      if (!value || value.indexOf('url(') === -1) return [];
+      var out = [];
+      var pattern = /url\(\s*['"]?([^'")]+)['"]?\s*\)/g;
+      var match;
+      while ((match = pattern.exec(value)) !== null) {
+        if (match[1]) out.push(match[1]);
+      }
+      return out;
+    }
+
+    // The press itself, then up to fourteen ancestors: a tap on a picture's
+    // wrapper is a tap on the picture, and a tap on a video's poster is a tap on
+    // the video.
     var node = el;
-    for (var i = 0; i < 12 && node && node !== document.body; i++) {
-      if (node.tagName === 'IMG' || node.tagName === 'VIDEO') {
-        var raw = node.currentSrc || node.src || '';
-        return { url: raw, best: node.tagName === 'VIDEO' ? raw : bestImage(raw), video: node.tagName === 'VIDEO' };
+    var videoNearby = null;
+    for (var depth = 0; depth < 14 && node && node !== document.body; depth++) {
+      if (!videoNearby && node.querySelector) {
+        videoNearby = node.querySelector('video');
       }
-      var bg = '';
-      try {
-        bg = window.getComputedStyle(node).backgroundImage;
-      } catch (e) { /* keep climbing */ }
-      if (bg && bg.indexOf('url(') === 0) {
-        var url = bg.slice(4, bg.length - 1).split('"').join('').split("'").join('');
-        if (url) return { url: url, best: bestImage(url), video: false };
+      if (node.tagName === 'IMG') {
+        add(node.currentSrc || node.getAttribute('src'), false,
+            node.naturalWidth || 0, node.naturalHeight || 0);
+        addSrcset(node);
       }
+      if (node.tagName === 'VIDEO') {
+        add(node.currentSrc || node.getAttribute('src'), true, 0, 0);
+        var sources = node.querySelectorAll ? node.querySelectorAll('source') : [];
+        for (var i = 0; i < sources.length; i++) {
+          add(sources[i].getAttribute('src') || sources[i].src, true, 0, 0);
+        }
+        var poster = node.getAttribute('poster');
+        if (poster) add(poster, false, 0, 0);
+        videoNearby = node;
+      }
+      var layers = backgroundUrls(node);
+      for (var j = 0; j < layers.length; j++) add(layers[j], false, 0, 0);
+      // A picture's wrapper is usually one or two levels up; past that the climb
+      // starts collecting the whole post, which is what the video search is for.
+      if (found.length && node.tagName !== 'IMG' && node.tagName !== 'VIDEO' && depth > 3) break;
       node = node.parentElement;
     }
-    return null;
-  }
 
-  /**
-   * The same picture, asked for at full size.
-   *
-   * <p>Facebook's timeline hands the WebView a thumbnailed CDN URL — the
-   * {@code stp=dst-jpg_s600x600} parameter is the size it rendered. The file
-   * behind it is often much larger, and the CDN will serve it when asked, so the
-   * save asks. Nothing is promised: the phone keeps the original URL as a second
-   * attempt, and a CDN that refuses simply serves the small one.
-   */
-  function bestImage(url) {
-    if (!url || url.indexOf('http') !== 0) return url;
-    try {
-      var u = new URL(url);
-      if (u.hostname.indexOf('fbcdn') === -1 && u.hostname.indexOf('facebook') === -1) return url;
-      var stp = u.searchParams.get('stp');
-      if (stp && /^dst-jpg_/.test(stp)) {
-        u.searchParams.set('stp', 'dst-jpg_s2048x2048');
-        return u.toString();
+    // A video the press only touched the poster of: the player was somewhere in
+    // the same post, and its file is the thing the person wanted.
+    if (videoNearby && videoNearby.tagName === 'VIDEO') {
+      add(videoNearby.currentSrc || videoNearby.getAttribute('src'), true, 0, 0);
+      var inner = videoNearby.querySelectorAll ? videoNearby.querySelectorAll('source') : [];
+      for (var k = 0; k < inner.length; k++) {
+        add(inner[k].getAttribute('src') || inner[k].src, true, 0, 0);
       }
-      return url;
-    } catch (e) {
-      return url;
     }
-  }
 
-  // A single file is worth saving. A DASH/HLS manifest or an MSE blob is not:
-  // the download would produce a silent or empty clip, so the sheet offers the
-  // address and the browser instead of a file that lies.
-  function savable(url) {
-    if (!url) return false;
-    if (url.indexOf('blob:') === 0 || url.indexOf('data:') === 0) return false;
-    if (/\.(mpd|m3u8)(\?|$)/i.test(url)) return false;
-    return url.indexOf('/dash') === -1;
+    var files = [];
+    var streams = [];
+    for (var m = 0; m < found.length; m++) {
+      (found[m].stream ? streams : files).push(found[m]);
+    }
+    return { files: files, streams: streams };
   }
 
   /**
@@ -11222,6 +11947,15 @@ public class UrlsTest {
 
   var lastUnit = null;
 
+  /**
+   * What a long press found, as one JSON message.
+   *
+   * <p>Everything the sheet needs, so the app never has to guess at Facebook's
+   * markup a second time: the files (with the size the page reported, when it did),
+   * the stream addresses that are not files, the post's link, and who wrote it. The
+   * same string is kept by the app for Diagnostics, so a phone that offers nothing
+   * to save can say what it saw instead of only that it failed.
+   */
   function reportMedia(el) {
     var media = mediaUnder(el);
     var link = '';
@@ -11231,13 +11965,30 @@ public class UrlsTest {
     } catch (e) { /* no link is fine */ }
     var ctx = postContext(el);
     lastUnit = ctx.unit;
-    if (!media && !ctx.profile && !link) return;
+
+    var files = (media && media.files) || [];
+    var streams = (media && media.streams) || [];
+    if (!files.length && !streams.length && !ctx.profile && !link) return;
+
+    var video = false;
+    var list = [];
+    for (var i = 0; i < files.length && i < 12; i++) {
+      if (files[i].video) video = true;
+      list.push({ u: files[i].url, v: files[i].video ? 1 : 0, w: files[i].w, h: files[i].h });
+    }
+    var stream = '';
+    for (var j = 0; j < streams.length && !stream; j++) stream = streams[j].url;
+
     try {
-      if (window.zbookBridge && window.zbookBridge.mediaContext) {
-        var url = media && savable(media.url) ? media.url : '';
-        var best = media && media.best && savable(media.best) ? media.best : url;
-        window.zbookBridge.mediaContext(url, link, media ? media.video : false,
-          ctx.profile, ctx.name, best, media ? media.url : '');
+      if (window.zbookBridge && window.zbookBridge.mediaCandidates) {
+        window.zbookBridge.mediaCandidates(JSON.stringify({
+          video: video,
+          link: link || '',
+          profile: ctx.profile || '',
+          name: ctx.name || '',
+          stream: stream,
+          media: list
+        }));
       }
     } catch (e) { /* the bridge is optional */ }
   }
@@ -11875,9 +12626,7 @@ public class UrlsTest {
     <string name="media_image">Image</string>
     <string name="media_link">Link</string>
     <string name="media_save_image">Save image</string>
-    <string name="media_copy_image">Copy image address</string>
     <string name="media_save_video">Save video</string>
-    <string name="media_copy_video">Copy video address</string>
     <string name="media_video">Video</string>
     <string name="menu_hide_post">Hide this post</string>
     <string name="menu_hide_profile">Hide posts from %1$s</string>
@@ -11886,7 +12635,9 @@ public class UrlsTest {
     <string name="restore_pages_desc">Brings back every page you silenced with a long press.</string>
     <string name="restore_pages_done">Restored. The feed reloads when you go back.</string>
     <string name="media_copy_stream">Copy stream address (cannot be saved as one file)</string>
+    <string name="media_copy_address">Copy media address</string>
     <string name="media_copy_link">Copy link</string>
+    <string name="media_share_link">Share post</string>
     <string name="media_open_browser">Open in browser</string>
     <string name="media_saving">Saving…</string>
     <string name="media_link_unsupported">That link cannot be opened in a browser.</string>
@@ -12422,10 +13173,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.19.0** carries exactly one
-  asset, `zBook-0.19.0.apk`, **212.4 KB** (217 494 bytes); 51 unit tests and
-  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.18.0
-  (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
+* `Build and release APK` completed green. Release **v0.20.0** carries exactly one
+  asset, `zBook-0.20.0.apk`, **217.6 KB** (222 846 bytes); 65 unit tests and
+  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.19.0
+  (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
@@ -13154,7 +13905,58 @@ Android owns can only be exercised on a phone.
 
 ---
 
-## 21. Sources
+## 21. v0.20.0 — options, largest first
+
+The instruction: "Desperately need media download feature. At the highest possible
+quality. It should give me options to save."
+
+**What was there.** A long press opened a sheet with one save line, built from a
+single URL: whichever `<img>` or background image the climb met first. On the mobile
+site that is the 600-pixel copy the feed rendered, so "download media" produced a
+thumbnail and there was nothing to choose between.
+
+**What is there now.** The page collects every address around the press — the `<img>`
+and its `srcset` entries, a `<video>` and each `<source>`, the poster, every layered
+`url()` in a computed background, and the video anywhere in the same post when the
+finger landed on its poster — and sends them as one JSON object. The app adds the
+same file asked for at the largest size Facebook serves, orders the result, labels
+each line with what it actually is, and offers the rest of the post's actions.
+
+**Why the size rewrite is the whole feature.** Facebook does not link to a file, it
+links to a rendering: `?stp=dst-jpg_s600x600`. The bytes behind it are usually far
+larger, and the CDN serves them for a larger token. Saving the rendered URL is
+therefore a silent downgrade — the exact reason the previous feature "worked" and
+produced small pictures.
+
+**The two things that had to be tested, not hoped for.**
+
+* The rewrite. Six unit tests, including the shape
+  `stp=c0.5000x0.5000f_dst-jpg_p960x960` — a fractional crop concatenated to a size —
+  where a careless pattern rewrites the crop and returns a URL that 404s. The rule is
+  written so that the letter is preserved (`p` is a crop, `s` is a fit), orientation
+  survives a square-looking token, and a non-Facebook host is never touched.
+* The order. Eight unit tests: videos before images (a video's poster is not the
+  video, and pixel count alone would rank a 600×600 poster above a 640×360 stream),
+  the largest first within a kind, dedupe by URL, a five-line cap, and an empty menu
+  rather than a crash when the press found nothing usable.
+
+**What is deliberately not offered as a file.** A blob, a `data:` URL, a DASH
+manifest and an HLS playlist. Saving one writes a few kilobytes of text into the
+gallery with a `.mp4` name — a file that lies. They stay in the sheet as "copy stream
+address", which is the honest version of the same help.
+
+**Measured:** 222 846 bytes (217.6 KB), up 5 352 from v0.19.0. 65 unit tests (was
+51), 24 self-test rows, both CI jobs green.
+
+**Not proven by CI, and stated in the app instead.** Whether the CDN honours
+`s2048x2048` for every file, and whether the live feed always exposes a video as
+`<source>`, cannot be tested from this repository: there is no media page in the
+fixture and no Facebook session on the runner. That is why Diagnostics now prints the
+last long press verbatim — a phone that offers nothing to save can say what it saw.
+
+---
+
+## 22. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

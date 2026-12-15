@@ -272,10 +272,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.19.0** carries exactly one
-  asset, `zBook-0.19.0.apk`, **212.4 KB** (217 494 bytes); 51 unit tests and
-  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.18.0
-  (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
+* `Build and release APK` completed green. Release **v0.20.0** carries exactly one
+  asset, `zBook-0.20.0.apk`, **217.6 KB** (222 846 bytes); 65 unit tests and
+  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.19.0
+  (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
@@ -1004,7 +1004,58 @@ Android owns can only be exercised on a phone.
 
 ---
 
-## 21. Sources
+## 21. v0.20.0 — options, largest first
+
+The instruction: "Desperately need media download feature. At the highest possible
+quality. It should give me options to save."
+
+**What was there.** A long press opened a sheet with one save line, built from a
+single URL: whichever `<img>` or background image the climb met first. On the mobile
+site that is the 600-pixel copy the feed rendered, so "download media" produced a
+thumbnail and there was nothing to choose between.
+
+**What is there now.** The page collects every address around the press — the `<img>`
+and its `srcset` entries, a `<video>` and each `<source>`, the poster, every layered
+`url()` in a computed background, and the video anywhere in the same post when the
+finger landed on its poster — and sends them as one JSON object. The app adds the
+same file asked for at the largest size Facebook serves, orders the result, labels
+each line with what it actually is, and offers the rest of the post's actions.
+
+**Why the size rewrite is the whole feature.** Facebook does not link to a file, it
+links to a rendering: `?stp=dst-jpg_s600x600`. The bytes behind it are usually far
+larger, and the CDN serves them for a larger token. Saving the rendered URL is
+therefore a silent downgrade — the exact reason the previous feature "worked" and
+produced small pictures.
+
+**The two things that had to be tested, not hoped for.**
+
+* The rewrite. Six unit tests, including the shape
+  `stp=c0.5000x0.5000f_dst-jpg_p960x960` — a fractional crop concatenated to a size —
+  where a careless pattern rewrites the crop and returns a URL that 404s. The rule is
+  written so that the letter is preserved (`p` is a crop, `s` is a fit), orientation
+  survives a square-looking token, and a non-Facebook host is never touched.
+* The order. Eight unit tests: videos before images (a video's poster is not the
+  video, and pixel count alone would rank a 600×600 poster above a 640×360 stream),
+  the largest first within a kind, dedupe by URL, a five-line cap, and an empty menu
+  rather than a crash when the press found nothing usable.
+
+**What is deliberately not offered as a file.** A blob, a `data:` URL, a DASH
+manifest and an HLS playlist. Saving one writes a few kilobytes of text into the
+gallery with a `.mp4` name — a file that lies. They stay in the sheet as "copy stream
+address", which is the honest version of the same help.
+
+**Measured:** 222 846 bytes (217.6 KB), up 5 352 from v0.19.0. 65 unit tests (was
+51), 24 self-test rows, both CI jobs green.
+
+**Not proven by CI, and stated in the app instead.** Whether the CDN honours
+`s2048x2048` for every file, and whether the live feed always exposes a video as
+`<source>`, cannot be tested from this repository: there is no media page in the
+fixture and no Facebook session on the runner. That is why Diagnostics now prints the
+last long press verbatim — a phone that offers nothing to save can say what it saw.
+
+---
+
+## 22. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
