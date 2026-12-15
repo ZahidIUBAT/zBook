@@ -36,6 +36,8 @@ public final class Prefs {
     public static final String PIP = "playback_pip";
     public static final String BACKGROUND_AUDIO = "playback_background_audio";
     public static final String LAST_UPDATE_CHECK = "update_last_check";
+    public static final String LATEST_VERSION = "update_latest_version";
+    public static final String LATEST_SIZE = "update_latest_size";
 
     private final SharedPreferences prefs;
 
@@ -114,6 +116,25 @@ public final class Prefs {
 
     public void setLastUpdateCheck(long when) {
         prefs.edit().putLong(LAST_UPDATE_CHECK, when).apply();
+    }
+
+    /**
+     * The newest release the last successful check saw.
+     *
+     * <p>Kept so a failed check is not a blank screen: a phone that already knows
+     * "0.22.0 exists" can still offer it after the network refused to answer again.
+     */
+    public String latestVersion() {
+        return prefs.getString(LATEST_VERSION, null);
+    }
+
+    public long latestSize() {
+        return prefs.getLong(LATEST_SIZE, 0L);
+    }
+
+    public void setLatest(String version, long size) {
+        if (version == null) return;
+        prefs.edit().putString(LATEST_VERSION, version).putLong(LATEST_SIZE, size).apply();
     }
 
     /**

@@ -276,8 +276,9 @@ public final class SettingsActivity extends Activity {
             case UP_TO_DATE:
                 return "This is the newest build (" + installed + ").";
             case AVAILABLE:
-                return state.version + " is available. Nothing is downloaded until you tap "
-                        + "Download.";
+                return state.version + " is available"
+                        + (state.message == null ? "" : " (" + state.message + ")")
+                        + ". Nothing is downloaded until you tap Download.";
             case DOWNLOADING:
                 return "Downloading " + state.percent() + "% — " + size(state.done)
                         + " of " + size(state.total) + ". Leave this screen open, or come "

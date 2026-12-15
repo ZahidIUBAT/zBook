@@ -57,6 +57,38 @@ public class VersionTest {
     }
 
     @Test
+    public void theNewestTagIsReadOutOfAGitHubRedirect() {
+        // This is the updater's escape from the rate-limited API: /releases/latest
+        // answers 302 and the Location names the newest tag.
+        assertEquals("v0.21.0", Version.tagFromLocation(
+                "https://github.com/ZahidIUBAT/zBook/releases/tag/v0.21.0"));
+        assertEquals("v0.21.0", Version.tagFromLocation(
+                "https://github.com/ZahidIUBAT/zBook/releases/tag/v0.21.0?expanded=true"));
+        assertEquals("v0.21.0", Version.tagFromLocation(
+                "https://github.com/ZahidIUBAT/zBook/releases/tag/v0.21.0/"));
+        assertEquals("0.22.0", Version.tagFromLocation(
+                "https://github.com/x/y/releases/tag/0.22.0"));
+    }
+
+    @Test
+    public void aTagThatIsNotAVersionIsRefused() {
+        // The APK's download URL is built from this string, so a tag that is not a
+        // version would build a URL that does not exist.
+        assertEquals(null, Version.tagFromLocation(
+                "https://github.com/x/y/releases/tag/nightly"));
+        assertEquals(null, Version.tagFromLocation("https://github.com/x/y/releases"));
+        assertEquals(null, Version.tagFromLocation(null));
+        assertEquals(null, Version.tagFromLocation(""));
+    }
+
+    @Test
+    public void thePrefixIsOnlyThePrefix() {
+        assertEquals("0.21.0", Version.withoutPrefix("v0.21.0"));
+        assertEquals("0.21.0", Version.withoutPrefix("0.21.0"));
+        assertEquals(null, Version.withoutPrefix(null));
+    }
+
+    @Test
     public void partsIgnorePrefixesAndSuffixes() {
         assertEquals("0", Version.parts("v0.19.0")[0]);
         assertEquals("19", Version.parts("release-0.19.0").length > 1

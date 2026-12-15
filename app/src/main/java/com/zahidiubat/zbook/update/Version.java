@@ -32,6 +32,38 @@ public final class Version {
         return 0;
     }
 
+    /**
+     * The release tag in a GitHub address: {@code /releases/tag/v0.21.0} → "v0.21.0".
+     *
+     * <p>This is how the updater avoids the rate-limited API: {@code /releases/latest}
+     * answers with a redirect whose {@code Location} names the newest tag. Only a
+     * version-shaped tag is accepted, because the APK's download URL is built from
+     * it — a tag called "nightly" would build a URL that 404s, and the menu is not
+     * allowed to name a file that does not exist.
+     */
+    public static String tagFromLocation(String location) {
+        if (location == null) return null;
+        int at = location.indexOf("/releases/tag/");
+        if (at < 0) return null;
+        String tag = location.substring(at + "/releases/tag/".length());
+        for (int i = 0; i < tag.length(); i++) {
+            char c = tag.charAt(i);
+            if (c == '?' || c == '#' || c == '/') {
+                tag = tag.substring(0, i);
+                break;
+            }
+        }
+        if (tag.isEmpty()) return null;
+        return tag.matches("[vV]?[0-9]+(\\.[0-9]+)*") ? tag : null;
+    }
+
+    /** "v0.21.0" → "0.21.0". */
+    public static String withoutPrefix(String tag) {
+        if (tag == null) return null;
+        if (tag.startsWith("v") || tag.startsWith("V")) return tag.substring(1);
+        return tag;
+    }
+
     /** True when {@code offered} is something worth installing over {@code installed}. */
     public static boolean isNewer(String offered, String installed) {
         return compare(offered, installed) > 0;

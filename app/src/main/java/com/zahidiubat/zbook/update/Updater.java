@@ -56,6 +56,10 @@ import java.util.concurrent.Executors;
 public final class Updater {
 
     private static final String TAG = "zBook/Updater";
+    /** The ordinary website's redirect: not rate-limited, a few hundred bytes. */
+    private static final String RELEASES_LATEST =
+            "https://github.com/ZahidIUBAT/zBook/releases/latest";
+    /** The fallback, for the day the redirect route changes. 60 requests/hour/IP. */
     private static final String API =
             "https://api.github.com/repos/ZahidIUBAT/zBook/releases/latest";
 
@@ -161,7 +165,9 @@ public final class Updater {
         IO.execute(() -> {
             try {
                 Release release = fetch(app);
-                new Prefs(app).setLastUpdateCheck(System.currentTimeMillis());
+                Prefs prefs = new Prefs(app);
+                prefs.setLastUpdateCheck(System.currentTimeMillis());
+                if (release != null) prefs.setLatest(release.version, release.size);
                 String installed = installedVersion(app);
                 if (release == null || !Version.isNewer(release.version, installed)) {
                     publish(new State(Kind.UP_TO_DATE, installed, 0, 0, null));
@@ -180,6 +186,18 @@ public final class Updater {
                 publish(new State(Kind.AVAILABLE, release.version, 0, release.size, null));
             } catch (IOException error) {
                 Log.w(TAG, "check failed", error);
+                // A check that fails is not the same as "no update": if an earlier
+                // check already found one, say so instead of showing an error.
+                Prefs prefs = new Prefs(app);
+                String known = prefs.latestVersion();
+                if (known != null && Version.isNewer(known, installedVersion(app))) {
+                    latest = new Release(known,
+                            "https://github.com/ZahidIUBAT/zBook/releases/download/" + known
+                                    + "/zBook-" + known + ".apk", prefs.latestSize());
+                    publish(new State(Kind.AVAILABLE, known, 0, prefs.latestSize(),
+                            "found by an earlier check"));
+                    return;
+                }
                 publish(new State(Kind.FAILED, null, 0, 0, friendly(error)));
             }
         });
@@ -280,7 +298,77 @@ public final class Updater {
 
     // ---------------------------------------------------------------- the network
 
+    /**
+     * What the newest release is, without the rate-limited API.
+     *
+     * <p>The first version of this asked {@code api.github.com}. It works on Wi-Fi
+     * and fails on a phone: GitHub allows sixty unauthenticated requests an hour
+     * <em>per address</em>, and a mobile carrier puts thousands of phones behind one.
+     * The screenshot that produced this method is a phone being told "GitHub is
+     * limiting how often this phone may check" on its first ever check.
+     *
+     * <p>So the primary route is a redirect. {@code /releases/latest} answers 302
+     * with {@code Location: …/releases/tag/v0.21.0} — that is the answer, it costs a
+     * few hundred bytes, and it is not rate-limited, because it is the ordinary
+     * website. The APK's name is this project's own convention
+     * ({@code zBook-<version>.apk}), so the download URL follows from the tag, and a
+     * HEAD request gives the size for the menu.
+     *
+     * <p>The API stays as a fallback, for the day the redirect route changes.
+     */
     private static Release fetch(Context context) throws IOException {
+        try {
+            Release redirected = fetchFromRedirect(context);
+            if (redirected != null) return redirected;
+        } catch (IOException redirectRoute) {
+            Log.w(TAG, "the redirect route did not answer; asking the API", redirectRoute);
+        }
+        return fetchFromApi(context);
+    }
+
+    private static Release fetchFromRedirect(Context context) throws IOException {
+        HttpURLConnection connection = open(RELEASES_LATEST, context);
+        try {
+            connection.setInstanceFollowRedirects(false);
+            int code = connection.getResponseCode();
+            if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) {
+                return null;
+            }
+            String tag = Version.tagFromLocation(connection.getHeaderField("Location"));
+            if (tag == null) return null;
+            String version = Version.withoutPrefix(tag);
+            String asset = "https://github.com/ZahidIUBAT/zBook/releases/download/" + tag
+                    + "/zBook-" + version + ".apk";
+            long size = 0;
+            try {
+                size = head(asset, context);
+            } catch (IOException noHead) {
+                // A size is a courtesy in the menu; the download works without it.
+                Log.w(TAG, "the asset did not say how big it is", noHead);
+            }
+            return new Release(tag, asset, size);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    /** How large a file is, following GitHub's redirect to its storage. */
+    private static long head(String url, Context context) throws IOException {
+        HttpURLConnection connection = open(url, context);
+        try {
+            connection.setRequestMethod("HEAD");
+            connection.setInstanceFollowRedirects(true);
+            if (connection.getResponseCode() != 200) return 0;
+            String type = connection.getContentType();
+            // A redirect that ends on an HTML page is not the APK.
+            if (type != null && type.contains("text/html")) return 0;
+            return connection.getContentLengthLong();
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static Release fetchFromApi(Context context) throws IOException {
         HttpURLConnection connection = open(API, context);
         try {
             int code = connection.getResponseCode();
