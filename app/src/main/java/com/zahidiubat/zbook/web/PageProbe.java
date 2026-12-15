@@ -107,6 +107,11 @@ public final class PageProbe {
     /**
      * Deliberately self-contained: no dependency on block.js, so it still answers
      * when block.js is the thing that is broken.
+     *
+     * <p>Each ad label now reports whether it is still visible and the five boxes
+     * around it — height and width included. "The ad is still there" and "the ad is
+     * still there because the rule measured a 7 500-pixel canvas instead of a card"
+     * are different reports, and only one of them is actionable.
      */
     private static final String SCRIPT =
             "(function(){"
@@ -125,6 +130,13 @@ public final class PageProbe {
             + "+(n.className&&n.className.toString?String(n.className).slice(0,18):'')+'|'"
             + "+Math.round(r.height)+'x'+Math.round(r.width));n=n.parentElement;}return o;})(),"
             + "labels:[]};"
+            + "var hid=function(el){while(el&&el.nodeType===1){"
+            + "if(el.classList&&el.classList.contains('zbook-hidden'))return true;"
+            + "var cs=window.getComputedStyle(el);if(cs&&cs.display==='none')return true;"
+            + "el=el.parentElement;}return false;};"
+            + "var chainOf=function(el){var o=[],n=el;for(var k=0;n&&k<5;k++){var r=n.getBoundingClientRect();"
+            + "o.push(n.tagName+(n.getAttribute&&n.getAttribute('data-mcomponent')?'|'+n.getAttribute('data-mcomponent'):'')"
+            + "+'|'+Math.round(r.height)+'x'+Math.round(r.width));n=n.parentElement;}return o;};"
             + "var re=/^(ad|sponsored|gesponsert|বিজ্ঞাপন)\\b/i;"
             + "var nodes=document.querySelectorAll('span,div,a');"
             + "for(var i=0;i<nodes.length&&out.labels.length<4;i++){"
@@ -132,6 +144,7 @@ public final class PageProbe {
             + "if(!t||t.length>24)continue;"
             + "if(!re.test(t))continue;"
             + "out.labels.push({text:t,children:nodes[i].children.length,"
+            + "hidden:hid(nodes[i]),chain:chainOf(nodes[i]),"
             + "html:nodes[i].outerHTML.slice(0,360)});"
             + "}"
             + "return JSON.stringify(out);})()";

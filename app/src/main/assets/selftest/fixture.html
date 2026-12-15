@@ -231,6 +231,21 @@
         </video>
     </div>
 
+    <!-- The 16 December shape: a sponsored card on a reel page. No role="article",
+         no story wrapper, no data-mcomponent on the box — a label, an author, a
+         picture and one button that says "Open app". Every rule that looks for a
+         story walks past it, which is why it stayed on the screen. -->
+    <div id="reel-ad" style="height:300px; width:406px;">
+        <div><a href="/liberate.labs"><span>Liberate Labs</span></a></div>
+        <div><span>Ad</span><i>&#61443;</i></div>
+        <div><div style="height:180px; width:406px; background:#204;"></div></div>
+        <div><div role="button"><span>Open app</span></div></div>
+    </div>
+    <div id="reel-after" style="height:260px; width:406px;">
+        <div><a href="/next.author"><span>Next Author</span></a></div>
+        <div><span>An ordinary post that comes after it.</span></div>
+    </div>
+
     <!-- The "Open app" bar the mobile site pins to the bottom of the screen. -->
     <div id="app-promo" style="position: fixed; bottom: 0; left: 0; right: 0;">
         <a href="intent://app#Intent;package=com.facebook.katana;end"><span>Open app</span></a>

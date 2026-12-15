@@ -69,6 +69,8 @@ public final class SelfTest {
             {"story-after", "The story after it stays", "visible"},
             {"feed-canvas", "The canvas holding every story is never hidden", "visible"},
             {"reels-card", "Reels card with a header", "hidden"},
+            {"reel-ad", "Sponsored card on a reel page, no story wrapper", "hidden"},
+            {"reel-after", "The post after that card stays visible", "visible"},
             {"app-promo", "\u201COpen app\u201D bar", "hidden"},
     };
 

@@ -381,6 +381,30 @@
   }
 
   /**
+   * The box a label belongs to when nothing around it looks like a story.
+   *
+   * <p>The reel viewer's sponsored card is not an article, has no data-mcomponent
+   * story wrapper and is far shorter than a story — every shape the story rules
+   * look for is missing, so the label was found and then dropped. This is the
+   * smallest sane answer: a box that is short enough to be one card, names at least
+   * one person and at most three, and holds a picture or a call-to-action button.
+   * Everything else — the page, a canvas of many posts — fails at least one of those
+   * and is left alone.
+   */
+  function boundedUnit(node) {
+    var unit = unitOf(node);
+    if (!unit || unit === document.body || unit === document.documentElement) return null;
+    var rect = unit.getBoundingClientRect();
+    if (!rect || rect.height < 40 || rect.height > window.innerHeight * 1.5) return null;
+    if (authorLinks(unit) > 3) return null;
+    var picture = unit.querySelector('img, video, [data-mcomponent="Image"]');
+    var button = unit.querySelector('[role="button"], button, a[href], [data-mcomponent="Button"]');
+    if (!picture && !button) return null;
+    // One label, not a container that happens to include one.
+    return unit;
+  }
+
+  /**
    * Hides the story around every short piece of text that reads as an ad label.
    *
    * <p>This is the rule that should have caught all six screenshots: it needs no
@@ -412,7 +436,8 @@
           && (unit.querySelector('img, video, [data-mcomponent="Image"]') !== null
               || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
 
-      var done = story ? hide(unit, true) : (hideAdBand(node) > 0);
+      var target = story ? unit : boundedUnit(node);
+      var done = target ? hide(target, true) : (hideAdBand(node) > 0);
       if (!done) continue;              // the page has not laid out yet: ask again
       node.setAttribute('data-zbook-ad', '1');
       hits++;
@@ -566,7 +591,11 @@
   var CTA_WORDS = ['order now', 'shop now', 'learn more', 'sign up', 'sign up now',
     'book now', 'install now', 'send message', 'contact us', 'apply now', 'get offer',
     'get quote', 'buy now', 'subscribe', 'download', 'get directions', 'message now',
-    'see menu', 'call now', 'get started', 'visit site', 'play now'];
+    'see menu', 'call now', 'get started', 'visit site', 'play now',
+    // The 16 December ad led with this: a sponsored post whose only button was
+    // "Open app". It is the same call to action as "Install now", and leaving it
+    // off the list is why that card stayed on screen.
+    'open app', 'open in app', 'get app', 'get the app', 'install app'];
 
   // ------------------------------------------------------------------ features
 
@@ -769,13 +798,15 @@
       }
     });
 
-    // On the reel viewer itself, go back to the feed instead of scrolling reels.
-    if (/^\/(reel|reels)\b/.test(location.pathname)) {
-      if (!window.__zbookReelBounced) {
-        window.__zbookReelBounced = true;
-        if (history.length > 1) history.back();
-        else location.replace('/');
-      }
+    // On the reel viewer itself, go home. It used to call history.back(), which on
+    // this site can land on another reel — or on the very page that opened this one,
+    // which then reopens it. A replace is one hop and cannot be undone by a back.
+    var reelRoute = /^\/(reel|reels)\b/i.test(location.pathname)
+        || /(^|[?&])v=reels?\b/i.test(location.search)
+        || /^\/watch\/reel/i.test(location.pathname);
+    if (reelRoute && !window.__zbookReelBounced) {
+      window.__zbookReelBounced = true;
+      location.replace('/');
     }
   }
 
