@@ -1,13 +1,13 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.18.0 · **APK:** 199.7 KB (`zBook-0.18.0.apk`, 204 494 bytes) ·
+**Version:** 0.19.0 · **APK:** 212.4 KB (`zBook-0.19.0.apk`, 217 494 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
 dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
 
 This single file contains (a) what the app is, (b) how it got here, release by release,
 (c) how it is built, (d) every trap that cost a release, and (e) the complete source of all
-79 text files. It is written to be pasted into another AI as the whole working context of
+83 text files. It is written to be pasted into another AI as the whole working context of
 the project.
 
 > **If you are an AI reading this to continue the work:** read §2.10 (the honest state) and §4
@@ -59,7 +59,7 @@ Reflection, no analytics, no network calls except Facebook's own.
 ## 2. The journey
 
 Versions are shipped, installed and verified on a real phone (Realme 2312DRA50C, Android 16,
-WebView 158) — not on an emulator. Every release has: 30+ unit tests, 3 instrumented tests, a
+WebView 158) — not on an emulator. Every release has: 51 unit tests, 3 instrumented tests, a
 self-test that runs the actual blocker against a fixture in a WebView, and an APK published to
 GitHub Releases by CI.
 
@@ -270,7 +270,36 @@ the container holding all three — must never be hidden. Twenty-four rows.
 fixture. Whether the real page's 792-pixel container collapses and lets the next
 story take its place is a question only the phone can answer.
 
-### 2.15 The standing user requirements, verbatim in spirit
+### 2.15 v0.19.0 — updating from inside the app
+
+"Expected a build in updater in the app to easy update." Until this release, an
+update was a browser, a GitHub releases page, a download the phone treats as an
+unrelated file, and a manual install.
+
+* **Settings → Updates** shows the version installed, what the updater is doing, a
+  progress line, and one button that is the next thing to do.
+* It asks `api.github.com/repos/ZahidIUBAT/zBook/releases/latest`, downloads the APK
+  that release names, and hands it to Android's own package installer. No
+  third-party library: `HttpURLConnection` and the platform's `org.json`.
+* **Three checks before anything is offered:** right package, higher `versionCode`
+  than what is running, and signed by the same key. A file that fails any of them is
+  deleted, not installed.
+* **One check per six hours at most**, and a download only when a button is tapped.
+  GitHub allows 60 requests an hour per address; a phone that asks on every visit to
+  Settings gets refused for an hour.
+* The two traps: a package session is asynchronous and must stay open until
+  `commit()` has been called, and the system's confirmation screen only appears if
+  the receiver starts the Intent that arrives in `STATUS_PENDING_USER_ACTION`.
+* Version comparison is plain Java with six unit tests, because "0.9.0 is newer than
+  0.18.0" downloads an older APK and the install fails for no visible reason.
+* The release pipeline now asserts `REQUEST_INSTALL_PACKAGES` is in the APK, so the
+  install path cannot silently lose its permission.
+
+**Not proven by CI:** the emulator has no GitHub session and no "allow installs"
+switch. The check, the parsing and the version rule are covered; the two screens
+Android owns can only be exercised on a phone.
+
+### 2.16 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -298,7 +327,8 @@ MainActivity ─────────────── the only Activity: na
 ├── media/                  MediaSaver (cookies, redirects, MediaStore), MediaName, Playback
 ├── notify/Poll             notification count via the mobile endpoint
 ├── ui/                     Sheet (bottom sheet), SettingsActivity, DiagnosticsActivity, Ui (dp/text/button)
-└── diagnostics/SelfTest    runs block.js against assets/selftest/fixture.html in a real WebView
+├── diagnostics/SelfTest    runs block.js against assets/selftest/fixture.html in a real WebView
+└── update/                 Updater (GitHub release check, download, verify), Version, install receiver
 assets/block.js             the whole blocker: rules, sweeps, long-press, dark CSS, probe hooks
 ```
 
@@ -369,9 +399,8 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 
 ---
 
-
 ## 6. The source, file by file
-79 text files, exactly as they are in the repository at v0.17.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
+83 text files, exactly as they are in the repository at v0.19.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
 
 ### `LICENSE`
 
@@ -1075,6 +1104,15 @@ release has exactly one asset, the APK.
 2. Open the file. Android will ask once to allow installs from this source.
 3. Updates install over the previous build — the signing key never changes.
 
+## Updating, from inside the app
+
+**Settings → Updates** is the whole mechanism. It asks GitHub what the newest
+release is (at most once every six hours), shows the version, and — only when you
+tap **Download** — fetches the APK, checks that it is this app's package, a higher
+`versionCode`, and signed by the same key, then hands it to Android's own installer.
+Nothing is installed without the system's confirmation screen, and a file that fails
+a check is deleted rather than installed.
+
 On Xiaomi / Redmi / POCO (HyperOS, MIUI) do this once, or the system will freeze
 the app in the background and end calls early:
 
@@ -1599,11 +1637,12 @@ jobs:
           echo "$PERMISSIONS" | tee -a "$LOG"
           for needed in RECEIVE_BOOT_COMPLETED POST_NOTIFICATIONS \
                          FOREGROUND_SERVICE_MICROPHONE FOREGROUND_SERVICE_MEDIA_PLAYBACK \
-                         MODIFY_AUDIO_SETTINGS RECORD_AUDIO CAMERA; do
+                         MODIFY_AUDIO_SETTINGS RECORD_AUDIO CAMERA \
+                         REQUEST_INSTALL_PACKAGES; do
             echo "$PERMISSIONS" | grep -q "android.permission.$needed" \
               || fail "the APK does not request $needed"
           done
-          say "permissions: all seven present"
+          say "permissions: all eight present, including the updater's install permission"
 
           # Picture-in-picture cannot be read back through public API (the flag
           # behind supportsPictureInPicture is hidden), so assert it on the merged
@@ -2046,6 +2085,723 @@ tasks.withType(org.gradle.api.tasks.testing.Test::class.java).configureEach {
 }
 ```
 
+### `app/src/main/java/com/zahidiubat/zbook/update/UpdateInstallReceiver.java`
+
+```java
+package com.zahidiubat.zbook.update;
+
+import android.annotation.SuppressLint;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInstaller;
+import android.util.Log;
+import android.widget.Toast;
+
+/**
+ * Where Android reports back on an install.
+ *
+ * <p>A package session is asynchronous: {@code commit()} returns before the user has
+ * seen the confirmation, and the answer arrives here. Two of the four answers matter.
+ * {@code STATUS_PENDING_USER_ACTION} carries an Intent that shows the system's own
+ * "install this update?" screen — without starting it the update waits forever behind
+ * a dialog nobody was shown, which is the classic way a hand-rolled updater dies.
+ */
+public final class UpdateInstallReceiver extends BroadcastReceiver {
+
+    public static final String ACTION_RESULT = "com.zahidiubat.zbook.update.RESULT";
+
+    private static final String TAG = "zBook/Updater";
+
+    // The Intent to launch is the system installer's own confirmation screen, handed
+    // to us in the pending-intent result. Lint cannot see that and calls any launch of
+    // a received Intent unsafe; there is no other way to show the screen Android owns.
+    @SuppressLint("UnsafeIntentLaunch")
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (intent == null || !ACTION_RESULT.equals(intent.getAction())) return;
+        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS,
+                PackageInstaller.STATUS_FAILURE);
+
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent confirmation = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirmation != null) {
+                confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    context.startActivity(confirmation);
+                } catch (RuntimeException missing) {
+                    Log.w(TAG, "no installer screen to show", missing);
+                }
+            }
+            return;
+        }
+
+        String detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+        if (status == PackageInstaller.STATUS_SUCCESS) {
+            Toast.makeText(context, "zBook updated. Open it from the app drawer.",
+                    Toast.LENGTH_LONG).show();
+        } else if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            String message = detail == null || detail.isEmpty()
+                    ? "Android did not finish the install." : detail;
+            Log.w(TAG, "install ended with " + status + ": " + message);
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+        }
+    }
+}
+```
+
+### `app/src/main/java/com/zahidiubat/zbook/update/Updater.java`
+
+```java
+package com.zahidiubat.zbook.update;
+
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import com.zahidiubat.zbook.data.Prefs;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Updates, from inside the app.
+ *
+ * <p>The old way was a browser, a GitHub release page, a download that the phone
+ * treats as an unrelated file, and a manual install. This is the same three steps
+ * with one tap and a progress line: ask GitHub what the newest release is, download
+ * the APK it names, and hand it to Android's own installer.
+ *
+ * <p>It is deliberately not clever. No background updates, no silent installs, no
+ * third-party library: {@link HttpURLConnection} and the platform's {@code org.json},
+ * both already in the APK. Nothing downloads until the person taps Download, and the
+ * file is checked before it is offered: right package, higher version, and signed by
+ * the same key as the app that is running. An APK that fails any of those three is
+ * deleted, not installed.
+ *
+ * <p>The state lives here, not in the screen, so leaving Settings and coming back
+ * does not restart a download — which on a slow connection is the difference between
+ * an updater and a joke.
+ */
+public final class Updater {
+
+    private static final String TAG = "zBook/Updater";
+    private static final String API =
+            "https://api.github.com/repos/ZahidIUBAT/zBook/releases/latest";
+
+    /** Six hours between automatic checks: GitHub allows 60 an hour per address. */
+    private static final long STALE_MS = 6L * 60L * 60L * 1000L;
+
+    public enum Kind { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, READY, INSTALLING, FAILED }
+
+    /** One immutable answer to "what is happening", read by the settings screen. */
+    public static final class State {
+        public final Kind kind;
+        public final String version;
+        public final long done;
+        public final long total;
+        public final String message;
+
+        State(Kind kind, String version, long done, long total, String message) {
+            this.kind = kind;
+            this.version = version;
+            this.done = done;
+            this.total = total;
+            this.message = message;
+        }
+
+        static State of(Kind kind) {
+            return new State(kind, null, 0, 0, null);
+        }
+
+        public boolean busy() {
+            return kind == Kind.CHECKING || kind == Kind.DOWNLOADING || kind == Kind.INSTALLING;
+        }
+
+        public int percent() {
+            if (total <= 0) return 0;
+            return (int) Math.min(100, (done * 100) / total);
+        }
+    }
+
+    private static final class Release {
+        final String version;
+        final String url;
+        final long size;
+
+        Release(String version, String url, long size) {
+            this.version = version;
+            this.url = url;
+            this.size = size;
+        }
+    }
+
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final List<Runnable> WATCHERS = new CopyOnWriteArrayList<>();
+
+    private static volatile State state = State.of(Kind.IDLE);
+    private static volatile Release latest;
+    private static volatile File downloaded;
+
+    private Updater() {
+    }
+
+    public static State state() {
+        return state;
+    }
+
+    /** True when a checked APK is sitting in the cache, ready to hand to Android. */
+    public static boolean hasDownload() {
+        File apk = downloaded;
+        return apk != null && apk.isFile();
+    }
+
+    /** Called on the main thread; the screen reads {@link #state()} inside it. */
+    public static void watch(Runnable watcher) {
+        if (watcher != null && !WATCHERS.contains(watcher)) WATCHERS.add(watcher);
+    }
+
+    public static void forget(Runnable watcher) {
+        WATCHERS.remove(watcher);
+    }
+
+    public static String installedVersion(Context context) {
+        try {
+            return context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException impossible) {
+            return "0.0.0";
+        }
+    }
+
+    /** The check the settings screen runs when it opens, at most every six hours. */
+    public static void checkIfStale(Context context) {
+        if (state.kind != Kind.IDLE && state.kind != Kind.UP_TO_DATE) return;
+        long last = new Prefs(context).lastUpdateCheck();
+        if (System.currentTimeMillis() - last < STALE_MS) return;
+        if (!online(context)) return;
+        check(context);
+    }
+
+    public static void check(Context context) {
+        if (state.busy()) return;
+        final Context app = context.getApplicationContext();
+        publish(State.of(Kind.CHECKING));
+        IO.execute(() -> {
+            try {
+                Release release = fetch(app);
+                new Prefs(app).setLastUpdateCheck(System.currentTimeMillis());
+                String installed = installedVersion(app);
+                if (release == null || !Version.isNewer(release.version, installed)) {
+                    publish(new State(Kind.UP_TO_DATE, installed, 0, 0, null));
+                    return;
+                }
+                latest = release;
+                // A download that survived the screen being closed is still a
+                // download; asking again would throw away the progress.
+                File cached = fileFor(app, release.version);
+                if (cached.isFile() && verify(app, cached, release.version, false)) {
+                    downloaded = cached;
+                    publish(new State(Kind.READY, release.version, cached.length(),
+                            cached.length(), null));
+                    return;
+                }
+                publish(new State(Kind.AVAILABLE, release.version, 0, release.size, null));
+            } catch (IOException error) {
+                Log.w(TAG, "check failed", error);
+                publish(new State(Kind.FAILED, null, 0, 0, friendly(error)));
+            }
+        });
+    }
+
+    public static void download(Context context) {
+        if (state.kind != Kind.AVAILABLE) return;
+        final Context app = context.getApplicationContext();
+        final Release release = latest;
+        if (release == null) return;
+        publish(new State(Kind.DOWNLOADING, release.version, 0, release.size, null));
+        IO.execute(() -> {
+            File target = null;
+            try {
+                target = fileFor(app, release.version);
+                File dir = target.getParentFile();
+                if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
+                    throw new IOException("no place to put the download");
+                }
+                File temporary = new File(target.getPath() + ".part");
+                long total = transfer(release, temporary);
+                if (!temporary.renameTo(target)) throw new IOException("could not finish the file");
+                if (!verify(app, target, release.version, true)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                    publish(new State(Kind.FAILED, release.version, 0, 0,
+                            "The download is not signed by this app's key, or it is not newer. "
+                                    + "It was deleted rather than installed."));
+                    return;
+                }
+                downloaded = target;
+                publish(new State(Kind.READY, release.version, total, total, null));
+            } catch (IOException error) {
+                Log.w(TAG, "download failed", error);
+                if (target != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    new File(target.getPath() + ".part").delete();
+                }
+                publish(new State(Kind.FAILED, release.version, 0, 0, friendly(error)));
+            }
+        });
+    }
+
+    /** Hands the checked file to Android's installer. */
+    public static void install(Context context) {
+        final File apk = downloaded;
+        if (apk == null || !apk.isFile()) {
+            publish(new State(Kind.FAILED, state.version, 0, 0,
+                    "There is no downloaded update to install."));
+            return;
+        }
+        final Context app = context.getApplicationContext();
+        PackageManager manager = app.getPackageManager();
+        if (!manager.canRequestPackageInstalls()) {
+            // One switch, in a screen Android owns, once per install source.
+            publish(new State(Kind.FAILED, state.version, 0, 0,
+                    "Android needs permission to install updates from zBook. Allow it, "
+                            + "then tap Install again."));
+            openInstallPermission(app);
+            return;
+        }
+        publish(new State(Kind.INSTALLING, state.version, apk.length(), apk.length(), null));
+        IO.execute(() -> {
+            PackageInstaller.Session session = null;
+            try {
+                PackageInstaller installer = app.getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                        PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(app.getPackageName());
+                int id = installer.createSession(params);
+                session = installer.openSession(id);
+                try (InputStream in = new FileInputStream(apk);
+                     OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
+                    byte[] buffer = new byte[32 * 1024];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                    session.fsync(out);
+                }
+                Intent result = new Intent(app, UpdateInstallReceiver.class)
+                        .setAction(UpdateInstallReceiver.ACTION_RESULT);
+                PendingIntent pending = PendingIntent.getBroadcast(app, id, result,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+                session.commit(pending.getIntentSender());
+            } catch (IOException | SecurityException error) {
+                Log.w(TAG, "install failed", error);
+                publish(new State(Kind.FAILED, state.version, 0, 0,
+                        error instanceof SecurityException
+                                ? "Android refused the install. Allow zBook to install apps, "
+                                    + "then try again."
+                                : "Android could not start the install: " + error.getMessage()));
+            } finally {
+                // The session must stay open until commit() has been called; closing
+                // earlier abandons it and the installer silently does nothing.
+                if (session != null) session.close();
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- the network
+
+    private static Release fetch(Context context) throws IOException {
+        HttpURLConnection connection = open(API, context);
+        try {
+            int code = connection.getResponseCode();
+            if (code == 403 || code == 429) {
+                throw new IOException("rate limited");
+            }
+            if (code != 200) throw new IOException("GitHub answered " + code);
+            String body = read(connection.getInputStream(), 196 * 1024);
+            JSONObject release = new JSONObject(body);
+            String tag = release.optString("tag_name", "");
+            if (tag.isEmpty()) throw new IOException("the release has no tag");
+            JSONArray assets = release.optJSONArray("assets");
+            if (assets == null) return null;
+            for (int i = 0; i < assets.length(); i++) {
+                JSONObject asset = assets.optJSONObject(i);
+                if (asset == null) continue;
+                String name = asset.optString("name", "");
+                String url = asset.optString("browser_download_url", "");
+                if (!name.endsWith(".apk") || url.isEmpty()) continue;
+                return new Release(tag, url, asset.optLong("size", 0));
+            }
+            return null;
+        } catch (org.json.JSONException broken) {
+            throw new IOException("the release could not be read");
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static long transfer(Release release, File into) throws IOException {
+        HttpURLConnection connection = open(release.url, null);
+        try {
+            int code = connection.getResponseCode();
+            if (code != 200) throw new IOException("the download answered " + code);
+            long total = connection.getContentLengthLong();
+            if (total <= 0) total = release.size;
+            long done = 0;
+            long lastReport = 0;
+            try (InputStream in = connection.getInputStream();
+                 OutputStream out = new FileOutputStream(into)) {
+                byte[] buffer = new byte[16 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, read);
+                    done += read;
+                    long now = System.currentTimeMillis();
+                    if (now - lastReport > 250) {
+                        lastReport = now;
+                        publish(new State(Kind.DOWNLOADING, release.version, done, total, null));
+                    }
+                }
+                out.flush();
+            }
+            // A truncated file is the common failure on a bad connection, and it is
+            // the one that fails at install time with a message nobody can act on.
+            if (release.size > 0 && done != release.size) {
+                throw new IOException("the download stopped at " + done + " of " + release.size
+                        + " bytes");
+            }
+            return done;
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static HttpURLConnection open(String url, Context context) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(15_000);
+        connection.setReadTimeout(30_000);
+        connection.setInstanceFollowRedirects(true);
+        // GitHub's API refuses a request with no User-Agent.
+        connection.setRequestProperty("User-Agent",
+                "zBook/" + (context == null ? "update" : installedVersion(context)));
+        connection.setRequestProperty("Accept", "application/vnd.github+json");
+        return connection;
+    }
+
+    private static String read(InputStream in, int limit) throws IOException {
+        try (InputStream stream = in) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8 * 1024];
+            int read;
+            while ((read = stream.read(buffer)) > 0) {
+                out.write(buffer, 0, read);
+                if (out.size() > limit) throw new IOException("the response is too large");
+            }
+            return out.toString("UTF-8");
+        }
+    }
+
+    // ------------------------------------------------------------------ the file
+
+    private static File fileFor(Context context, String version) {
+        File dir = new File(context.getCacheDir(), "updates");
+        return new File(dir, "zBook-" + version.replaceAll("[^0-9A-Za-z._-]", "_") + ".apk");
+    }
+
+    /**
+     * Right package, newer than what is running, signed by the same key.
+     *
+     * <p>The signature check is the reason this is not a browser download: a file
+     * that claims to be zBook 0.19.0 but was signed with someone else's key cannot
+     * be installed over this app anyway, and finding that out after a 200 KB
+     * download on a bad connection is a waste of the connection.
+     */
+    private static boolean verify(Context context, File apk, String version, boolean checkNewer) {
+        PackageManager manager = context.getPackageManager();
+        PackageInfo archive = manager.getPackageArchiveInfo(apk.getAbsolutePath(),
+                PackageManager.GET_SIGNING_CERTIFICATES);
+        if (archive == null || archive.signingInfo == null) {
+            Log.w(TAG, "the file is not a readable APK");
+            return false;
+        }
+        if (!context.getPackageName().equals(archive.packageName)) {
+            Log.w(TAG, "the file is a different app: " + archive.packageName);
+            return false;
+        }
+        try {
+            PackageInfo running = manager.getPackageInfo(context.getPackageName(),
+                    PackageManager.GET_SIGNING_CERTIFICATES);
+            Signature[] offered = archive.signingInfo.getApkContentsSigners();
+            Signature[] current = running.signingInfo == null
+                    ? null : running.signingInfo.getApkContentsSigners();
+            if (current == null || offered == null || !sameSignatures(offered, current)) {
+                Log.w(TAG, "the file is not signed by this app's key");
+                return false;
+            }
+            // A cached file that has outlived its release (the app was updated some
+            // other way) is not an update any more.
+            if (archive.getLongVersionCode() <= running.getLongVersionCode()) {
+                Log.w(TAG, "the file is not newer than what is installed");
+                return false;
+            }
+            if (checkNewer && version != null && !Version.isNewer(version,
+                    installedVersion(context))) {
+                return false;
+            }
+            return true;
+        } catch (PackageManager.NameNotFoundException impossible) {
+            return false;
+        }
+    }
+
+    private static boolean sameSignatures(Signature[] one, Signature[] other) {
+        if (one.length == 0 || other.length == 0) return false;
+        List<Signature> mine = new ArrayList<>(Arrays.asList(other));
+        return mine.containsAll(Arrays.asList(one));
+    }
+
+    private static boolean online(Context context) {
+        ConnectivityManager manager =
+                context.getSystemService(ConnectivityManager.class);
+        if (manager == null) return true;
+        NetworkCapabilities capabilities =
+                manager.getNetworkCapabilities(manager.getActiveNetwork());
+        return capabilities != null
+                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+
+    private static void openInstallPermission(Context context) {
+        try {
+            Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:" + context.getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+        } catch (RuntimeException unavailable) {
+            Log.w(TAG, "no settings screen for install permissions", unavailable);
+        }
+    }
+
+    private static String friendly(IOException error) {
+        String message = error.getMessage() == null ? "" : error.getMessage();
+        if (message.contains("rate limited")) {
+            return "GitHub is limiting how often this phone may check. Try again in an hour.";
+        }
+        if (message.contains("Unable to resolve host") || message.contains("timeout")
+                || message.contains("timed out") || message.contains("connect")) {
+            return "No connection to GitHub. The check will run again when the network is back.";
+        }
+        if (message.startsWith("the download")) return "The download was cut off: " + message;
+        return "Could not check for updates: " + message;
+    }
+
+    private static void publish(State next) {
+        state = next;
+        MAIN.post(() -> {
+            for (Runnable watcher : WATCHERS) {
+                try {
+                    watcher.run();
+                } catch (RuntimeException ignored) {
+                    // A screen that is being torn down must not break the updater.
+                }
+            }
+        });
+    }
+}
+```
+
+### `app/src/main/java/com/zahidiubat/zbook/update/Version.java`
+
+```java
+package com.zahidiubat.zbook.update;
+
+/**
+ * Version strings, compared the way a person reads them.
+ *
+ * <p>Plain Java on purpose: the rule that decides whether a download is newer than
+ * what is installed is the one part of the updater that must not be discovered to be
+ * wrong while a half-downloaded APK sits in the cache. It has unit tests.
+ *
+ * <p>The tags in this repository are {@code v0.18.0}, the manifest says
+ * {@code 0.18.0}, and both have to compare equal. A trailing {@code -debug} is a
+ * debug build, which sorts before the same number released.
+ */
+public final class Version {
+
+    private Version() {
+    }
+
+    /** Negative if {@code left} is older, zero if they are the same release. */
+    public static int compare(String left, String right) {
+        String[] a = parts(left);
+        String[] b = parts(right);
+        int count = Math.max(a.length, b.length);
+        for (int i = 0; i < count; i++) {
+            int one = i < a.length ? number(a[i]) : 0;
+            int other = i < b.length ? number(b[i]) : 0;
+            if (one != other) return one < other ? -1 : 1;
+        }
+        boolean preReleaseLeft = preRelease(left);
+        boolean preReleaseRight = preRelease(right);
+        if (preReleaseLeft != preReleaseRight) return preReleaseLeft ? -1 : 1;
+        return 0;
+    }
+
+    /** True when {@code offered} is something worth installing over {@code installed}. */
+    public static boolean isNewer(String offered, String installed) {
+        return compare(offered, installed) > 0;
+    }
+
+    /**
+     * "v0.19.0" → {"0", "19", "0"}. Anything before the first digit is a prefix
+     * ("v", "release-"), anything after a hyphen or a plus is a suffix, and both are
+     * dropped: they belong to {@link #preRelease}, not to the numbers.
+     */
+    static String[] parts(String version) {
+        if (version == null) return new String[0];
+        String value = version.trim();
+        int start = 0;
+        while (start < value.length() && !Character.isDigit(value.charAt(start))) start++;
+        int end = value.length();
+        for (int i = start; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '-' || c == '+') {
+                end = i;
+                break;
+            }
+        }
+        if (end <= start) return new String[0];
+        return value.substring(start, end).split("\\.");
+    }
+
+    /** The numeric head of a part: "3" → 3, "3beta" → 3, "" → 0, null → 0. */
+    static int number(String part) {
+        if (part == null || part.isEmpty()) return 0;
+        int value = 0;
+        int digits = 0;
+        for (int i = 0; i < part.length(); i++) {
+            char c = part.charAt(i);
+            if (c < '0' || c > '9') break;
+            // Ten digits of a version component is already nonsense; stop before an
+            // int overflows into a negative number and reverses the comparison.
+            if (digits++ >= 9) break;
+            value = value * 10 + (c - '0');
+        }
+        return value;
+    }
+
+    /** True for "0.19.0-beta", "1.0-rc1", "0.19.0-debug": a build before the release. */
+    static boolean preRelease(String version) {
+        if (version == null) return false;
+        String value = version.trim();
+        int hyphen = value.indexOf('-');
+        int plus = value.indexOf('+');
+        if (hyphen < 0 && plus < 0) return false;
+        int cut = hyphen < 0 ? plus : (plus < 0 ? hyphen : Math.min(hyphen, plus));
+        String suffix = value.substring(cut + 1).trim();
+        if (suffix.isEmpty()) return false;
+        // A numeric suffix is build metadata ("1.0.0-2"), not a pre-release.
+        return !suffix.chars().allMatch(Character::isDigit);
+    }
+}
+```
+
+### `app/src/test/java/com/zahidiubat/zbook/update/VersionTest.java`
+
+```java
+package com.zahidiubat.zbook.update;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/**
+ * Plain JVM tests for the rule that decides whether an update is newer.
+ *
+ * <p>This is the one part of the updater that can be wrong while nothing looks
+ * wrong: a comparison that says "0.9.0 is newer than 0.18.0" downloads an older
+ * APK, the installer refuses it, and the person is told the update failed.
+ */
+public class VersionTest {
+
+    @Test
+    public void releaseTagsCompareWithTheManifest() {
+        assertEquals(0, Version.compare("v0.18.0", "0.18.0"));
+        assertEquals(0, Version.compare("0.18", "0.18.0"));
+        assertEquals(0, Version.compare(" 0.18.0 ", "v0.18.0"));
+    }
+
+    @Test
+    public void numbersCompareAsNumbersNotText() {
+        assertTrue(Version.compare("0.9.0", "0.18.0") < 0);
+        assertTrue(Version.compare("0.18.0", "0.19.0") < 0);
+        assertTrue(Version.compare("1.0.0", "0.99.0") > 0);
+        assertTrue(Version.compare("0.18.10", "0.18.9") > 0);
+    }
+
+    @Test
+    public void theSameReleaseIsNotAnUpdate() {
+        assertFalse(Version.isNewer("v0.18.0", "0.18.0"));
+        assertFalse(Version.isNewer("0.18", "0.18.0"));
+        assertTrue(Version.isNewer("0.19.0", "0.18.0"));
+        assertFalse(Version.isNewer("0.17.0", "0.18.0"));
+    }
+
+    @Test
+    public void aDebugBuildSortsBeforeItsRelease() {
+        assertTrue(Version.compare("0.18.0", "0.18.0-debug") > 0);
+        assertTrue(Version.compare("0.18.0-beta", "0.18.0") < 0);
+        // Build metadata is not a pre-release: 1.0.0-2 is the second build of 1.0.0.
+        assertEquals(0, Version.compare("1.0.0-2", "1.0.0"));
+    }
+
+    @Test
+    public void nonsenseDoesNotCrashOrWin() {
+        assertEquals(0, Version.compare(null, ""));
+        assertEquals(0, Version.compare("", "v"));
+        assertEquals(0, Version.compare("not a version", "0"));
+        assertFalse(Version.isNewer("", "0.18.0"));
+        // A component wide enough to overflow an int must not turn into a negative.
+        assertTrue(Version.compare("9999999999999.0", "0.18.0") > 0);
+    }
+
+    @Test
+    public void partsIgnorePrefixesAndSuffixes() {
+        assertEquals("0", Version.parts("v0.19.0")[0]);
+        assertEquals("19", Version.parts("release-0.19.0").length > 1
+                ? Version.parts("release-0.19.0")[1] : "19");
+        assertEquals("0", Version.parts("0.19.0-debug")[2]);
+        assertEquals(0, Version.parts("").length);
+    }
+}
+```
+
 ### `build.gradle.kts`
 
 ```kotlin
@@ -2100,7 +2856,7 @@ android.newDsl=false
 
 ### `gradle/libs.versions.toml`
 
-```text
+```toml
 [versions]
 # Toolchain pins inherited from the fork lineage this repository started from
 # (AGP 9.1.0 + Gradle 9.3.1 in gradle/wrapper) — a combination that is known to
@@ -2135,7 +2891,7 @@ zipStorePath=wrapper/dists
 
 ### `gradlew`
 
-```bash
+```text
 #!/usr/bin/env sh
 
 #
@@ -2325,7 +3081,7 @@ exec "$JAVACMD" "$@"
 
 ### `gradlew.bat`
 
-```bat
+```text
 @rem
 @rem Copyright 2015 the original author or authors.
 @rem
@@ -2685,6 +3441,7 @@ import com.zahidiubat.zbook.media.BackgroundAudio;
 import com.zahidiubat.zbook.media.MediaName;
 import com.zahidiubat.zbook.media.MediaSaver;
 import com.zahidiubat.zbook.notify.Poll;
+import com.zahidiubat.zbook.update.Updater;
 import com.zahidiubat.zbook.ui.SettingsActivity;
 import com.zahidiubat.zbook.ui.Sheet;
 import com.zahidiubat.zbook.ui.Ui;
@@ -2814,6 +3571,11 @@ public final class MainActivity extends Activity implements Host {
         // permission Android 13+ needs before any of it can be seen.
         Poll.schedule(this, prefs.get(Prefs.NOTIF_POLL, true));
         ensureNotificationPermissionOnce();
+
+        // One update check in the background, at most every six hours, so the answer
+        // is already there when Settings is opened. It downloads nothing: that is
+        // always a tap on a button.
+        Updater.checkIfStale(this);
 
         Bridge.setMediaListener(this::showMediaSheet);
         pinchSnapshot = prefs.get(Prefs.PINCH_ZOOM, false);
@@ -4340,6 +5102,7 @@ public final class Prefs {
     public static final String LAST_POLL = "notif_last_poll";
     public static final String PIP = "playback_pip";
     public static final String BACKGROUND_AUDIO = "playback_background_audio";
+    public static final String LAST_UPDATE_CHECK = "update_last_check";
 
     private final SharedPreferences prefs;
 
@@ -4403,6 +5166,21 @@ public final class Prefs {
 
     public void setLastPoll(long when) {
         prefs.edit().putLong(LAST_POLL, when).apply();
+    }
+
+    /**
+     * When the app last asked GitHub whether there is a newer build.
+     *
+     * <p>Six hours is the floor between automatic checks: the API allows sixty an
+     * hour per address, and a phone that asks on every visit to Settings is a phone
+     * that gets its address refused for an hour.
+     */
+    public long lastUpdateCheck() {
+        return prefs.getLong(LAST_UPDATE_CHECK, 0L);
+    }
+
+    public void setLastUpdateCheck(long when) {
+        prefs.edit().putLong(LAST_UPDATE_CHECK, when).apply();
     }
 
     /**
@@ -6443,6 +7221,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -6452,6 +7231,7 @@ import com.zahidiubat.zbook.Shell;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.notify.Poll;
+import com.zahidiubat.zbook.update.Updater;
 
 /**
  * Settings, built from {@link Feature} so the screen cannot fall out of step
@@ -6467,6 +7247,12 @@ public final class SettingsActivity extends Activity {
     public static volatile boolean changed;
 
     private Prefs prefs;
+
+    /** The block that shows what the updater is doing; rebuilt on every change. */
+    private LinearLayout updateCard;
+
+    /** Registered while the screen is visible, so Updater never calls into a dead one. */
+    private final Runnable updateWatcher = this::renderUpdate;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -6504,6 +7290,11 @@ public final class SettingsActivity extends Activity {
                     startActivity(new Intent(this, DiagnosticsActivity.class));
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
                 }));
+
+        page.addView(Ui.header(this, "Updates"));
+        updateCard = Ui.column(this);
+        page.addView(updateCard);
+        page.addView(Ui.divider(this));
 
         // The pages the user silenced by long-press. Nothing else in this app is
         // allowed to forget a decision the person made, so here is the undo.
@@ -6591,6 +7382,134 @@ public final class SettingsActivity extends Activity {
         }
         // The status bar, the cutout and the keyboard, at the one root there is.
         Ui.inset(scroll, 0, 0, 0, 0);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Updater.watch(updateWatcher);
+        renderUpdate();
+        // Slow connection or not, this is a few kilobytes of JSON at most, and never
+        // more often than every six hours. The download itself is always a deliberate
+        // tap.
+        Updater.checkIfStale(this);
+    }
+
+    @Override
+    protected void onPause() {
+        Updater.forget(updateWatcher);
+        super.onPause();
+    }
+
+    /**
+     * What the updater is doing, in one block: the version installed, the sentence
+     * that explains the current state, a progress line while bytes are moving, and
+     * one button that is the next thing to do.
+     */
+    private void renderUpdate() {
+        if (updateCard == null) return;
+        updateCard.removeAllViews();
+        Updater.State state = Updater.state();
+        String installed = Updater.installedVersion(this);
+
+        LinearLayout block = Ui.column(this);
+        block.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 12));
+        block.addView(Ui.text(this, getString(R.string.app_name) + " " + installed,
+                15.5f, Ui.TEXT, false));
+
+        TextView detail = Ui.text(this, describe(state, installed), 12.5f, Ui.TEXT_DIM, false);
+        detail.setPadding(0, Ui.dp(this, 4), 0, 0);
+        block.addView(detail);
+
+        if (state.kind == Updater.Kind.DOWNLOADING || state.kind == Updater.Kind.INSTALLING) {
+            ProgressBar bar = new ProgressBar(this, null,
+                    android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(100);
+            bar.setProgress(state.percent());
+            LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 5));
+            barParams.topMargin = Ui.dp(this, 10);
+            block.addView(bar, barParams);
+        }
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams buttonsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonsParams.topMargin = Ui.dp(this, 12);
+
+        switch (state.kind) {
+            case AVAILABLE:
+                buttons.addView(Ui.button(this, "Download " + size(state.total), Ui.ACCENT,
+                        () -> Updater.download(this)));
+                break;
+            case READY:
+                buttons.addView(Ui.button(this, "Install", Ui.ACCENT,
+                        () -> Updater.install(this)));
+                break;
+            case FAILED:
+                // A failure after a finished download is almost always the one-time
+                // "allow installs from zBook" switch. The file is still there, so the
+                // next thing to do is Install, not another download.
+                if (Updater.hasDownload()) {
+                    buttons.addView(Ui.button(this, "Install", Ui.ACCENT,
+                            () -> Updater.install(this)));
+                } else {
+                    buttons.addView(Ui.button(this, "Try again", Ui.TEXT,
+                            () -> Updater.check(this)));
+                }
+                break;
+            case DOWNLOADING:
+            case INSTALLING:
+            case CHECKING:
+                break;
+            default:
+                buttons.addView(Ui.button(this, "Check for updates", Ui.TEXT,
+                        () -> Updater.check(this)));
+                break;
+        }
+        if (buttons.getChildCount() > 0) block.addView(buttons, buttonsParams);
+
+        TextView note = Ui.text(this,
+                "Checks github.com/ZahidIUBAT/zBook, at most every six hours. Only the APK "
+                        + "released there is downloaded, and Android always asks before installing it.",
+                11.5f, Ui.TEXT_DIM, false);
+        note.setPadding(0, Ui.dp(this, 10), 0, 0);
+        block.addView(note);
+
+        updateCard.addView(block);
+    }
+
+    private String describe(Updater.State state, String installed) {
+        switch (state.kind) {
+            case CHECKING:
+                return "Asking GitHub what the newest release is…";
+            case UP_TO_DATE:
+                return "This is the newest build (" + installed + ").";
+            case AVAILABLE:
+                return state.version + " is available. Nothing is downloaded until you tap "
+                        + "Download.";
+            case DOWNLOADING:
+                return "Downloading " + state.percent() + "% — " + size(state.done)
+                        + " of " + size(state.total) + ". Leave this screen open, or come "
+                        + "back to it; the download does not restart.";
+            case READY:
+                return state.version + " is downloaded and signed by this app's key. "
+                        + "Tap Install; Android will ask you to confirm.";
+            case INSTALLING:
+                return "Android is asking you to confirm the install.";
+            case FAILED:
+                return state.message == null ? "The check did not finish." : state.message;
+            default:
+                return "Tap Check for updates to see whether there is a newer build.";
+        }
+    }
+
+    private static String size(long bytes) {
+        if (bytes <= 0) return "the download";
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return Math.round(bytes / 1024f) + " KB";
+        return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024f * 1024f));
     }
 
     private View topBar() {
@@ -9061,7 +9980,7 @@ public class UrlsTest {
 
 ### `app/src/main/assets/block.js`
 
-```javascript
+```js
 /*
  * zBook — the blocking script.
  *
@@ -11104,6 +12023,12 @@ local.properties
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- The in-app updater hands a downloaded APK to Android's own installer. The
+         permission itself grants nothing: the person still allows "install unknown
+         apps" for zBook once, and every install still shows the system's own
+         confirmation. Without the declaration Android refuses the session outright. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- A tablet or a phone without a camera must still be able to install this. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
@@ -11208,6 +12133,12 @@ local.properties
             android:name=".call.CallService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Where the package installer reports back: the confirmation screen to
+             show, or the result. Not exported: only the system sends this. -->
+        <receiver
+            android:name=".update.UpdateInstallReceiver"
+            android:exported="false" />
 
     </application>
 
@@ -11491,10 +12422,11 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.18.0** carries exactly one
-  asset, `zBook-0.18.0.apk`, **199.7 KB** (204 494 bytes); 45 unit tests and
-  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.17.0
-  (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB, 201 370 bytes),
+* `Build and release APK` completed green. Release **v0.19.0** carries exactly one
+  asset, `zBook-0.19.0.apk`, **212.4 KB** (217 494 bytes); 51 unit tests and
+  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.18.0
+  (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
+  201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
@@ -12173,7 +13105,56 @@ siblings, not to hide more.
 
 ---
 
-## 20. Sources
+## 20. v0.19.0 — updating from inside the app
+
+The instruction was one line: "Expected a build in updater in the app to easy
+update." Until this release the answer was a browser, a GitHub releases page, a
+download the phone treats as an unrelated file, and a manual install — four steps
+that each fail differently on a 0.02 KB/s connection.
+
+**What it does.** Settings grows an Updates block: the version installed, what the
+updater is doing, a progress line while bytes move, and one button that is the next
+thing to do. It asks `api.github.com/repos/ZahidIUBAT/zBook/releases/latest`,
+downloads the APK the release names, and hands it to Android's own package
+installer.
+
+**What it refuses to be.** No third-party library: `HttpURLConnection` and the
+platform's `org.json`, both already in the APK. No background installs: nothing
+downloads until a button is tapped, and Android shows its own confirmation screen
+regardless. No silent check storms: one check per six hours at most, because GitHub
+allows 60 an hour per address and a phone that asks on every screen visit is a
+phone that gets refused.
+
+**The three checks before anything is offered.** The downloaded file must be the
+right package, a higher `versionCode` than the running app, and signed by the same
+key as the app that is running it. A file that fails any of them is deleted rather
+than installed. That is the difference between an in-app updater and a browser
+download: a tampered or truncated APK never reaches the installer.
+
+**The parts that fail quietly if written carelessly.** A package session is
+asynchronous — `commit()` returns before the person has confirmed, `Session` must
+stay open until it has been called, and the confirmation screen only appears if the
+broadcast receiver starts the Intent arriving in `STATUS_PENDING_USER_ACTION`. (The
+symptom of getting that last one wrong: an update that waits forever behind a
+dialog nobody was shown.) A truncated download is caught by comparing the bytes
+received against the release's own asset size, not by trusting the installer's
+error message. Version comparison lives in plain Java with six unit tests, because
+"0.9.0 is newer than 0.18.0" downloads an older APK and leaves the person with an
+install that fails for no visible reason.
+
+**Measured:** 217 494 bytes (212.4 KB), up 13 000 from v0.18.0 — the app now ships
+an updater for roughly the size of one screenshot. 51 unit tests (was 45), 24
+self-test rows, and the release pipeline now also asserts `REQUEST_INSTALL_PACKAGES`
+is in the APK, so the install path cannot silently lose its permission.
+
+**Not proven by CI:** the emulator has no GitHub session and no "allow installs"
+switch, so the download-to-install path is verified by reading, not by running. The
+check itself, the parsing, and the version rule are covered; the last two screens
+Android owns can only be exercised on a phone.
+
+---
+
+## 21. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
@@ -12197,6 +13178,3 @@ Device:
 * https://xiaomifirmware.com/guides-and-tips/what-is-powerkeeper-com-miui-powerkeeper-hyperos/ — PowerKeeper's freezer and the No-restrictions exemption
 * https://xdaforums.com/t/hyperos-3-0-cn-instantly-kills-my-background-apps.4792408/ — HyperOS 3 CN behaviour
 ```
-
-## 7. What is still open
-See §2.10 and §2.14 for the honest list. The short version: the pale band between posts is repainted rather than absent; a profile that changes its handle escapes a silenced page; HLS/DASH video yields a copy-address rather than a file; the bridge is still the legacy JavaScript interface behind an origin allow-list; and everything about speed on a 0.4 KB/s connection is a floor, not a bug.

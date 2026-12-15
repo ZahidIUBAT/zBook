@@ -18,6 +18,15 @@ release has exactly one asset, the APK.
 2. Open the file. Android will ask once to allow installs from this source.
 3. Updates install over the previous build — the signing key never changes.
 
+## Updating, from inside the app
+
+**Settings → Updates** is the whole mechanism. It asks GitHub what the newest
+release is (at most once every six hours), shows the version, and — only when you
+tap **Download** — fetches the APK, checks that it is this app's package, a higher
+`versionCode`, and signed by the same key, then hands it to Android's own installer.
+Nothing is installed without the system's confirmation screen, and a file that fails
+a check is deleted rather than installed.
+
 On Xiaomi / Redmi / POCO (HyperOS, MIUI) do this once, or the system will freeze
 the app in the background and end calls early:
 

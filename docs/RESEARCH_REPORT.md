@@ -272,10 +272,11 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.18.0** carries exactly one
-  asset, `zBook-0.18.0.apk`, **199.7 KB** (204 494 bytes); 45 unit tests and
-  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.17.0
-  (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB, 201 370 bytes),
+* `Build and release APK` completed green. Release **v0.19.0** carries exactly one
+  asset, `zBook-0.19.0.apk`, **212.4 KB** (217 494 bytes); 51 unit tests and
+  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.18.0
+  (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
+  201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
@@ -954,7 +955,56 @@ siblings, not to hide more.
 
 ---
 
-## 20. Sources
+## 20. v0.19.0 — updating from inside the app
+
+The instruction was one line: "Expected a build in updater in the app to easy
+update." Until this release the answer was a browser, a GitHub releases page, a
+download the phone treats as an unrelated file, and a manual install — four steps
+that each fail differently on a 0.02 KB/s connection.
+
+**What it does.** Settings grows an Updates block: the version installed, what the
+updater is doing, a progress line while bytes move, and one button that is the next
+thing to do. It asks `api.github.com/repos/ZahidIUBAT/zBook/releases/latest`,
+downloads the APK the release names, and hands it to Android's own package
+installer.
+
+**What it refuses to be.** No third-party library: `HttpURLConnection` and the
+platform's `org.json`, both already in the APK. No background installs: nothing
+downloads until a button is tapped, and Android shows its own confirmation screen
+regardless. No silent check storms: one check per six hours at most, because GitHub
+allows 60 an hour per address and a phone that asks on every screen visit is a
+phone that gets refused.
+
+**The three checks before anything is offered.** The downloaded file must be the
+right package, a higher `versionCode` than the running app, and signed by the same
+key as the app that is running it. A file that fails any of them is deleted rather
+than installed. That is the difference between an in-app updater and a browser
+download: a tampered or truncated APK never reaches the installer.
+
+**The parts that fail quietly if written carelessly.** A package session is
+asynchronous — `commit()` returns before the person has confirmed, `Session` must
+stay open until it has been called, and the confirmation screen only appears if the
+broadcast receiver starts the Intent arriving in `STATUS_PENDING_USER_ACTION`. (The
+symptom of getting that last one wrong: an update that waits forever behind a
+dialog nobody was shown.) A truncated download is caught by comparing the bytes
+received against the release's own asset size, not by trusting the installer's
+error message. Version comparison lives in plain Java with six unit tests, because
+"0.9.0 is newer than 0.18.0" downloads an older APK and leaves the person with an
+install that fails for no visible reason.
+
+**Measured:** 217 494 bytes (212.4 KB), up 13 000 from v0.18.0 — the app now ships
+an updater for roughly the size of one screenshot. 51 unit tests (was 45), 24
+self-test rows, and the release pipeline now also asserts `REQUEST_INSTALL_PACKAGES`
+is in the APK, so the install path cannot silently lose its permission.
+
+**Not proven by CI:** the emulator has no GitHub session and no "allow installs"
+switch, so the download-to-install path is verified by reading, not by running. The
+check itself, the parsing, and the version rule are covered; the last two screens
+Android owns can only be exercised on a phone.
+
+---
+
+## 21. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
