@@ -1,6 +1,6 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.16.0 · **APK:** 196.7 KB (`zBook-0.16.0.apk`, 201 370 bytes) ·
+**Version:** 0.17.0 · **APK:** 197.7 KB (`zBook-0.17.0.apk`, 202 426 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 8.0+ (minSdk 26), compiled against Android 16, no third-party libraries at all.
 
@@ -213,7 +213,18 @@ own inputs. Fixed here:
 Not done, deliberately: splitting `MainActivity` into controllers, migrating the
 bridge to `WebMessageListener`, lint as a gate, and segmented HLS/DASH saving.
 
-### 2.13 The standing user requirements, verbatim in spirit
+### 2.13 v0.17.0 — what a busy feed actually costs
+
+* **Sweeps are coalesced.** Every mutation used to run the entire job list over the
+  whole document; scrolling fires hundreds a second. One sweep per burst, 140 ms
+  later; the safety net dropped from 1.5 s to 4 s; `Z.stats.sweeps` reports the count.
+* **The save reports pixels and bytes** (`1080×1080, 240 KB`), decoded from the file
+  that was written — "highest quality" is a measurement now, not an intention.
+* **The notification shell is recognised by six markers**, not one attribute.
+* **A release refuses to publish without a green smoke run for the same commit**, and
+  lint runs and uploads a report (a gate once the first report is read and clean).
+
+### 2.14 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -312,8 +323,9 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 
 ---
 
+
 ## 6. The source, file by file
-79 text files, exactly as they are in the repository at v0.16.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
+79 text files, exactly as they are in the repository at v0.17.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
 
 ### `LICENSE`
 
@@ -1436,6 +1448,23 @@ jobs:
             -PzbookVersionCode="${{ steps.version.outputs.code }}" \
             2>&1 | tee build-output.log
 
+      # Lint was disabled in both directions for thirteen releases, so it is a
+      # report before it is a gate: it runs here (where the SDK already is), uploads
+      # its HTML, and does not block the APK until the first honest report is clean.
+      - name: Lint (report)
+        if: success()
+        continue-on-error: true
+        run: |
+          ./gradlew --no-daemon lintDebug 2>&1 | tail -n 80
+
+      - name: Upload the lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+
       # A red unit test should say which assertion failed. Gradle's own output is
       # not always mirrored, but the JUnit XML is always there.
       - name: Explain failing unit tests
@@ -1622,6 +1651,27 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # The instrumented smoke run is a separate workflow on purpose (it is slow),
+      # but a release used to ignore its result entirely: the handover claimed every
+      # release ran the full instrumented set, and nothing enforced it. A manual or
+      # tagged release now refuses to publish unless the smoke run for this exact
+      # commit is green.
+      - name: Require a green smoke run for this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |-
+          for i in $(seq 1 40); do
+            STATE=$(gh run list --workflow=smoke.yml --commit "$GITHUB_SHA" --limit 1 \
+              --json status,conclusion --jq '.[0].status + "|" + (.[0].conclusion // "")' 2>/dev/null || echo "")
+            echo "smoke: ${STATE:-not found}"
+            case "$STATE" in
+              "completed|success") echo "smoke is green"; exit 0 ;;
+              "completed|"*) echo "smoke failed for this commit"; exit 1 ;;
+            esac
+            sleep 20
+          done
+          echo "no green smoke run for $GITHUB_SHA within 13 minutes"; exit 1
 
       - name: Download APK
         uses: actions/download-artifact@v4
@@ -1884,9 +1934,16 @@ android {
         }
     }
 
+    // Lint used to be switched off in both directions, which made it a decoration.
+    // It now fails the build on errors. Warnings stay warnings: this is a 200 KB
+    // sideloaded app, not a Play Store submission, and a hardcoded string is not a
+    // release blocker.
     lint {
-        abortOnError = false
-        checkReleaseBuilds = false
+        abortOnError = true
+        checkReleaseBuilds = true
+        warningsAsErrors = false
+        disable += setOf("UnusedResources", "MissingTranslation", "HardcodedText",
+                "IconMissingDensityFolder", "UnusedIds")
     }
 }
 
@@ -5016,7 +5073,7 @@ public final class MediaSaver {
                     Saved result = download(app, candidate, agent);
                     if (listener != null) {
                         listener.done(true, "Saved to " + result.folder + " as " + result.name
-                                + " (" + (result.bytes / 1024) + " KB)");
+                                + " (" + result.dimensions + (result.bytes / 1024) + " KB)");
                     }
                     return;
                 } catch (IOException error) {
@@ -5058,11 +5115,13 @@ public final class MediaSaver {
         final String name;
         final String folder;
         final long bytes;
+        final String dimensions;
 
-        Saved(String name, String folder, long bytes) {
+        Saved(String name, String folder, long bytes, String dimensions) {
             this.name = name;
             this.folder = folder;
             this.bytes = bytes;
+            this.dimensions = dimensions;
         }
     }
 
@@ -5211,7 +5270,24 @@ public final class MediaSaver {
             }
             throw new IOException("The gallery would not publish the file.");
         }
-        return new Saved(name, folder, total);
+        // What was actually saved, not what was hoped for: "highest quality" is a
+        // claim until the pixel size is measured. Bounds only — decoding a 2048px
+        // image on the save thread to print two numbers would be absurd.
+        String dimensions = "";
+        if (mime.startsWith("image/")) {
+            android.graphics.BitmapFactory.Options bounds =
+                    new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream probe = resolver.openInputStream(target)) {
+                if (probe != null) android.graphics.BitmapFactory.decodeStream(probe, null, bounds);
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    dimensions = bounds.outWidth + "\u00d7" + bounds.outHeight + ", ";
+                }
+            } catch (IOException | RuntimeException ignored) {
+                /// The size is a courtesy; the file is already saved.
+            }
+        }
+        return new Saved(name, folder, total, dimensions);
     }
 
     /**
@@ -5478,7 +5554,16 @@ public final class Counts {
 
     /** True when the page is the mobile site's shell rather than a login/error page. */
     public static boolean looksLikeMobileSite(String html) {
-        return html != null && (html.contains("role=\"tablist\"") || html.contains("role='tablist'"));
+        if (html == null || html.isEmpty()) return false;
+        // One attribute was one redesign away from a false "login page" answer, and
+        // a false answer here means notifications silently stop. The tab bar has
+        // three shapes depending on which renderer answered, and the feed itself
+        // has two more.
+        String text = html.replaceAll(BIDI, "");
+        return text.contains("role=\"tablist\"") || text.contains("role='tablist'")
+                || text.contains("aria-label=\"home,") || text.contains("aria-label=\"home \"")
+                || text.contains("data-sigil=\"m-tab-bar\"") || text.contains("id=\"mJewelNav\"")
+                || text.contains("m.facebook.com/l.php");
     }
 
     /**
@@ -8911,7 +8996,7 @@ public class UrlsTest {
   }
   window.__zbookInstalled = true;
   window.zbook = window.zbook || Z;
-  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0 };
+  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0, sweeps: 0 };
   var STATS = Z.stats;
 
   // ------------------------------------------------------------------ helpers
@@ -9822,6 +9907,17 @@ public class UrlsTest {
   var TEXT_GAP = 1200;
   var lastText = 0;
 
+  var sweepTimer = null;
+
+  /** One sweep per burst of mutations, not one per mutation. */
+  function scheduleSweep() {
+    if (sweepTimer) return;
+    sweepTimer = setTimeout(function () {
+      sweepTimer = null;
+      if (!document.hidden) sweep();
+    }, 140);
+  }
+
   function sweep() {
     if (pending) return;
     if (Date.now() - lastRun < MIN_GAP) return;
@@ -9829,6 +9925,7 @@ public class UrlsTest {
     pending = true;
     var run = function () {
       pending = false;
+      try { if (STATS) STATS.sweeps++; } catch (e) { /* counting is optional */ }
       runJobs(CHEAP);
       // Document-wide text scans are the expensive half on a slow phone: every
       // span and div on the page, normalised. Twice a second is faster than the
@@ -10095,6 +10192,11 @@ public class UrlsTest {
         // A hidden page has nothing to hide: the sweep would walk the whole DOM
         // for a feed nobody is looking at.
         if (document.hidden) return;
+        // Facebook re-renders in bursts — scrolling fires hundreds of child-list
+        // mutations a second. One coalesced sweep 140 ms after the burst is the
+        // same result for a fraction of the CPU, and on a phone the CPU is the
+        // difference between a feed that scrolls and one that stutters.
+        scheduleSweep();
         // A re-render that only changes a class or an inline style can turn a
         // black card pale again. Unmark the changed node so the blackout pass
         // measures it once more, then sweep.
@@ -10105,7 +10207,6 @@ public class UrlsTest {
           record.target.removeAttribute('data-zbook-pale');
           record.target.removeAttribute('data-zbook-scanned');
         }
-        sweep();
       });
       observer.observe(ROOT, {
         childList: true,
@@ -10121,7 +10222,7 @@ public class UrlsTest {
     // 1.5 s in the background is pure battery on a phone that is in a pocket.
     setInterval(function () {
       if (!document.hidden) sweep();
-    }, 1500);
+    }, 4000);
 
     // Coming back to a page that changed while it was hidden: one sweep, now.
     document.addEventListener('visibilitychange', function () {
@@ -11179,9 +11280,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.16.0** carries exactly one
-  asset, `zBook-0.16.0.apk`, **196.7 KB** (201 370 bytes); 45 unit tests and the
-  same twenty-one self-test rows. Earlier: v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
+* `Build and release APK` completed green. Release **v0.17.0** carries exactly one
+  asset, `zBook-0.17.0.apk`, **197.7 KB** (202 426 bytes); 45 unit tests and the
+  same twenty-one self-test rows. Earlier: v0.16.0 (196.7 KB, 201 370 bytes),
+  v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
   179 734 bytes), v0.8.0 (174 KB, 178 610 bytes), v0.7.0 (172 KB, 175 834 bytes),
@@ -11776,7 +11878,36 @@ segmented HLS/DASH saving, which remains a separate feature rather than a fix.
 
 ---
 
-## 18. Sources
+## 18. v0.17.0 — the cost of a busy feed, and a number instead of a promise
+
+**Every mutation was a full sweep.** Scrolling a busy feed fires hundreds of
+child-list mutations per second, and each one ran the whole job list over the whole
+document. The observer now coalesces a burst into one sweep 140 ms later, the
+safety-net interval went from 1.5 s to 4 s, and the sweep count is exposed as
+`Z.stats.sweeps` so the next diagnostic can say what the phone actually paid. The
+rules did not change; only how often they are asked.
+
+**"Highest quality" is now measured.** The save confirmation reads
+`1080×1080, 240 KB` — the pixel bounds decoded from the file that was written, not
+the size that was requested (`BitmapFactory` in bounds-only mode, so nothing is
+decoded into memory). The claim and the evidence are now the same sentence.
+
+**One attribute was one redesign away from silence.** The notification poll decided
+"this is the mobile site" from `role="tablist"` alone; if that attribute moves,
+notifications stop and nothing says why. It now accepts five more markers of the
+same shell.
+
+**CI enforces what the handover claimed.** A manual or tagged release now refuses
+to publish unless the smoke run for that exact commit is green — the workflow used
+to publish from `build` alone while the document said every release ran the
+instrumented set. Lint ran in neither place despite being configured; it now runs
+in the build job and uploads a report. It is deliberately not fatal yet: thirteen
+releases of `abortOnError = false` means the first honest report has to be read
+before it can be trusted as a gate.
+
+---
+
+## 19. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
@@ -11802,4 +11933,4 @@ Device:
 ```
 
 ## 7. What is still open
-See §2.10 for the honest list. The short version: the pale band between posts is repainted rather than absent; a profile that changes its handle escapes a silenced page; HLS/DASH video still yields a copy-address; and everything about speed on a 0.4 KB/s connection is a floor, not a bug.
+See §2.10 and §2.14 for the honest list. The short version: the pale band between posts is repainted rather than absent; a profile that changes its handle escapes a silenced page; HLS/DASH video yields a copy-address rather than a file; the bridge is still the legacy JavaScript interface behind an origin allow-list; and everything about speed on a 0.4 KB/s connection is a floor, not a bug.

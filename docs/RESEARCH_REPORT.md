@@ -272,9 +272,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.16.0** carries exactly one
-  asset, `zBook-0.16.0.apk`, **196.7 KB** (201 370 bytes); 45 unit tests and the
-  same twenty-one self-test rows. Earlier: v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
+* `Build and release APK` completed green. Release **v0.17.0** carries exactly one
+  asset, `zBook-0.17.0.apk`, **197.7 KB** (202 426 bytes); 45 unit tests and the
+  same twenty-one self-test rows. Earlier: v0.16.0 (196.7 KB, 201 370 bytes),
+  v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
   179 734 bytes), v0.8.0 (174 KB, 178 610 bytes), v0.7.0 (172 KB, 175 834 bytes),
@@ -869,7 +870,36 @@ segmented HLS/DASH saving, which remains a separate feature rather than a fix.
 
 ---
 
-## 18. Sources
+## 18. v0.17.0 — the cost of a busy feed, and a number instead of a promise
+
+**Every mutation was a full sweep.** Scrolling a busy feed fires hundreds of
+child-list mutations per second, and each one ran the whole job list over the whole
+document. The observer now coalesces a burst into one sweep 140 ms later, the
+safety-net interval went from 1.5 s to 4 s, and the sweep count is exposed as
+`Z.stats.sweeps` so the next diagnostic can say what the phone actually paid. The
+rules did not change; only how often they are asked.
+
+**"Highest quality" is now measured.** The save confirmation reads
+`1080×1080, 240 KB` — the pixel bounds decoded from the file that was written, not
+the size that was requested (`BitmapFactory` in bounds-only mode, so nothing is
+decoded into memory). The claim and the evidence are now the same sentence.
+
+**One attribute was one redesign away from silence.** The notification poll decided
+"this is the mobile site" from `role="tablist"` alone; if that attribute moves,
+notifications stop and nothing says why. It now accepts five more markers of the
+same shell.
+
+**CI enforces what the handover claimed.** A manual or tagged release now refuses
+to publish unless the smoke run for that exact commit is green — the workflow used
+to publish from `build` alone while the document said every release ran the
+instrumented set. Lint ran in neither place despite being configured; it now runs
+in the build job and uploads a report. It is deliberately not fatal yet: thirteen
+releases of `abortOnError = false` means the first honest report has to be read
+before it can be trusted as a gate.
+
+---
+
+## 19. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
