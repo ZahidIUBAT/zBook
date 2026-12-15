@@ -74,6 +74,11 @@
     // is most likely to be wrong, and the moment a wrong answer looks like the
     // feed going black.
     var rect = node.getBoundingClientRect();
+    // Laid out or not: a zero-height box is a page that has not been given a size
+    // yet, and hiding one hides whatever it grows into. That is how a 1 692-pixel
+    // canvas got hidden by a rule that meant to hide a story — the harness caught
+    // it, the phone would have caught it as a blank feed.
+    if (rect.height === 0 && document.readyState !== 'loading') return false;
     // A guard against hiding the page, not against hiding a tall story: the live
     // page's story container is 792 of 841 pixels — 94% of the screen — and a fixed
     // 95% ceiling decides that is the page. Callers that have measured a story (one
@@ -604,12 +609,11 @@
       var raw = node.textContent || '';
       if (raw.length > 30) return;
       if (CTA_WORDS.indexOf(normalise(raw)) === -1) return;
-      var unit = storyFor(node) || unitOf(node);
+      // Only a measured story may be hidden here. The unitOf() fallback (the
+      // nearest card, or the parent element) is what turned a "Book now" button into
+      // a hidden feed container before layout.
+      var unit = storyFor(node);
       if (!unit || unit === document.body) return;
-      if (window.innerHeight > 0) {
-        var ur = unit.getBoundingClientRect();
-        if (ur.height > window.innerHeight * 0.92) return;
-      }
       // The label is enough on its own…
       if (unitHasAdLabel(unit)) {
         hide(unit);
