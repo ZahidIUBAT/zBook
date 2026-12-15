@@ -46,10 +46,16 @@ import com.zahidiubat.zbook.call.CallService;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.media.BackgroundAudio;
+import com.zahidiubat.zbook.media.MediaChoices;
 import com.zahidiubat.zbook.media.MediaName;
 import com.zahidiubat.zbook.media.MediaSaver;
+import com.zahidiubat.zbook.media.MediaUrl;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.update.Updater;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import com.zahidiubat.zbook.ui.SettingsActivity;
 import com.zahidiubat.zbook.ui.Sheet;
 import com.zahidiubat.zbook.ui.Ui;
@@ -1134,58 +1140,133 @@ public final class MainActivity extends Activity implements Host {
     // --------------------------------------------------------------- media
 
     /**
-     * The page reported a long press on a picture or a video.
+     * The page reported a long press: here is what can be done with it.
      *
-     * <p>Both URLs are re-validated here: the page is Facebook, but a URL is still
-     * a URL, and {@code data:}/{@code blob:}/{@code javascript:} have no business
-     * reaching the downloader.
+     * <p>Nothing in the message is trusted. Every URL is re-checked here, the ones
+     * that cannot become a file are kept only as an address to copy, and the sheet
+     * is built from {@link MediaChoices} — the tested part that decides the order
+     * and the labels, largest first.
      */
-    private void showMediaSheet(android.webkit.WebView source, String mediaUrl, String linkUrl,
-                                boolean video, String profile, String name, String bestUrl,
-                                String streamUrl) {
+    private void showMediaSheet(android.webkit.WebView source, String json) {
         // Only the feed's own long-press opens a sheet. A press inside the Messages
         // layer used to open one too, and every action in it ran against the feed.
         if (source != null && source != web) return;
-        String media = safeMedia(mediaUrl);
-        String best = safeMedia(bestUrl);
-        String link = safeLink(linkUrl);
-        String who = name == null || name.trim().isEmpty() ? null : name.trim();
-        String path = profile == null || profile.trim().isEmpty() ? null : profile.trim();
 
+        final List<MediaChoices.Raw> raws = new ArrayList<>();
+        String link = null;
+        String stream = null;
+        String who = null;
+        String path = null;
+        boolean video = false;
+        String firstFile = null;
+        try {
+            JSONObject payload = new JSONObject(json);
+            link = safeLink(payload.optString("link", ""));
+            stream = safeMedia(payload.optString("stream", ""));
+            String name = payload.optString("name", "");
+            who = name.trim().isEmpty() ? null : name.trim();
+            String profile = payload.optString("profile", "");
+            path = profile.trim().isEmpty() ? null : profile.trim();
+            video = payload.optBoolean("video", false);
+            JSONArray media = payload.optJSONArray("media");
+            for (int i = 0; media != null && i < media.length(); i++) {
+                JSONObject item = media.optJSONObject(i);
+                if (item == null) continue;
+                String url = safeMedia(item.optString("u", ""));
+                if (url == null) continue;
+                boolean isVideo = item.optInt("v", 0) == 1;
+                raws.add(new MediaChoices.Raw(url, isVideo,
+                        item.optInt("w", 0), item.optInt("h", 0), false));
+                if (firstFile == null) firstFile = url;
+                // The same picture asked for at the largest size Facebook serves.
+                // Only for images: a video URL has no size token to raise, and
+                // rewriting one would produce a 404 that looks like a broken app.
+                if (!isVideo) {
+                    String full = MediaUrl.fullSize(url);
+                    if (full == null || full.equals(url)) continue;
+                    if (!MediaSaver.isAllowedMediaUrl(full)) continue;
+                    raws.add(new MediaChoices.Raw(full, false, 0, 0, true));
+                }
+            }
+        } catch (JSONException | RuntimeException broken) {
+            Log.w(TAG, "the long press did not parse", broken);
+        }
+
+        // Lambdas in the sheet capture these; a variable assigned inside the try
+        // block above is not effectively final.
+        final String streamUrl = stream;
+        final String postLink = link;
+        final String profilePath = path;
+
+        List<MediaChoices.Choice> choices = MediaChoices.build(raws);
+        lastChoices = choices;
         List<Sheet.Row> rows = new ArrayList<>();
-        // The user's own choices come first: they are the ones that cannot be
-        // wrong about Facebook's markup.
-        if (path != null) {
+
+        // Saving comes first: it is what the press was for.
+        for (MediaChoices.Choice choice : choices) {
+            rows.add(new Sheet.Row(choice.label, () -> saveMedia(choice)));
+        }
+        if (choices.isEmpty() && firstFile != null) {
+            // Savable by the page's judgement, not by ours (an odd host): one row,
+            // and the downloader's own allow-list is the final word.
+            String url = firstFile;
+            rows.add(new Sheet.Row(getString(video ? R.string.media_save_video
+                    : R.string.media_save_image), () -> saveMedia(url, null)));
+        }
+
+        // The user's own choices next: they are the ones that cannot be wrong about
+        // Facebook's markup.
+        if (profilePath != null) {
             rows.add(new Sheet.Row(who == null
                     ? getString(R.string.menu_hide_profile_generic)
                     : getString(R.string.menu_hide_profile, who),
-                    () -> hideProfile(path)));
+                    () -> hideProfile(profilePath)));
         }
         rows.add(new Sheet.Row(getString(R.string.menu_hide_post), this::hideLastPost));
-        if (media != null) {
-            rows.add(new Sheet.Row(getString(video ? R.string.media_save_video : R.string.media_save_image),
-                    () -> saveMedia(best != null ? best : media, media)));
-            rows.add(new Sheet.Row(getString(video ? R.string.media_copy_video : R.string.media_copy_image),
-                    () -> MediaSaver.copy(this, media)));
+
+        String firstSaved = choices.isEmpty() ? firstFile : choices.get(0).url;
+        if (firstSaved != null) {
+            rows.add(new Sheet.Row(getString(R.string.media_copy_address),
+                    () -> MediaSaver.copy(this, firstSaved)));
         }
-        if (media == null) {
+        if (streamUrl != null) {
             // A manifest or a blob cannot be saved as one file, but the address is
             // still the thing a person can hand to something that can.
-            String stream = safeLink(streamUrl);
-            if (stream != null) {
-                rows.add(new Sheet.Row(getString(R.string.media_copy_stream),
-                        () -> MediaSaver.copy(this, stream)));
-            }
+            rows.add(new Sheet.Row(getString(R.string.media_copy_stream),
+                    () -> MediaSaver.copy(this, streamUrl)));
         }
-        if (link != null) {
+        if (postLink != null) {
             rows.add(new Sheet.Row(getString(R.string.media_copy_link),
-                    () -> MediaSaver.copy(this, link)));
+                    () -> MediaSaver.copy(this, postLink)));
+            rows.add(new Sheet.Row(getString(R.string.media_share_link),
+                    () -> shareLink(postLink)));
             rows.add(new Sheet.Row(getString(R.string.media_open_browser),
-                    () -> openExternal(link)));
+                    () -> openExternal(postLink)));
         }
         if (rows.isEmpty()) return;
         String title = who != null ? who : getString(video ? R.string.media_video : R.string.media_image);
         Sheet.show(this, title, rows);
+    }
+
+    /** Saves one choice, with the rest of the menu as fallbacks behind it. */
+    private void saveMedia(MediaChoices.Choice choice) {
+        List<String> chain = new ArrayList<>();
+        chain.add(choice.url);
+        for (MediaChoices.Choice other : lastChoices) {
+            if (!other.url.equals(choice.url) && other.video == choice.video) chain.add(other.url);
+        }
+        saveMedia(choice.url, chain.toArray(new String[0]));
+    }
+
+    /** The system share sheet: the post is sometimes the thing worth keeping. */
+    private void shareLink(String url) {
+        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, url);
+        try {
+            startActivity(Intent.createChooser(share, getString(R.string.media_share_link)));
+        } catch (ActivityNotFoundException missing) {
+            MediaSaver.copy(this, url);
+        }
     }
 
     /** Hides the post under the finger, here and now. */
@@ -1211,9 +1292,14 @@ public final class MainActivity extends Activity implements Host {
     }
 
     private void saveMedia(String url, String fallback) {
+        saveMedia(url, fallback == null ? null : new String[]{fallback});
+    }
+
+    private void saveMedia(String url, String[] chain) {
         Toast.makeText(this, R.string.media_saving, Toast.LENGTH_SHORT).show();
         String agent = web != null ? web.getSettings().getUserAgentString() : null;
-        MediaSaver.save(this, url, fallback, agent, (saved, message) -> runOnUiThread(() -> {
+        MediaSaver.save(this, chain == null ? new String[]{url} : chain, agent,
+                (saved, message) -> runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             Toast.makeText(this, message, saved ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
         }));

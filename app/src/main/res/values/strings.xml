@@ -47,9 +47,7 @@
     <string name="media_image">Image</string>
     <string name="media_link">Link</string>
     <string name="media_save_image">Save image</string>
-    <string name="media_copy_image">Copy image address</string>
     <string name="media_save_video">Save video</string>
-    <string name="media_copy_video">Copy video address</string>
     <string name="media_video">Video</string>
     <string name="menu_hide_post">Hide this post</string>
     <string name="menu_hide_profile">Hide posts from %1$s</string>
@@ -58,7 +56,9 @@
     <string name="restore_pages_desc">Brings back every page you silenced with a long press.</string>
     <string name="restore_pages_done">Restored. The feed reloads when you go back.</string>
     <string name="media_copy_stream">Copy stream address (cannot be saved as one file)</string>
+    <string name="media_copy_address">Copy media address</string>
     <string name="media_copy_link">Copy link</string>
+    <string name="media_share_link">Share post</string>
     <string name="media_open_browser">Open in browser</string>
     <string name="media_saving">Saving…</string>
     <string name="media_link_unsupported">That link cannot be opened in a browser.</string>

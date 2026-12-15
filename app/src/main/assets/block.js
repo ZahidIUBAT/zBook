@@ -1159,59 +1159,112 @@
   var pressTimer = null;
   var pressOrigin = null;
 
+  /**
+   * Everything under the finger that could be saved, not just one guess.
+   *
+   * <p>The old version returned a single URL: whichever <img> or background image
+   * it met first while climbing. That is why the sheet often offered a thumbnail —
+   * the mobile site renders a 600-pixel copy and puts the real file behind a
+   * different parameter. This collects every address it can find around the press
+   * (the element's own, a srcset's larger entries, a <video>'s <source> list, the
+   * post's video if the press was on its poster) and lets the app decide what to
+   * offer, in what order, with what label.
+   */
   function mediaUnder(el) {
+    var found = [];
+    var seen = {};
+
+    function add(url, video, w, h) {
+      if (!url || typeof url !== 'string') return;
+      if (url.indexOf('blob:') === 0) {
+        // Not a file, but the address still matters: it is what "copy stream
+        // address" hands to something that can read it.
+        if (!seen[url]) { seen[url] = true; found.push({ url: url, video: video, w: 0, h: 0, stream: true }); }
+        return;
+      }
+      if (url.indexOf('http') !== 0) return;
+      if (seen[url]) return;
+      seen[url] = true;
+      found.push({ url: url, video: !!video, w: w || 0, h: h || 0, stream: false });
+    }
+
+    function addSrcset(img) {
+      var srcset = img.getAttribute('srcset');
+      if (!srcset) return;
+      var parts = srcset.split(',');
+      for (var i = 0; i < parts.length; i++) {
+        var bits = parts[i].trim().split(/\s+/);
+        if (!bits[0]) continue;
+        var width = 0;
+        var height = 0;
+        if (bits[1] && /w$/.test(bits[1])) width = parseInt(bits[1], 10) || 0;
+        if (bits[1] && /h$/.test(bits[1])) height = parseInt(bits[1], 10) || 0;
+        add(bits[0], false, width, height);
+      }
+    }
+
+    /** Every url() in a computed background, quotes and layered gradients included. */
+    function backgroundUrls(node) {
+      var value = '';
+      try { value = window.getComputedStyle(node).backgroundImage || ''; } catch (e) { return []; }
+      if (!value || value.indexOf('url(') === -1) return [];
+      var out = [];
+      var pattern = /url\(\s*['"]?([^'")]+)['"]?\s*\)/g;
+      var match;
+      while ((match = pattern.exec(value)) !== null) {
+        if (match[1]) out.push(match[1]);
+      }
+      return out;
+    }
+
+    // The press itself, then up to fourteen ancestors: a tap on a picture's
+    // wrapper is a tap on the picture, and a tap on a video's poster is a tap on
+    // the video.
     var node = el;
-    for (var i = 0; i < 12 && node && node !== document.body; i++) {
-      if (node.tagName === 'IMG' || node.tagName === 'VIDEO') {
-        var raw = node.currentSrc || node.src || '';
-        return { url: raw, best: node.tagName === 'VIDEO' ? raw : bestImage(raw), video: node.tagName === 'VIDEO' };
+    var videoNearby = null;
+    for (var depth = 0; depth < 14 && node && node !== document.body; depth++) {
+      if (!videoNearby && node.querySelector) {
+        videoNearby = node.querySelector('video');
       }
-      var bg = '';
-      try {
-        bg = window.getComputedStyle(node).backgroundImage;
-      } catch (e) { /* keep climbing */ }
-      if (bg && bg.indexOf('url(') === 0) {
-        var url = bg.slice(4, bg.length - 1).split('"').join('').split("'").join('');
-        if (url) return { url: url, best: bestImage(url), video: false };
+      if (node.tagName === 'IMG') {
+        add(node.currentSrc || node.getAttribute('src'), false,
+            node.naturalWidth || 0, node.naturalHeight || 0);
+        addSrcset(node);
       }
+      if (node.tagName === 'VIDEO') {
+        add(node.currentSrc || node.getAttribute('src'), true, 0, 0);
+        var sources = node.querySelectorAll ? node.querySelectorAll('source') : [];
+        for (var i = 0; i < sources.length; i++) {
+          add(sources[i].getAttribute('src') || sources[i].src, true, 0, 0);
+        }
+        var poster = node.getAttribute('poster');
+        if (poster) add(poster, false, 0, 0);
+        videoNearby = node;
+      }
+      var layers = backgroundUrls(node);
+      for (var j = 0; j < layers.length; j++) add(layers[j], false, 0, 0);
+      // A picture's wrapper is usually one or two levels up; past that the climb
+      // starts collecting the whole post, which is what the video search is for.
+      if (found.length && node.tagName !== 'IMG' && node.tagName !== 'VIDEO' && depth > 3) break;
       node = node.parentElement;
     }
-    return null;
-  }
 
-  /**
-   * The same picture, asked for at full size.
-   *
-   * <p>Facebook's timeline hands the WebView a thumbnailed CDN URL — the
-   * {@code stp=dst-jpg_s600x600} parameter is the size it rendered. The file
-   * behind it is often much larger, and the CDN will serve it when asked, so the
-   * save asks. Nothing is promised: the phone keeps the original URL as a second
-   * attempt, and a CDN that refuses simply serves the small one.
-   */
-  function bestImage(url) {
-    if (!url || url.indexOf('http') !== 0) return url;
-    try {
-      var u = new URL(url);
-      if (u.hostname.indexOf('fbcdn') === -1 && u.hostname.indexOf('facebook') === -1) return url;
-      var stp = u.searchParams.get('stp');
-      if (stp && /^dst-jpg_/.test(stp)) {
-        u.searchParams.set('stp', 'dst-jpg_s2048x2048');
-        return u.toString();
+    // A video the press only touched the poster of: the player was somewhere in
+    // the same post, and its file is the thing the person wanted.
+    if (videoNearby && videoNearby.tagName === 'VIDEO') {
+      add(videoNearby.currentSrc || videoNearby.getAttribute('src'), true, 0, 0);
+      var inner = videoNearby.querySelectorAll ? videoNearby.querySelectorAll('source') : [];
+      for (var k = 0; k < inner.length; k++) {
+        add(inner[k].getAttribute('src') || inner[k].src, true, 0, 0);
       }
-      return url;
-    } catch (e) {
-      return url;
     }
-  }
 
-  // A single file is worth saving. A DASH/HLS manifest or an MSE blob is not:
-  // the download would produce a silent or empty clip, so the sheet offers the
-  // address and the browser instead of a file that lies.
-  function savable(url) {
-    if (!url) return false;
-    if (url.indexOf('blob:') === 0 || url.indexOf('data:') === 0) return false;
-    if (/\.(mpd|m3u8)(\?|$)/i.test(url)) return false;
-    return url.indexOf('/dash') === -1;
+    var files = [];
+    var streams = [];
+    for (var m = 0; m < found.length; m++) {
+      (found[m].stream ? streams : files).push(found[m]);
+    }
+    return { files: files, streams: streams };
   }
 
   /**
@@ -1239,6 +1292,15 @@
 
   var lastUnit = null;
 
+  /**
+   * What a long press found, as one JSON message.
+   *
+   * <p>Everything the sheet needs, so the app never has to guess at Facebook's
+   * markup a second time: the files (with the size the page reported, when it did),
+   * the stream addresses that are not files, the post's link, and who wrote it. The
+   * same string is kept by the app for Diagnostics, so a phone that offers nothing
+   * to save can say what it saw instead of only that it failed.
+   */
   function reportMedia(el) {
     var media = mediaUnder(el);
     var link = '';
@@ -1248,13 +1310,30 @@
     } catch (e) { /* no link is fine */ }
     var ctx = postContext(el);
     lastUnit = ctx.unit;
-    if (!media && !ctx.profile && !link) return;
+
+    var files = (media && media.files) || [];
+    var streams = (media && media.streams) || [];
+    if (!files.length && !streams.length && !ctx.profile && !link) return;
+
+    var video = false;
+    var list = [];
+    for (var i = 0; i < files.length && i < 12; i++) {
+      if (files[i].video) video = true;
+      list.push({ u: files[i].url, v: files[i].video ? 1 : 0, w: files[i].w, h: files[i].h });
+    }
+    var stream = '';
+    for (var j = 0; j < streams.length && !stream; j++) stream = streams[j].url;
+
     try {
-      if (window.zbookBridge && window.zbookBridge.mediaContext) {
-        var url = media && savable(media.url) ? media.url : '';
-        var best = media && media.best && savable(media.best) ? media.best : url;
-        window.zbookBridge.mediaContext(url, link, media ? media.video : false,
-          ctx.profile, ctx.name, best, media ? media.url : '');
+      if (window.zbookBridge && window.zbookBridge.mediaCandidates) {
+        window.zbookBridge.mediaCandidates(JSON.stringify({
+          video: video,
+          link: link || '',
+          profile: ctx.profile || '',
+          name: ctx.name || '',
+          stream: stream,
+          media: list
+        }));
       }
     } catch (e) { /* the bridge is optional */ }
   }

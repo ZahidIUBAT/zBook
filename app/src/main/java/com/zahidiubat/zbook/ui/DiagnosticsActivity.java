@@ -127,6 +127,32 @@ public final class DiagnosticsActivity extends Activity {
         page.addView(probeBox);
         page.addView(Ui.button(this, "Inspect the live page", Ui.ACCENT, this::probePage));
 
+        // What the last long press actually found. A save that offers nothing is
+        // either a press that found no media or a menu that dropped it, and this is
+        // the only thing that tells those two apart without guessing.
+        page.addView(Ui.header(this, "The last long press"));
+        page.addView(Ui.text(this,
+                "Everything the page reported under the finger: the files, the sizes it "
+                        + "claimed, the stream address when there is no file, and the post. "
+                        + "This is what the save sheet was built from.",
+                12.5f, Ui.TEXT_DIM, false));
+        final TextView pressBox = Ui.text(this,
+                com.zahidiubat.zbook.web.Bridge.lastPress().isEmpty()
+                        ? "No long press since the app started."
+                        : com.zahidiubat.zbook.web.Bridge.lastPress(),
+                11.5f, Ui.TEXT, false);
+        pressBox.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        page.addView(pressBox);
+        page.addView(Ui.button(this, "Copy the last long press", Ui.TEXT, () -> {
+            String json = com.zahidiubat.zbook.web.Bridge.lastPress();
+            if (json.isEmpty()) return;
+            android.content.ClipboardManager manager =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (manager != null) {
+                manager.setPrimaryClip(android.content.ClipData.newPlainText("zBook", json));
+            }
+        }));
+
         page.addView(Ui.header(this, "Page health"));
         page.addView(Ui.text(this,
                 "A page that never arrived and a page whose process was killed both look like a "

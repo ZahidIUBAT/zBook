@@ -74,9 +74,22 @@ public final class MediaSaver {
      */
     public static void save(Context context, String url, String fallback, String userAgent,
                             Listener listener) {
+        save(context, candidates(url, fallback), userAgent, listener);
+    }
+
+    /**
+     * Saves the first address in the list that works, in the order given.
+     *
+     * <p>The list is what the sheet showed, best first: the same file asked for at
+     * full size, then whatever the page had rendered, then the next candidate the
+     * page offered. Falling through is deliberate — a CDN that will not produce the
+     * bigger size answers 404, and a save that quietly degrades to the rendered copy
+     * is better than an error dialog about a picture the person can see on screen.
+     */
+    public static void save(Context context, String[] candidates, String userAgent,
+                            Listener listener) {
         final Context app = context.getApplicationContext();
         final String agent = userAgent == null ? "Mozilla/5.0" : userAgent;
-        final String[] candidates = candidates(url, fallback);
         SAVES.execute(() -> {
             String message = "There was nothing to save.";
             for (String candidate : candidates) {
