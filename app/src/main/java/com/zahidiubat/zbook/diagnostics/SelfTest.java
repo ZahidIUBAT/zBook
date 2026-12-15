@@ -231,6 +231,40 @@ public final class SelfTest {
      * it works in a WebView that is not attached to a window. block.js marks what
      * it hides with the zbook-hidden class and an inline display:none.
      */
+    /**
+     * The save sheet's half of the self-test, in JavaScript.
+     *
+     * <p>The gesture cannot be tested from here — there is no finger — but the part
+     * that silently finds nothing when Facebook moves its markup can: the fixture
+     * holds a photo as the mobile site renders one (a div with a background image and
+     * a CDN URL that names its size) and a video with two files and a poster.
+     */
+    private static String mediaChecks() {
+        return """
+                var media=window.__zbookMediaPayload;
+                if(typeof media!=='function'){
+                  out.push({title:'The save sheet can ask the page what it found',pass:false,
+                            detail:'__zbookMediaPayload is missing'});
+                }else{
+                  var photoEl=document.getElementById('media-photo-image');
+                  var photo=photoEl?media(photoEl):null;
+                  var photoUrls=(photo&&photo.media)||[];
+                  out.push({title:'A long press on a photo finds the photo',
+                            pass:photoUrls.length>0,
+                            detail:photoEl?(photoUrls.length+' file(s)'
+                              +(photoUrls.length?', first '+String(photoUrls[0].u).slice(0,72):''))
+                              :'the fixture has no photo'});
+                  var videoEl=document.getElementById('media-video-player');
+                  var video=videoEl?media(videoEl):null;
+                  var videoUrls=(video&&video.media)||[];
+                  out.push({title:'A long press on a video finds its files',
+                            pass:!!(video&&video.video&&videoUrls.length>=2),
+                            detail:videoEl?(videoUrls.length+' file(s), video: '+(video&&video.video))
+                              :'the fixture has no video'});
+                }
+                """;
+    }
+
     private static String checkScript() {
         StringBuilder ids = new StringBuilder("[");
         for (int i = 0; i < EXPECTATIONS.length; i++) {
@@ -267,29 +301,10 @@ public final class SelfTest {
                 + "            detail:(h?'hidden':'visible')+' (expected '+(want?'hidden':'visible')+')'+why});"
                 + "}"
                 // The save sheet's discovery, measured on the fixture's own media.
-                // The gesture cannot be tested from here — no finger — but the part
-                // that silently finds nothing when Facebook moves its markup can.
-                + "var media=window.__zbookMediaPayload;"
-                + "if(typeof media!=='function'){"
-                + "  out.push({title:'The save sheet can ask the page what it found',pass:false,"
-                + "            detail:'__zbookMediaPayload is missing'});"
-                + "}else{"
-                + "  var photoEl=document.getElementById('media-photo-image');"
-                + "  var photo=photoEl?media(photoEl):null;"
-                + "  var photoUrls=(photo&&photo.media)||[];"
-                + "  out.push({title:'A long press on a photo finds the photo',"
-                + "            pass:photoUrls.length>0,"
-                + "            detail:photoEl?(photoUrls.length+' file(s)'
-                + "+(photoUrls.length?', first '+(photoUrls[0].u||'').slice(0,72):'')):"
-                + "            'the fixture has no photo'});"
-                + "  var videoEl=document.getElementById('media-video-player');"
-                + "  var video=videoEl?media(videoEl):null;"
-                + "  var videoUrls=(video&&video.media)||[];"
-                + "  out.push({title:'A long press on a video finds its files',"
-                + "            pass:!!(video&&video.video&&videoUrls.length>=2),"
-                + "            detail:videoEl?(videoUrls.length+' file(s), video: '+(video&&video.video)):"
-                + "            'the fixture has no video'});"
-                + "}"
+                // A text block: this is JavaScript, and every quote that has to
+                // be escaped to live in a Java literal is a chance to break the
+                // build — which is exactly what happened once.
+                + mediaChecks()
                 + "return JSON.stringify(out);"
                 + "})()";
     }
