@@ -59,6 +59,7 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
+          emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             chmod +x gradlew
@@ -89,6 +90,21 @@ jobs:
 
       # A green emulator step is not proof that the tests ran. The JUnit XML is
       # the proof: the expected number of tests, zero failures, zero errors.
+      # The emulator step can fail before the script runs — a boot that never
+      # finishes leaves an empty smoke.log and no explanation anywhere the API can
+      # reach. This records what the step left behind, and the mirror below carries
+      # it into the issue.
+      - name: Note what the emulator step left behind
+        if: always()
+        run: |
+          {
+            echo "smoke.log: $([ -f smoke.log ] && wc -c < smoke.log || echo missing) bytes"
+            echo "--- adb ---"
+            timeout 20 adb devices 2>&1 || true
+            echo "--- avd ---"
+            ls -1 "$HOME/.android/avd" 2>&1 || true
+          } > /tmp/notes.txt 2>&1
+
       - name: Assert the tests really ran
         run: |
           tests=0; failures=0; errors=0; files=0
@@ -135,5 +151,7 @@ jobs:
             echo "--- tail ---"
             tail -c 2500 smoke.log 2>/dev/null || true
             echo '```'
+            echo
+            cat /tmp/notes.txt 2>/dev/null || true
           } > /tmp/report.md
           gh issue comment 12 --body-file /tmp/report.md || true
