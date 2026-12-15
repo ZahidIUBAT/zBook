@@ -87,6 +87,23 @@ jobs:
             -PzbookVersionCode="${{ steps.version.outputs.code }}" \
             2>&1 | tee build-output.log
 
+      # Lint was disabled in both directions for thirteen releases, so it is a
+      # report before it is a gate: it runs here (where the SDK already is), uploads
+      # its HTML, and does not block the APK until the first honest report is clean.
+      - name: Lint (report)
+        if: success()
+        continue-on-error: true
+        run: |
+          ./gradlew --no-daemon lintDebug 2>&1 | tail -n 80
+
+      - name: Upload the lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+
       # A red unit test should say which assertion failed. Gradle's own output is
       # not always mirrored, but the JUnit XML is always there.
       - name: Explain failing unit tests
@@ -265,41 +282,6 @@ jobs:
 
           gh issue comment 12 --body-file /tmp/report.md || true
 
-
-  lint:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      # Signal first, gate second: lint was disabled in both directions for
-      # thirteen releases, so the first honest report is allowed to be noisy. The
-      # report is uploaded, and once it is clean this step drops its
-      # continue-on-error and release starts needing this job.
-      - name: Lint
-        continue-on-error: true
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon lintDebug 2>&1 | tail -n 60
-          test -f app/build/reports/lint-results-debug.html && echo "report: app/build/reports/lint-results-debug.html"
-
-      - name: Upload the lint report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lint-report
-          path: app/build/reports/lint-results-debug.*
-          if-no-files-found: ignore
 
   release:
     needs: build
