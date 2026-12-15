@@ -3,14 +3,14 @@ package com.zahidiubat.zbook;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import androidx.test.core.app.ActivityScenario;
-import androidx.test.ext.junit.runners.AndroidJUnit4;
+import android.content.Intent;
+
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.zahidiubat.zbook.diagnostics.SelfTest;
 import com.zahidiubat.zbook.ui.DiagnosticsActivity;
 
 import org.junit.Test;
-import org.junit.runner.RunWith;
 
 import java.util.List;
 
@@ -21,13 +21,17 @@ import java.util.List;
  * <p>This is the test that keeps the app honest between Facebook redesigns: the
  * selectors are the product, and they are the thing that silently rots.
  */
-@RunWith(AndroidJUnit4.class)
 public class SelfTestInstrumentedTest {
 
     @Test
     public void everyBlockerStillMatchesTheMarkup() throws Exception {
-        try (ActivityScenario<DiagnosticsActivity> scenario =
-                     ActivityScenario.launch(DiagnosticsActivity.class)) {
+        Intent intent = new Intent(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(),
+                DiagnosticsActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        DiagnosticsActivity activity = (DiagnosticsActivity) InstrumentationRegistry
+                .getInstrumentation().startActivitySync(intent);
+        try {
 
             long deadline = System.currentTimeMillis() + 30_000;
             while (SelfTest.lastResults() == null && System.currentTimeMillis() < deadline) {
@@ -46,6 +50,8 @@ public class SelfTestInstrumentedTest {
             }
             assertTrue("these selectors no longer match Facebook's markup:" + failed,
                     failed.length() == 0);
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
     }
 }

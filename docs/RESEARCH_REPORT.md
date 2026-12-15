@@ -899,7 +899,56 @@ before it can be trusted as a gate.
 
 ---
 
-## 19. Sources
+## 19. v0.18.0 — the chain that ended it
+
+The 15 December probe returned the label's ancestors for the first time:
+
+```
+DIV|TextArea|m zbook-hidden|0x0      the "Ad" chip: found, marked, hidden
+DIV|MContainer|m|43x310              the author row
+DIV|MContainer|m|64x406
+DIV|MContainer|m|64x406
+DIV|MContainer|m|792x406             the story
+DIV|MContainer|m|7506x406            the feed
+```
+
+Three conclusions, each one a fix:
+
+**The story was there all along.** It is the 792-pixel `MContainer` around the
+label. Every rule rejected it for the same reason: it is taller than 92% of the
+screen (792 of 841 pixels, 94%), so the "is this a story or the page?" test said
+page. The feed above it is 7 506 pixels. The distinction that works is not size —
+it is content: **a story names one author, a feed names many**. `serverUnit` now
+returns the first ancestor at least 200 pixels tall and wide that names three or
+fewer distinct authors, bounded at 2.2 viewport heights. The label path hides it
+with `hide(unit, true)` — an explicit "I measured this, it is a story" flag — while
+every other caller keeps the conservative guard.
+
+**Media on that page is not an `<img>`.** The creative is
+`<div data-mcomponent="Image">` with a background image, so the band rule that
+measured `img, video` found nothing, measured nothing, and hid nothing. `mediaBoxes()`
+knows all four shapes.
+
+**A box with no height has not been laid out.** A rule meant to hide one story hid
+the 1 692-pixel canvas that holds every story, because at that moment the canvas
+measured zero and every height guard is a no-op at zero. `hide()` now refuses a
+zero-height node once the document has been parsed, and the label path only marks a
+node as handled after something was actually hidden — so an early sweep is retried
+instead of wasted.
+
+The fixture gained the live geometry, sizes included: `story-ad` (792 px, one
+author, a Percent image div) must vanish whole; `story-after` must stay; and
+`feed-canvas` — the container holding all three — must never be hidden. Twenty-four
+rows.
+
+**Not yet answered by evidence:** whether hiding the 792-pixel container also closes
+the space it occupied. The Percent renderer nests these containers in normal flow,
+so it should collapse; if it does not, the next step is to translate the following
+siblings, not to hide more.
+
+---
+
+## 20. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

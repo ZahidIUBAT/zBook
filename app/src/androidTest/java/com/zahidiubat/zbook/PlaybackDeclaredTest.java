@@ -8,14 +8,12 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ServiceInfo;
 
-import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.zahidiubat.zbook.media.BackgroundAudio;
 import com.zahidiubat.zbook.web.Playback;
 
 import org.junit.Test;
-import org.junit.runner.RunWith;
 
 /**
  * Background audio is declared entirely in the manifest, and a wrong declaration
@@ -27,7 +25,6 @@ import org.junit.runner.RunWith;
  * {@code supportsPictureInPicture} is not public API — so it is asserted on the
  * merged manifest in the build workflow instead.
  */
-@RunWith(AndroidJUnit4.class)
 public class PlaybackDeclaredTest {
 
     private static Context context() {
