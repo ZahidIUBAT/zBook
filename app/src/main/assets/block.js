@@ -640,9 +640,15 @@
     var unit = serverUnit(node) || unitOf(node);
     if (!unit || unit === document.body || unit === document.documentElement) return null;
     var rect = unit.getBoundingClientRect();
-    if (!rect || rect.height <= 120 || rect.height > window.innerHeight * 2.2) return null;
-    if (unit.querySelector('img, video, [data-mcomponent="Image"]') === null
-        && unit.getAttribute('role') !== 'article' && unit.tagName !== 'ARTICLE') return null;
+    // A marked story may be short — a text-only ad is three lines and a button. An
+    // inferred one has to be tall enough to actually be a card.
+    var marked = unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE';
+    if (!rect || rect.height <= (marked ? 40 : 120) || rect.height > window.innerHeight * 2.2) {
+      return null;
+    }
+    if (!marked && unit.querySelector('img, video, [data-mcomponent="Image"]') === null) {
+      return null;
+    }
     return unit;
   }
 
