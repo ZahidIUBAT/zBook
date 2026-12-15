@@ -7,7 +7,7 @@ agp = "9.1.0"
 # wrappers in this ecosystem ship, so the document-start script feature it
 # exposes is present in the WebView versions those apps target.
 webkit = "1.18.0"
-testRunner = "1.7.0"
+testRunner = "1.6.2"
 junit = "4.13.2"
 
 [libraries]
