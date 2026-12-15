@@ -65,6 +65,16 @@
     for (var i = 0; i < nodes.length; i++) fn(nodes[i]);
   }
 
+  /**
+   * How tall a story may be, as a fraction of the screen.
+   *
+   * <p>The live story is 94% of the phone's height, so 1.0 is too tight. Height
+   * alone cannot do the rest of the job — the fixture canvas is 1.9 screens and a
+   * sparse real feed could be as short — so the second question is content: a story
+   * names one person, a feed names many.
+   */
+  var STORY_CEILING = 2.2;
+
   function hide(node, allowTall) {
     if (!node || node.nodeType !== 1) return false;
     if (node.classList && node.classList.contains(HIDDEN)) return false;
@@ -83,7 +93,11 @@
     // page's story container is 792 of 841 pixels — 94% of the screen — and a fixed
     // 95% ceiling decides that is the page. Callers that have measured a story (one
     // author, a picture, a button) say so; everything else keeps the old limit.
-    var limit = allowTall ? 2.2 : 0.95;
+    // A measured story is one author's. The 1 692-pixel canvas around the stories
+    // names four people, and hiding it is how a rule meant for a story emptied the
+    // feed in v0.18.0's first attempt.
+    if (allowTall && authorLinks(node) > 3) return false;
+    var limit = allowTall ? STORY_CEILING : 0.95;
     if (rect.height > 0 && window.innerHeight > 0 &&
         rect.height > window.innerHeight * limit) {
       return false;
@@ -331,9 +345,16 @@
     for (var i = 0; i < 14 && node && node !== document.body; i++) {
       var rect = node.getBoundingClientRect();
       if (rect.height >= 200 && rect.width >= 200) {
-        if (rect.height > window.innerHeight * 2.2) break;   // the canvas, not a story
+        if (rect.height > window.innerHeight * STORY_CEILING) break;  // the canvas
         if (authorLinks(node) <= 3) return node;
-        widest = widest || node;
+        // A fallback, not a free pass: still one or two authors' worth of links
+        // (a story may tag a friend) and still no taller than a story. The old
+        // fallback returned whatever was widest, and the widest thing on the page
+        // is the canvas that holds every story.
+        if (!widest && authorLinks(node) <= 6 &&
+            rect.height <= window.innerHeight * 1.5) {
+          widest = node;
+        }
       }
       node = node.parentElement;
     }
@@ -387,7 +408,7 @@
       // wrapper holding the next post as well, and before layout every height is
       // zero — the trap that hid a whole feed in v0.1.0.
       var story = unit && unit !== document.body && unit !== document.documentElement
-          && rect && rect.height > 120 && rect.height <= window.innerHeight * 2.2
+          && rect && rect.height > 120 && rect.height <= window.innerHeight * STORY_CEILING
           && (unit.querySelector('img, video, [data-mcomponent="Image"]') !== null
               || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
 
@@ -643,7 +664,8 @@
     // A marked story may be short — a text-only ad is three lines and a button. An
     // inferred one has to be tall enough to actually be a card.
     var marked = unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE';
-    if (!rect || rect.height <= (marked ? 40 : 120) || rect.height > window.innerHeight * 2.2) {
+    if (!rect || rect.height <= (marked ? 40 : 120)
+        || rect.height > window.innerHeight * STORY_CEILING) {
       return null;
     }
     if (!marked && unit.querySelector('img, video, [data-mcomponent="Image"]') === null) {
