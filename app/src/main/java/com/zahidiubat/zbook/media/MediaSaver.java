@@ -84,7 +84,7 @@ public final class MediaSaver {
                     Saved result = download(app, candidate, agent);
                     if (listener != null) {
                         listener.done(true, "Saved to " + result.folder + " as " + result.name
-                                + " (" + (result.bytes / 1024) + " KB)");
+                                + " (" + result.dimensions + (result.bytes / 1024) + " KB)");
                     }
                     return;
                 } catch (IOException error) {
@@ -126,11 +126,13 @@ public final class MediaSaver {
         final String name;
         final String folder;
         final long bytes;
+        final String dimensions;
 
-        Saved(String name, String folder, long bytes) {
+        Saved(String name, String folder, long bytes, String dimensions) {
             this.name = name;
             this.folder = folder;
             this.bytes = bytes;
+            this.dimensions = dimensions;
         }
     }
 
@@ -279,7 +281,24 @@ public final class MediaSaver {
             }
             throw new IOException("The gallery would not publish the file.");
         }
-        return new Saved(name, folder, total);
+        // What was actually saved, not what was hoped for: "highest quality" is a
+        // claim until the pixel size is measured. Bounds only — decoding a 2048px
+        // image on the save thread to print two numbers would be absurd.
+        String dimensions = "";
+        if (mime.startsWith("image/")) {
+            android.graphics.BitmapFactory.Options bounds =
+                    new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream probe = resolver.openInputStream(target)) {
+                if (probe != null) android.graphics.BitmapFactory.decodeStream(probe, null, bounds);
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    dimensions = bounds.outWidth + "\u00d7" + bounds.outHeight + ", ";
+                }
+            } catch (IOException | RuntimeException ignored) {
+                /// The size is a courtesy; the file is already saved.
+            }
+        }
+        return new Saved(name, folder, total, dimensions);
     }
 
     /**

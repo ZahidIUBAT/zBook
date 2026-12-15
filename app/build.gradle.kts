@@ -102,9 +102,16 @@ android {
         }
     }
 
+    // Lint used to be switched off in both directions, which made it a decoration.
+    // It now fails the build on errors. Warnings stay warnings: this is a 200 KB
+    // sideloaded app, not a Play Store submission, and a hardcoded string is not a
+    // release blocker.
     lint {
-        abortOnError = false
-        checkReleaseBuilds = false
+        abortOnError = true
+        checkReleaseBuilds = true
+        warningsAsErrors = false
+        disable += setOf("UnusedResources", "MissingTranslation", "HardcodedText",
+                "IconMissingDensityFolder", "UnusedIds")
     }
 }
 

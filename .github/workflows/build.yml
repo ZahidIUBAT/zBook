@@ -266,6 +266,41 @@ jobs:
           gh issue comment 12 --body-file /tmp/report.md || true
 
 
+  lint:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      # Signal first, gate second: lint was disabled in both directions for
+      # thirteen releases, so the first honest report is allowed to be noisy. The
+      # report is uploaded, and once it is clean this step drops its
+      # continue-on-error and release starts needing this job.
+      - name: Lint
+        continue-on-error: true
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon lintDebug 2>&1 | tail -n 60
+          test -f app/build/reports/lint-results-debug.html && echo "report: app/build/reports/lint-results-debug.html"
+
+      - name: Upload the lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
@@ -273,6 +308,27 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # The instrumented smoke run is a separate workflow on purpose (it is slow),
+      # but a release used to ignore its result entirely: the handover claimed every
+      # release ran the full instrumented set, and nothing enforced it. A manual or
+      # tagged release now refuses to publish unless the smoke run for this exact
+      # commit is green.
+      - name: Require a green smoke run for this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |-
+          for i in $(seq 1 40); do
+            STATE=$(gh run list --workflow=smoke.yml --commit "$GITHUB_SHA" --limit 1 \
+              --json status,conclusion --jq '.[0].status + "|" + (.[0].conclusion // "")' 2>/dev/null || echo "")
+            echo "smoke: ${STATE:-not found}"
+            case "$STATE" in
+              "completed|success") echo "smoke is green"; exit 0 ;;
+              "completed|"*) echo "smoke failed for this commit"; exit 1 ;;
+            esac
+            sleep 20
+          done
+          echo "no green smoke run for $GITHUB_SHA within 13 minutes"; exit 1
 
       - name: Download APK
         uses: actions/download-artifact@v4

@@ -118,7 +118,16 @@ public final class Counts {
 
     /** True when the page is the mobile site's shell rather than a login/error page. */
     public static boolean looksLikeMobileSite(String html) {
-        return html != null && (html.contains("role=\"tablist\"") || html.contains("role='tablist'"));
+        if (html == null || html.isEmpty()) return false;
+        // One attribute was one redesign away from a false "login page" answer, and
+        // a false answer here means notifications silently stop. The tab bar has
+        // three shapes depending on which renderer answered, and the feed itself
+        // has two more.
+        String text = html.replaceAll(BIDI, "");
+        return text.contains("role=\"tablist\"") || text.contains("role='tablist'")
+                || text.contains("aria-label=\"home,") || text.contains("aria-label=\"home \"")
+                || text.contains("data-sigil=\"m-tab-bar\"") || text.contains("id=\"mJewelNav\"")
+                || text.contains("m.facebook.com/l.php");
     }
 
     /**

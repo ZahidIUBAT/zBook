@@ -27,7 +27,7 @@
   }
   window.__zbookInstalled = true;
   window.zbook = window.zbook || Z;
-  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0 };
+  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0, sweeps: 0 };
   var STATS = Z.stats;
 
   // ------------------------------------------------------------------ helpers
@@ -938,6 +938,17 @@
   var TEXT_GAP = 1200;
   var lastText = 0;
 
+  var sweepTimer = null;
+
+  /** One sweep per burst of mutations, not one per mutation. */
+  function scheduleSweep() {
+    if (sweepTimer) return;
+    sweepTimer = setTimeout(function () {
+      sweepTimer = null;
+      if (!document.hidden) sweep();
+    }, 140);
+  }
+
   function sweep() {
     if (pending) return;
     if (Date.now() - lastRun < MIN_GAP) return;
@@ -945,6 +956,7 @@
     pending = true;
     var run = function () {
       pending = false;
+      try { if (STATS) STATS.sweeps++; } catch (e) { /* counting is optional */ }
       runJobs(CHEAP);
       // Document-wide text scans are the expensive half on a slow phone: every
       // span and div on the page, normalised. Twice a second is faster than the
@@ -1211,6 +1223,11 @@
         // A hidden page has nothing to hide: the sweep would walk the whole DOM
         // for a feed nobody is looking at.
         if (document.hidden) return;
+        // Facebook re-renders in bursts — scrolling fires hundreds of child-list
+        // mutations a second. One coalesced sweep 140 ms after the burst is the
+        // same result for a fraction of the CPU, and on a phone the CPU is the
+        // difference between a feed that scrolls and one that stutters.
+        scheduleSweep();
         // A re-render that only changes a class or an inline style can turn a
         // black card pale again. Unmark the changed node so the blackout pass
         // measures it once more, then sweep.
@@ -1221,7 +1238,6 @@
           record.target.removeAttribute('data-zbook-pale');
           record.target.removeAttribute('data-zbook-scanned');
         }
-        sweep();
       });
       observer.observe(ROOT, {
         childList: true,
@@ -1237,7 +1253,7 @@
     // 1.5 s in the background is pure battery on a phone that is in a pocket.
     setInterval(function () {
       if (!document.hidden) sweep();
-    }, 1500);
+    }, 4000);
 
     // Coming back to a page that changed while it was hidden: one sweep, now.
     document.addEventListener('visibilitychange', function () {
