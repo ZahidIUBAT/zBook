@@ -70,7 +70,7 @@ jobs:
             set -o pipefail
             ok=0
             for attempt in 1 2 3; do
-              if ./gradlew --no-daemon connectedDebugAndroidTest 2>&1 | tee -a smoke.log; then
+              if ./gradlew --no-daemon --no-configuration-cache connectedDebugAndroidTest 2>&1 | tee -a smoke.log; then
                 ok=1
                 break
               fi
