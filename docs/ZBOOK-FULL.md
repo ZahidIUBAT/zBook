@@ -2,7 +2,8 @@
 
 **Version:** 0.18.0 · **APK:** 199.7 KB (`zBook-0.18.0.apk`, 204 494 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
-**Platform:** Android 8.0+ (minSdk 26), compiled against Android 16, no third-party libraries at all.
+**Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
+dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
 
 This single file contains (a) what the app is, (b) how it got here, release by release,
 (c) how it is built, (d) every trap that cost a release, and (e) the complete source of all
