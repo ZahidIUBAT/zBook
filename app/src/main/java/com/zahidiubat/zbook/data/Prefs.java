@@ -35,6 +35,7 @@ public final class Prefs {
     public static final String LAST_POLL = "notif_last_poll";
     public static final String PIP = "playback_pip";
     public static final String BACKGROUND_AUDIO = "playback_background_audio";
+    public static final String LAST_UPDATE_CHECK = "update_last_check";
 
     private final SharedPreferences prefs;
 
@@ -98,6 +99,21 @@ public final class Prefs {
 
     public void setLastPoll(long when) {
         prefs.edit().putLong(LAST_POLL, when).apply();
+    }
+
+    /**
+     * When the app last asked GitHub whether there is a newer build.
+     *
+     * <p>Six hours is the floor between automatic checks: the API allows sixty an
+     * hour per address, and a phone that asks on every visit to Settings is a phone
+     * that gets its address refused for an hour.
+     */
+    public long lastUpdateCheck() {
+        return prefs.getLong(LAST_UPDATE_CHECK, 0L);
+    }
+
+    public void setLastUpdateCheck(long when) {
+        prefs.edit().putLong(LAST_UPDATE_CHECK, when).apply();
     }
 
     /**

@@ -49,6 +49,7 @@ import com.zahidiubat.zbook.media.BackgroundAudio;
 import com.zahidiubat.zbook.media.MediaName;
 import com.zahidiubat.zbook.media.MediaSaver;
 import com.zahidiubat.zbook.notify.Poll;
+import com.zahidiubat.zbook.update.Updater;
 import com.zahidiubat.zbook.ui.SettingsActivity;
 import com.zahidiubat.zbook.ui.Sheet;
 import com.zahidiubat.zbook.ui.Ui;
@@ -178,6 +179,11 @@ public final class MainActivity extends Activity implements Host {
         // permission Android 13+ needs before any of it can be seen.
         Poll.schedule(this, prefs.get(Prefs.NOTIF_POLL, true));
         ensureNotificationPermissionOnce();
+
+        // One update check in the background, at most every six hours, so the answer
+        // is already there when Settings is opened. It downloads nothing: that is
+        // always a tap on a button.
+        Updater.checkIfStale(this);
 
         Bridge.setMediaListener(this::showMediaSheet);
         pinchSnapshot = prefs.get(Prefs.PINCH_ZOOM, false);

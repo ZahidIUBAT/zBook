@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -19,6 +20,7 @@ import com.zahidiubat.zbook.Shell;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.notify.Poll;
+import com.zahidiubat.zbook.update.Updater;
 
 /**
  * Settings, built from {@link Feature} so the screen cannot fall out of step
@@ -34,6 +36,12 @@ public final class SettingsActivity extends Activity {
     public static volatile boolean changed;
 
     private Prefs prefs;
+
+    /** The block that shows what the updater is doing; rebuilt on every change. */
+    private LinearLayout updateCard;
+
+    /** Registered while the screen is visible, so Updater never calls into a dead one. */
+    private final Runnable updateWatcher = this::renderUpdate;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -71,6 +79,11 @@ public final class SettingsActivity extends Activity {
                     startActivity(new Intent(this, DiagnosticsActivity.class));
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
                 }));
+
+        page.addView(Ui.header(this, "Updates"));
+        updateCard = Ui.column(this);
+        page.addView(updateCard);
+        page.addView(Ui.divider(this));
 
         // The pages the user silenced by long-press. Nothing else in this app is
         // allowed to forget a decision the person made, so here is the undo.
@@ -158,6 +171,134 @@ public final class SettingsActivity extends Activity {
         }
         // The status bar, the cutout and the keyboard, at the one root there is.
         Ui.inset(scroll, 0, 0, 0, 0);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Updater.watch(updateWatcher);
+        renderUpdate();
+        // Slow connection or not, this is a few kilobytes of JSON at most, and never
+        // more often than every six hours. The download itself is always a deliberate
+        // tap.
+        Updater.checkIfStale(this);
+    }
+
+    @Override
+    protected void onPause() {
+        Updater.forget(updateWatcher);
+        super.onPause();
+    }
+
+    /**
+     * What the updater is doing, in one block: the version installed, the sentence
+     * that explains the current state, a progress line while bytes are moving, and
+     * one button that is the next thing to do.
+     */
+    private void renderUpdate() {
+        if (updateCard == null) return;
+        updateCard.removeAllViews();
+        Updater.State state = Updater.state();
+        String installed = Updater.installedVersion(this);
+
+        LinearLayout block = Ui.column(this);
+        block.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 12));
+        block.addView(Ui.text(this, getString(R.string.app_name) + " " + installed,
+                15.5f, Ui.TEXT, false));
+
+        TextView detail = Ui.text(this, describe(state, installed), 12.5f, Ui.TEXT_DIM, false);
+        detail.setPadding(0, Ui.dp(this, 4), 0, 0);
+        block.addView(detail);
+
+        if (state.kind == Updater.Kind.DOWNLOADING || state.kind == Updater.Kind.INSTALLING) {
+            ProgressBar bar = new ProgressBar(this, null,
+                    android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(100);
+            bar.setProgress(state.percent());
+            LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 5));
+            barParams.topMargin = Ui.dp(this, 10);
+            block.addView(bar, barParams);
+        }
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams buttonsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonsParams.topMargin = Ui.dp(this, 12);
+
+        switch (state.kind) {
+            case AVAILABLE:
+                buttons.addView(Ui.button(this, "Download " + size(state.total), Ui.ACCENT,
+                        () -> Updater.download(this)));
+                break;
+            case READY:
+                buttons.addView(Ui.button(this, "Install", Ui.ACCENT,
+                        () -> Updater.install(this)));
+                break;
+            case FAILED:
+                // A failure after a finished download is almost always the one-time
+                // "allow installs from zBook" switch. The file is still there, so the
+                // next thing to do is Install, not another download.
+                if (Updater.hasDownload()) {
+                    buttons.addView(Ui.button(this, "Install", Ui.ACCENT,
+                            () -> Updater.install(this)));
+                } else {
+                    buttons.addView(Ui.button(this, "Try again", Ui.TEXT,
+                            () -> Updater.check(this)));
+                }
+                break;
+            case DOWNLOADING:
+            case INSTALLING:
+            case CHECKING:
+                break;
+            default:
+                buttons.addView(Ui.button(this, "Check for updates", Ui.TEXT,
+                        () -> Updater.check(this)));
+                break;
+        }
+        if (buttons.getChildCount() > 0) block.addView(buttons, buttonsParams);
+
+        TextView note = Ui.text(this,
+                "Checks github.com/ZahidIUBAT/zBook, at most every six hours. Only the APK "
+                        + "released there is downloaded, and Android always asks before installing it.",
+                11.5f, Ui.TEXT_DIM, false);
+        note.setPadding(0, Ui.dp(this, 10), 0, 0);
+        block.addView(note);
+
+        updateCard.addView(block);
+    }
+
+    private String describe(Updater.State state, String installed) {
+        switch (state.kind) {
+            case CHECKING:
+                return "Asking GitHub what the newest release is…";
+            case UP_TO_DATE:
+                return "This is the newest build (" + installed + ").";
+            case AVAILABLE:
+                return state.version + " is available. Nothing is downloaded until you tap "
+                        + "Download.";
+            case DOWNLOADING:
+                return "Downloading " + state.percent() + "% — " + size(state.done)
+                        + " of " + size(state.total) + ". Leave this screen open, or come "
+                        + "back to it; the download does not restart.";
+            case READY:
+                return state.version + " is downloaded and signed by this app's key. "
+                        + "Tap Install; Android will ask you to confirm.";
+            case INSTALLING:
+                return "Android is asking you to confirm the install.";
+            case FAILED:
+                return state.message == null ? "The check did not finish." : state.message;
+            default:
+                return "Tap Check for updates to see whether there is a newer build.";
+        }
+    }
+
+    private static String size(long bytes) {
+        if (bytes <= 0) return "the download";
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return Math.round(bytes / 1024f) + " KB";
+        return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024f * 1024f));
     }
 
     private View topBar() {

@@ -192,11 +192,12 @@ jobs:
           echo "$PERMISSIONS" | tee -a "$LOG"
           for needed in RECEIVE_BOOT_COMPLETED POST_NOTIFICATIONS \
                          FOREGROUND_SERVICE_MICROPHONE FOREGROUND_SERVICE_MEDIA_PLAYBACK \
-                         MODIFY_AUDIO_SETTINGS RECORD_AUDIO CAMERA; do
+                         MODIFY_AUDIO_SETTINGS RECORD_AUDIO CAMERA \
+                         REQUEST_INSTALL_PACKAGES; do
             echo "$PERMISSIONS" | grep -q "android.permission.$needed" \
               || fail "the APK does not request $needed"
           done
-          say "permissions: all seven present"
+          say "permissions: all eight present, including the updater's install permission"
 
           # Picture-in-picture cannot be read back through public API (the flag
           # behind supportsPictureInPicture is hidden), so assert it on the merged

@@ -25,6 +25,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- The in-app updater hands a downloaded APK to Android's own installer. The
+         permission itself grants nothing: the person still allows "install unknown
+         apps" for zBook once, and every install still shows the system's own
+         confirmation. Without the declaration Android refuses the session outright. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- A tablet or a phone without a camera must still be able to install this. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
@@ -129,6 +135,12 @@
             android:name=".call.CallService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Where the package installer reports back: the confirmation screen to
+             show, or the result. Not exported: only the system sends this. -->
+        <receiver
+            android:name=".update.UpdateInstallReceiver"
+            android:exported="false" />
 
     </application>
 
