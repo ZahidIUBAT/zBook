@@ -72,7 +72,8 @@ public final class MediaChoices {
     }
 
     /**
-     * Deduplicates, drops what cannot be saved as one file, orders by size, labels.
+     * Deduplicates, drops what cannot be saved as one file, orders (videos, then
+     * largest), and labels.
      *
      * <p>A manifest ({@code .mpd}, {@code .m3u8}) and a blob are not files: saving
      * one writes a few kilobytes of text into the gallery named {@code .mp4}. They
@@ -98,7 +99,14 @@ public final class MediaChoices {
         for (Raw raw : unique.values()) {
             choices.add(new Choice(raw.url, raw.video, label(raw), score(raw)));
         }
-        choices.sort((one, other) -> Long.compare(other.score, one.score));
+        // Videos first, then bigger first. A post that has a video also has its
+        // poster as an image, and the poster is not what the person held the finger
+        // on; comparing a 1280x720 video to a 600x600 poster by pixel count would
+        // put the poster on top, which is the bug this line fixes.
+        choices.sort((one, other) -> {
+            if (one.video != other.video) return one.video ? -1 : 1;
+            return Long.compare(other.score, one.score);
+        });
 
         // Two labels that say the same thing are a menu with two identical lines,
         // which reads as a bug. Keep the first (highest scoring) of each label.

@@ -83,6 +83,8 @@ public class MediaChoicesTest {
                 new MediaChoices.Raw("https://video.xx.fbcdn.net/v/hd.mp4", true, 1280, 720, false),
                 new MediaChoices.Raw(THUMB, false, 0, 0, false));
         List<MediaChoices.Choice> choices = MediaChoices.build(raws);
+        // Videos first: the photo here is the video's poster, and pixel count alone
+        // would put a 600x600 poster above a 640x360 stream.
         assertEquals("https://video.xx.fbcdn.net/v/hd.mp4", choices.get(0).url);
         assertEquals("Save video \u00b7 1280 \u00d7 720", choices.get(0).label);
         assertEquals("https://video.xx.fbcdn.net/v/sd.mp4", choices.get(1).url);
