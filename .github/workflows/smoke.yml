@@ -67,13 +67,14 @@ jobs:
             # dependency resolution before a single test runs. Three attempts with
             # a growing pause is the difference between a flaky gate and a missing
             # one; a real test failure fails all three in seconds.
+            set -o pipefail
             ok=0
             for attempt in 1 2 3; do
               if ./gradlew --no-daemon connectedDebugAndroidTest 2>&1 | tee -a smoke.log; then
                 ok=1
                 break
               fi
-              if ! grep -q "429 Too Many Requests" smoke.log; then
+              if ! grep -q "429" smoke.log; then
                 echo "failed for a reason other than rate limiting; not retrying"
                 break
               fi
