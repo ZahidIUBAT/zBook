@@ -116,6 +116,9 @@ public final class MainActivity extends Activity implements Host {
     private boolean scrollRestored;
 
     private Prefs prefs;
+
+    /** What the last long press offered, so a save can fall back through it. */
+    private List<MediaChoices.Choice> lastChoices = Collections.emptyList();
     private FrameLayout root;
     private FrameLayout content;
     private LinearLayout navBar;
@@ -1211,7 +1214,7 @@ public final class MainActivity extends Activity implements Host {
             // and the downloader's own allow-list is the final word.
             String url = firstFile;
             rows.add(new Sheet.Row(getString(video ? R.string.media_save_video
-                    : R.string.media_save_image), () -> saveMedia(url, null)));
+                    : R.string.media_save_image), () -> saveMedia(url, new String[]{url})));
         }
 
         // The user's own choices next: they are the ones that cannot be wrong about
