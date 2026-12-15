@@ -1345,9 +1345,20 @@
     var stream = '';
     for (var j = 0; j < streams.length && !stream; j++) stream = streams[j].url;
 
+    // Was the finger on media at all? A press inside a picture or a player that
+    // found nothing savable still deserves an answer ("no file here"), and a press
+    // on a paragraph of text does not deserve a menu.
+    var mediaish = false;
+    try {
+      mediaish = !!(el.closest && el.closest(
+          'img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]'));
+    } catch (e) { /* no closest: fall back to what was found */ }
+    if (!mediaish) mediaish = list.length > 0 || stream !== '';
+
     return {
       unit: ctx.unit,
       payload: {
+        mediaish: mediaish,
         video: video,
         link: link || '',
         profile: ctx.profile || '',
@@ -1362,7 +1373,9 @@
     var built = mediaPayload(el);
     lastUnit = built.unit;
     var payload = built.payload;
-    if (!payload.media.length && !payload.stream && !payload.profile && !payload.link) return;
+    // A press on media always gets an answer, even when the answer is "this one
+    // cannot be saved". A press on text stays silent, so selection still works.
+    if (!payload.mediaish && !payload.profile && !payload.link) return;
     // The last thing the page found, for the Diagnostics screen: a phone whose
     // sheet offers nothing can say what it saw instead of only that it failed.
     window.__zbookLastMedia = payload;
