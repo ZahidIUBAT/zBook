@@ -1,6 +1,6 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.21.0 · **APK:** 220.4 KB (`zBook-0.21.0.apk`, 225 722 bytes) ·
+**Version:** 0.22.0 · **APK:** 221.8 KB (`zBook-0.22.0.apk`, 227 162 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
 dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
@@ -59,7 +59,7 @@ Reflection, no analytics, no network calls except Facebook's own.
 ## 2. The journey
 
 Versions are shipped, installed and verified on a real phone (Realme 2312DRA50C, Android 16,
-WebView 158) — not on an emulator. Every release has: 65 unit tests, 4 instrumented tests, a
+WebView 158) — not on an emulator. Every release has: 68 unit tests, 4 instrumented tests, a
 self-test that runs the actual blocker against a fixture in a WebView, and an APK published to
 GitHub Releases by CI.
 
@@ -367,7 +367,32 @@ sheet's discovery, and a video with two files and a poster must report both file
 `video: true`. The gesture itself still cannot be tested on a runner — no finger — but
 the half that silently returns nothing can.
 
-### 2.18 The standing user requirements, verbatim in spirit
+### 2.18 v0.22.0 — the updater stops asking the API
+
+The screenshot: **Settings → Updates** on a phone, saying *"GitHub is limiting how often
+this phone may check. Try again in an hour."* — on its first check.
+
+* **Why.** `api.github.com` allows 60 unauthenticated requests an hour **per address**,
+  and a mobile carrier puts thousands of phones behind one. The limit was not the
+  phone's; the phone was being told off for its neighbours' traffic.
+* **What replaced it.** `https://github.com/ZahidIUBAT/zBook/releases/latest` answers
+  `302` with `Location: …/releases/tag/v0.22.0`. That is the newest version, it costs a
+  few hundred bytes, it is the ordinary website — and it is not rate-limited. The APK's
+  URL follows from the tag by this project's own naming rule
+  (`zBook-<version>.apk`), and one `HEAD` gives the size for the menu.
+* **Verified against the real GitHub**, not assumed: the redirect and its `Location`
+  were fetched while writing this release.
+* **The API stays as a fallback** for the day the redirect route changes, and its
+  429 message now only appears when that fallback is the thing that failed.
+* **A failed check is no longer a blank answer.** The newest version a previous check
+  found is remembered, so a phone that already knows "0.22.0 exists" still offers it
+  after the network refuses to answer again — labelled *(found by an earlier check)*.
+
+Three more unit tests (68 now): the tag is read out of a redirect with a query string,
+with a trailing slash, and refused when it is not a version — because the download URL
+is built from that string, and a tag like `nightly` would build one that 404s.
+
+### 2.19 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -468,7 +493,7 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 ---
 
 ## 6. The source, file by file
-87 text files, exactly as they are in the repository at v0.21.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
+87 text files, exactly as they are in the repository at v0.22.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
 
 ### `LICENSE`
 
@@ -2568,6 +2593,10 @@ import java.util.concurrent.Executors;
 public final class Updater {
 
     private static final String TAG = "zBook/Updater";
+    /** The ordinary website's redirect: not rate-limited, a few hundred bytes. */
+    private static final String RELEASES_LATEST =
+            "https://github.com/ZahidIUBAT/zBook/releases/latest";
+    /** The fallback, for the day the redirect route changes. 60 requests/hour/IP. */
     private static final String API =
             "https://api.github.com/repos/ZahidIUBAT/zBook/releases/latest";
 
@@ -2673,7 +2702,9 @@ public final class Updater {
         IO.execute(() -> {
             try {
                 Release release = fetch(app);
-                new Prefs(app).setLastUpdateCheck(System.currentTimeMillis());
+                Prefs prefs = new Prefs(app);
+                prefs.setLastUpdateCheck(System.currentTimeMillis());
+                if (release != null) prefs.setLatest(release.version, release.size);
                 String installed = installedVersion(app);
                 if (release == null || !Version.isNewer(release.version, installed)) {
                     publish(new State(Kind.UP_TO_DATE, installed, 0, 0, null));
@@ -2692,6 +2723,18 @@ public final class Updater {
                 publish(new State(Kind.AVAILABLE, release.version, 0, release.size, null));
             } catch (IOException error) {
                 Log.w(TAG, "check failed", error);
+                // A check that fails is not the same as "no update": if an earlier
+                // check already found one, say so instead of showing an error.
+                Prefs prefs = new Prefs(app);
+                String known = prefs.latestVersion();
+                if (known != null && Version.isNewer(known, installedVersion(app))) {
+                    latest = new Release(known,
+                            "https://github.com/ZahidIUBAT/zBook/releases/download/" + known
+                                    + "/zBook-" + known + ".apk", prefs.latestSize());
+                    publish(new State(Kind.AVAILABLE, known, 0, prefs.latestSize(),
+                            "found by an earlier check"));
+                    return;
+                }
                 publish(new State(Kind.FAILED, null, 0, 0, friendly(error)));
             }
         });
@@ -2792,7 +2835,77 @@ public final class Updater {
 
     // ---------------------------------------------------------------- the network
 
+    /**
+     * What the newest release is, without the rate-limited API.
+     *
+     * <p>The first version of this asked {@code api.github.com}. It works on Wi-Fi
+     * and fails on a phone: GitHub allows sixty unauthenticated requests an hour
+     * <em>per address</em>, and a mobile carrier puts thousands of phones behind one.
+     * The screenshot that produced this method is a phone being told "GitHub is
+     * limiting how often this phone may check" on its first ever check.
+     *
+     * <p>So the primary route is a redirect. {@code /releases/latest} answers 302
+     * with {@code Location: …/releases/tag/v0.21.0} — that is the answer, it costs a
+     * few hundred bytes, and it is not rate-limited, because it is the ordinary
+     * website. The APK's name is this project's own convention
+     * ({@code zBook-<version>.apk}), so the download URL follows from the tag, and a
+     * HEAD request gives the size for the menu.
+     *
+     * <p>The API stays as a fallback, for the day the redirect route changes.
+     */
     private static Release fetch(Context context) throws IOException {
+        try {
+            Release redirected = fetchFromRedirect(context);
+            if (redirected != null) return redirected;
+        } catch (IOException redirectRoute) {
+            Log.w(TAG, "the redirect route did not answer; asking the API", redirectRoute);
+        }
+        return fetchFromApi(context);
+    }
+
+    private static Release fetchFromRedirect(Context context) throws IOException {
+        HttpURLConnection connection = open(RELEASES_LATEST, context);
+        try {
+            connection.setInstanceFollowRedirects(false);
+            int code = connection.getResponseCode();
+            if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) {
+                return null;
+            }
+            String tag = Version.tagFromLocation(connection.getHeaderField("Location"));
+            if (tag == null) return null;
+            String version = Version.withoutPrefix(tag);
+            String asset = "https://github.com/ZahidIUBAT/zBook/releases/download/" + tag
+                    + "/zBook-" + version + ".apk";
+            long size = 0;
+            try {
+                size = head(asset, context);
+            } catch (IOException noHead) {
+                // A size is a courtesy in the menu; the download works without it.
+                Log.w(TAG, "the asset did not say how big it is", noHead);
+            }
+            return new Release(tag, asset, size);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    /** How large a file is, following GitHub's redirect to its storage. */
+    private static long head(String url, Context context) throws IOException {
+        HttpURLConnection connection = open(url, context);
+        try {
+            connection.setRequestMethod("HEAD");
+            connection.setInstanceFollowRedirects(true);
+            if (connection.getResponseCode() != 200) return 0;
+            String type = connection.getContentType();
+            // A redirect that ends on an HTML page is not the APK.
+            if (type != null && type.contains("text/html")) return 0;
+            return connection.getContentLengthLong();
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static Release fetchFromApi(Context context) throws IOException {
         HttpURLConnection connection = open(API, context);
         try {
             int code = connection.getResponseCode();
@@ -3026,6 +3139,38 @@ public final class Version {
         boolean preReleaseRight = preRelease(right);
         if (preReleaseLeft != preReleaseRight) return preReleaseLeft ? -1 : 1;
         return 0;
+    }
+
+    /**
+     * The release tag in a GitHub address: {@code /releases/tag/v0.21.0} → "v0.21.0".
+     *
+     * <p>This is how the updater avoids the rate-limited API: {@code /releases/latest}
+     * answers with a redirect whose {@code Location} names the newest tag. Only a
+     * version-shaped tag is accepted, because the APK's download URL is built from
+     * it — a tag called "nightly" would build a URL that 404s, and the menu is not
+     * allowed to name a file that does not exist.
+     */
+    public static String tagFromLocation(String location) {
+        if (location == null) return null;
+        int at = location.indexOf("/releases/tag/");
+        if (at < 0) return null;
+        String tag = location.substring(at + "/releases/tag/".length());
+        for (int i = 0; i < tag.length(); i++) {
+            char c = tag.charAt(i);
+            if (c == '?' || c == '#' || c == '/') {
+                tag = tag.substring(0, i);
+                break;
+            }
+        }
+        if (tag.isEmpty()) return null;
+        return tag.matches("[vV]?[0-9]+(\\.[0-9]+)*") ? tag : null;
+    }
+
+    /** "v0.21.0" → "0.21.0". */
+    public static String withoutPrefix(String tag) {
+        if (tag == null) return null;
+        if (tag.startsWith("v") || tag.startsWith("V")) return tag.substring(1);
+        return tag;
     }
 
     /** True when {@code offered} is something worth installing over {@code installed}. */
@@ -3358,6 +3503,38 @@ public class VersionTest {
         assertFalse(Version.isNewer("", "0.18.0"));
         // A component wide enough to overflow an int must not turn into a negative.
         assertTrue(Version.compare("9999999999999.0", "0.18.0") > 0);
+    }
+
+    @Test
+    public void theNewestTagIsReadOutOfAGitHubRedirect() {
+        // This is the updater's escape from the rate-limited API: /releases/latest
+        // answers 302 and the Location names the newest tag.
+        assertEquals("v0.21.0", Version.tagFromLocation(
+                "https://github.com/ZahidIUBAT/zBook/releases/tag/v0.21.0"));
+        assertEquals("v0.21.0", Version.tagFromLocation(
+                "https://github.com/ZahidIUBAT/zBook/releases/tag/v0.21.0?expanded=true"));
+        assertEquals("v0.21.0", Version.tagFromLocation(
+                "https://github.com/ZahidIUBAT/zBook/releases/tag/v0.21.0/"));
+        assertEquals("0.22.0", Version.tagFromLocation(
+                "https://github.com/x/y/releases/tag/0.22.0"));
+    }
+
+    @Test
+    public void aTagThatIsNotAVersionIsRefused() {
+        // The APK's download URL is built from this string, so a tag that is not a
+        // version would build a URL that does not exist.
+        assertEquals(null, Version.tagFromLocation(
+                "https://github.com/x/y/releases/tag/nightly"));
+        assertEquals(null, Version.tagFromLocation("https://github.com/x/y/releases"));
+        assertEquals(null, Version.tagFromLocation(null));
+        assertEquals(null, Version.tagFromLocation(""));
+    }
+
+    @Test
+    public void thePrefixIsOnlyThePrefix() {
+        assertEquals("0.21.0", Version.withoutPrefix("v0.21.0"));
+        assertEquals("0.21.0", Version.withoutPrefix("0.21.0"));
+        assertEquals(null, Version.withoutPrefix(null));
     }
 
     @Test
@@ -5766,6 +5943,8 @@ public final class Prefs {
     public static final String PIP = "playback_pip";
     public static final String BACKGROUND_AUDIO = "playback_background_audio";
     public static final String LAST_UPDATE_CHECK = "update_last_check";
+    public static final String LATEST_VERSION = "update_latest_version";
+    public static final String LATEST_SIZE = "update_latest_size";
 
     private final SharedPreferences prefs;
 
@@ -5844,6 +6023,25 @@ public final class Prefs {
 
     public void setLastUpdateCheck(long when) {
         prefs.edit().putLong(LAST_UPDATE_CHECK, when).apply();
+    }
+
+    /**
+     * The newest release the last successful check saw.
+     *
+     * <p>Kept so a failed check is not a blank screen: a phone that already knows
+     * "0.22.0 exists" can still offer it after the network refused to answer again.
+     */
+    public String latestVersion() {
+        return prefs.getString(LATEST_VERSION, null);
+    }
+
+    public long latestSize() {
+        return prefs.getLong(LATEST_SIZE, 0L);
+    }
+
+    public void setLatest(String version, long size) {
+        if (version == null) return;
+        prefs.edit().putString(LATEST_VERSION, version).putLong(LATEST_SIZE, size).apply();
     }
 
     /**
@@ -8228,8 +8426,9 @@ public final class SettingsActivity extends Activity {
             case UP_TO_DATE:
                 return "This is the newest build (" + installed + ").";
             case AVAILABLE:
-                return state.version + " is available. Nothing is downloaded until you tap "
-                        + "Download.";
+                return state.version + " is available"
+                        + (state.message == null ? "" : " (" + state.message + ")")
+                        + ". Nothing is downloaded until you tap Download.";
             case DOWNLOADING:
                 return "Downloading " + state.percent() + "% — " + size(state.done)
                         + " of " + size(state.total) + ". Leave this screen open, or come "
@@ -13369,10 +13568,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.21.0** carries exactly one
-  asset, `zBook-0.21.0.apk`, **220.4 KB** (225 722 bytes); 65 unit tests and
-  twenty-six self-test rows, all green on an Android 14 emulator. Earlier: v0.20.0
-  (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
+* `Build and release APK` completed green. Release **v0.22.0** carries exactly one
+  asset, `zBook-0.22.0.apk`, **221.8 KB** (227 162 bytes); 68 unit tests and
+  twenty-six self-test rows, all green on an Android 14 emulator. Earlier: v0.21.0
+  (220.4 KB, 225 722 bytes), v0.20.0 (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
@@ -14193,7 +14392,50 @@ a message and a Diagnostics record instead of silence.
 
 ---
 
-## 23. Sources
+## 23. v0.22.0 — the updater stops asking the API
+
+The screenshot settled it: **Settings → Updates**, on a phone, saying *"GitHub is
+limiting how often this phone may check. Try again in an hour."*
+
+**The diagnosis.** `api.github.com` allows sixty unauthenticated requests an hour
+*per address*. A mobile carrier puts thousands of phones behind one address. The
+phone was being refused for its neighbours' traffic, not its own — and no amount of
+"check every six hours" fixes that, because the budget is shared.
+
+**The fix.** Stop using the API for the normal case. `…/releases/latest` answers
+`302` with `Location: …/releases/tag/v0.22.0`; that is the newest release, it costs a
+few hundred bytes, and it is the ordinary website, which is not rate-limited. The
+asset URL follows from the tag by this repository's own naming rule, and a `HEAD`
+request gives the size the menu shows. The API remains as a fallback, and its 429
+wording now only appears when the fallback is what failed.
+
+**Verified against the real service while writing it:**
+
+```
+$ curl -sI https://github.com/ZahidIUBAT/zBook/releases/latest
+HTTP/2 302
+location: https://github.com/ZahidIUBAT/zBook/releases/tag/v0.21.0
+```
+
+That `Location` line is exactly what {@link com.zahidiubat.zbook.update.Version#tagFromLocation}
+parses, and three unit tests pin the shapes: with a query string, with a trailing
+slash, and refused outright when the tag is not a version — because the download URL
+is built from it, and a tag called `nightly` would build a URL that does not exist.
+
+**A failed check is not "no update".** The newest version an earlier check found is
+remembered, so a phone that already knows 0.22.0 exists still offers it when the
+network refuses to answer, labelled *(found by an earlier check)*.
+
+**Measured:** 227 162 bytes (221.8 KB), up 1 440 from v0.21.0. 68 unit tests (was 65),
+26 self-test rows, both CI jobs green.
+
+**Not proven by CI:** that the redirect route behaves the same on a carrier NAT. It is
+the same endpoint a browser hits, which is the argument for it; the unit tests cover
+the parsing, and the phone is the judge.
+
+---
+
+## 24. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

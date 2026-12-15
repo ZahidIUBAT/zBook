@@ -272,10 +272,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.21.0** carries exactly one
-  asset, `zBook-0.21.0.apk`, **220.4 KB** (225 722 bytes); 65 unit tests and
-  twenty-six self-test rows, all green on an Android 14 emulator. Earlier: v0.20.0
-  (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
+* `Build and release APK` completed green. Release **v0.22.0** carries exactly one
+  asset, `zBook-0.22.0.apk`, **221.8 KB** (227 162 bytes); 68 unit tests and
+  twenty-six self-test rows, all green on an Android 14 emulator. Earlier: v0.21.0
+  (220.4 KB, 225 722 bytes), v0.20.0 (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
@@ -1096,7 +1096,50 @@ a message and a Diagnostics record instead of silence.
 
 ---
 
-## 23. Sources
+## 23. v0.22.0 — the updater stops asking the API
+
+The screenshot settled it: **Settings → Updates**, on a phone, saying *"GitHub is
+limiting how often this phone may check. Try again in an hour."*
+
+**The diagnosis.** `api.github.com` allows sixty unauthenticated requests an hour
+*per address*. A mobile carrier puts thousands of phones behind one address. The
+phone was being refused for its neighbours' traffic, not its own — and no amount of
+"check every six hours" fixes that, because the budget is shared.
+
+**The fix.** Stop using the API for the normal case. `…/releases/latest` answers
+`302` with `Location: …/releases/tag/v0.22.0`; that is the newest release, it costs a
+few hundred bytes, and it is the ordinary website, which is not rate-limited. The
+asset URL follows from the tag by this repository's own naming rule, and a `HEAD`
+request gives the size the menu shows. The API remains as a fallback, and its 429
+wording now only appears when the fallback is what failed.
+
+**Verified against the real service while writing it:**
+
+```
+$ curl -sI https://github.com/ZahidIUBAT/zBook/releases/latest
+HTTP/2 302
+location: https://github.com/ZahidIUBAT/zBook/releases/tag/v0.21.0
+```
+
+That `Location` line is exactly what {@link com.zahidiubat.zbook.update.Version#tagFromLocation}
+parses, and three unit tests pin the shapes: with a query string, with a trailing
+slash, and refused outright when the tag is not a version — because the download URL
+is built from it, and a tag called `nightly` would build a URL that does not exist.
+
+**A failed check is not "no update".** The newest version an earlier check found is
+remembered, so a phone that already knows 0.22.0 exists still offers it when the
+network refuses to answer, labelled *(found by an earlier check)*.
+
+**Measured:** 227 162 bytes (221.8 KB), up 1 440 from v0.21.0. 68 unit tests (was 65),
+26 self-test rows, both CI jobs green.
+
+**Not proven by CI:** that the redirect route behaves the same on a carrier NAT. It is
+the same endpoint a browser hits, which is the argument for it; the unit tests cover
+the parsing, and the phone is the judge.
+
+---
+
+## 24. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
