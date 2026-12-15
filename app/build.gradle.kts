@@ -125,6 +125,14 @@ dependencies {
     // listed explicitly because ext:junit does not bring it: without it the test
     // APK has no AndroidJUnitRunner and the instrumentation dies on bind.
     androidTestImplementation(libs.androidx.test.runner)
+
+    // com.google.guava:listenablefuture:1.0 is an empty stub that exists only to
+    // satisfy a POM graph; nothing these three tests touch loads it. It also lives
+    // on Maven Central, which answers shared CI runner IPs with HTTP 429 — and a
+    // dependency that is never used should never be able to fail a build.
+    configurations.configureEach {
+        exclude(group = "com.google.guava", module = "listenablefuture")
+    }
 }
 
 // A failing unit test must say which assertion failed and what it saw: the CI job
