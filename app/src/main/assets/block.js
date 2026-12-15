@@ -1220,6 +1220,29 @@
     // The press itself, then up to fourteen ancestors: a tap on a picture's
     // wrapper is a tap on the picture, and a tap on a video's poster is a tap on
     // the video.
+    // The press lands on a wrapper as often as on the picture: the mobile site's
+    // <div data-mcomponent="Image"> holds the real background one level down. Look
+    // inside first, then climb.
+    if (el && el.querySelector && el.tagName !== 'IMG' && el.tagName !== 'VIDEO') {
+      var inner = el.querySelectorAll('img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]');
+      for (var k = 0; k < inner.length && k < 4; k++) {
+        var child = inner[k];
+        if (child.tagName === 'IMG') {
+          add(child.currentSrc || child.getAttribute('src'), false,
+              child.naturalWidth || 0, child.naturalHeight || 0);
+          addSrcset(child);
+        } else if (child.tagName === 'VIDEO') {
+          add(child.currentSrc || child.getAttribute('src'), true, 0, 0);
+          var childSources = child.querySelectorAll('source');
+          for (var c = 0; c < childSources.length; c++) {
+            add(childSources[c].getAttribute('src') || childSources[c].src, true, 0, 0);
+          }
+        }
+        var childLayers = backgroundUrls(child);
+        for (var d = 0; d < childLayers.length; d++) add(childLayers[d], false, 0, 0);
+      }
+    }
+
     var node = el;
     var videoNearby = null;
     for (var depth = 0; depth < 14 && node && node !== document.body; depth++) {
@@ -1293,15 +1316,16 @@
   var lastUnit = null;
 
   /**
-   * What a long press found, as one JSON message.
+   * What a long press found, as one object: the files, the stream addresses that are
+   * not files, the post's link and who wrote it.
    *
-   * <p>Everything the sheet needs, so the app never has to guess at Facebook's
-   * markup a second time: the files (with the size the page reported, when it did),
-   * the stream addresses that are not files, the post's link, and who wrote it. The
-   * same string is kept by the app for Diagnostics, so a phone that offers nothing
-   * to save can say what it saw instead of only that it failed.
+   * <p>Split out of {@link reportMedia} so it can be measured without a gesture: the
+   * self-test calls {@code window.__zbookMediaPayload(el)} on the fixture's own
+   * markup and asserts that a photo reports a photo. The gesture itself cannot be
+   * tested that way — but the discovery, which is the part that returns nothing when
+   * Facebook moves something, can.
    */
-  function reportMedia(el) {
+  function mediaPayload(el) {
     var media = mediaUnder(el);
     var link = '';
     try {
@@ -1309,12 +1333,9 @@
       if (anchor) link = anchor.href;
     } catch (e) { /* no link is fine */ }
     var ctx = postContext(el);
-    lastUnit = ctx.unit;
 
     var files = (media && media.files) || [];
     var streams = (media && media.streams) || [];
-    if (!files.length && !streams.length && !ctx.profile && !link) return;
-
     var video = false;
     var list = [];
     for (var i = 0; i < files.length && i < 12; i++) {
@@ -1324,26 +1345,79 @@
     var stream = '';
     for (var j = 0; j < streams.length && !stream; j++) stream = streams[j].url;
 
+    return {
+      unit: ctx.unit,
+      payload: {
+        video: video,
+        link: link || '',
+        profile: ctx.profile || '',
+        name: ctx.name || '',
+        stream: stream,
+        media: list
+      }
+    };
+  }
+
+  function reportMedia(el) {
+    var built = mediaPayload(el);
+    lastUnit = built.unit;
+    var payload = built.payload;
+    if (!payload.media.length && !payload.stream && !payload.profile && !payload.link) return;
+    // The last thing the page found, for the Diagnostics screen: a phone whose
+    // sheet offers nothing can say what it saw instead of only that it failed.
+    window.__zbookLastMedia = payload;
     try {
       if (window.zbookBridge && window.zbookBridge.mediaCandidates) {
-        window.zbookBridge.mediaCandidates(JSON.stringify({
-          video: video,
-          link: link || '',
-          profile: ctx.profile || '',
-          name: ctx.name || '',
-          stream: stream,
-          media: list
-        }));
+        window.zbookBridge.mediaCandidates(JSON.stringify(payload));
       }
     } catch (e) { /* the bridge is optional */ }
   }
 
-  function cancelPress() {
-    if (pressTimer) {
-      clearTimeout(pressTimer);
-      pressTimer = null;
+  /**
+   * The payload for an element, for the self-test and for the app when it wants to
+   * ask again. Never sends anything.
+   */
+  window.__zbookMediaPayload = function (el) {
+    try {
+      return mediaPayload(el).payload;
+    } catch (e) {
+      return null;
     }
-    pressOrigin = null;
+  };
+
+  /**
+   * The long press, three times over.
+   *
+   * <p>The first version listened for {@code touchstart} in the bubble phase with a
+   * 520 ms timer and never fired on a phone. Two reasons, both invisible in an
+   * emulator: Chromium claims a long press at roughly 500 ms and cancels the touch
+   * stream, so the timer was cleared just before it expired; and a page that stops
+   * propagation on its own touch handlers never lets the event reach {@code document}
+   * at all. So: capture phase (nothing can stop it), a timer below the system's
+   * threshold, and the {@code contextmenu} event — which is exactly "long press" on
+   * Android — as a second trigger, with its default suppressed so the selection menu
+   * does not appear on top of our sheet.
+   */
+  var PRESS_MS = 380;
+  var pressHandled = false;
+
+  function pressed(el) {
+    if (pressHandled) return;
+    pressHandled = true;
+    reportMedia(el);
+  }
+
+  function pendingPress(el) {
+    if (!el) return;
+    cancelPress();
+    // A new press is a new press: without this the second long press of a session
+    // was ignored, because the first one had already marked itself handled.
+    pressHandled = false;
+    pressOrigin = { x: 0, y: 0 };
+    pressTimer = setTimeout(function () {
+      pressTimer = null;
+      pressed(el);
+    }, PRESS_MS);
   }
 
   document.addEventListener('touchstart', function (event) {
@@ -1354,14 +1428,10 @@
       return;
     }
     if (!event.touches || event.touches.length !== 1) return;
-    var target = event.target;
-    pressOrigin = { x: event.touches[0].clientX, y: event.touches[0].clientY };
-    if (pressTimer) clearTimeout(pressTimer);
-    pressTimer = setTimeout(function () {
-      pressTimer = null;
-      reportMedia(target);
-    }, 520);
-  }, { passive: true });
+    var origin = event.touches[0];
+    pressOrigin = { x: origin.clientX, y: origin.clientY };
+    pendingPress(event.target);
+  }, { passive: true, capture: true });
 
   document.addEventListener('touchmove', function (event) {
     if (!pressTimer || !pressOrigin || !event.touches || !event.touches.length) return;
@@ -1369,11 +1439,27 @@
     var dy = event.touches[0].clientY - pressOrigin.y;
     // 10 px: a scroll, not a press.
     if (dx * dx + dy * dy > 100) cancelPress();
-  }, { passive: true });
+  }, { passive: true, capture: true });
 
   ['touchend', 'touchcancel'].forEach(function (name) {
-    document.addEventListener(name, cancelPress, { passive: true });
+    document.addEventListener(name, cancelPress, { passive: true, capture: true });
   });
+
+  // Chromium's own long press. Preventing the default is what stops the text
+  // selection handle and the "copy / share" bar from covering the sheet.
+  document.addEventListener('contextmenu', function (event) {
+    if (!event.target) return;
+    event.preventDefault();
+    pressed(event.target);
+  }, { capture: true });
+
+  // A mouse (a tablet, or a desktop-mode window) holds the button instead.
+  document.addEventListener('mousedown', function (event) {
+    if (event.button !== 0 || !event.target) return;
+    pressHandled = false;
+    pendingPress(event.target);
+  }, { capture: true });
+  document.addEventListener('mouseup', cancelPress, { capture: true });
 
   function start() {
     if (running) return;

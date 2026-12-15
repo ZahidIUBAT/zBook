@@ -209,6 +209,28 @@
         <div><video src=""></video></div>
     </div>
 
+    <!-- A photo the way the mobile site renders one: a div with a background, and a
+         CDN URL that names the size it was rendered at. The save sheet has to find
+         this, and the app has to be able to ask for the bigger one. -->
+    <div id="media-photo" role="article" aria-posinset="11" data-tracking-duration-id="p11">
+        <div><a href="/photo.author"><span>Photo Author</span></a></div>
+        <div id="media-photo-box" data-mcomponent="MContainer" style="height:240px; width:330px;">
+            <div id="media-photo-image" data-mcomponent="Image"
+                 style="height:240px; width:330px;
+                        background-image: url('https://scontent.xx.fbcdn.net/v/t1/photo_n.jpg?stp=dst-jpg_s600x600&amp;oh=1&amp;oe=2');"></div>
+        </div>
+    </div>
+
+    <!-- A video with two files and a poster: the menu must offer the video first. -->
+    <div id="media-video" role="article" aria-posinset="12" data-tracking-duration-id="p12">
+        <div><a href="/video.author"><span>Video Author</span></a></div>
+        <video id="media-video-player" poster="https://scontent.xx.fbcdn.net/v/t15/poster.jpg"
+               style="height:200px; width:330px;">
+            <source src="https://video.xx.fbcdn.net/v/hd.mp4" type="video/mp4">
+            <source src="https://video.xx.fbcdn.net/v/sd.mp4" type="video/mp4">
+        </video>
+    </div>
+
     <!-- The "Open app" bar the mobile site pins to the bottom of the screen. -->
     <div id="app-promo" style="position: fixed; bottom: 0; left: 0; right: 0;">
         <a href="intent://app#Intent;package=com.facebook.katana;end"><span>Open app</span></a>

@@ -1246,7 +1246,12 @@ public final class MainActivity extends Activity implements Host {
             rows.add(new Sheet.Row(getString(R.string.media_open_browser),
                     () -> openExternal(postLink)));
         }
-        if (rows.isEmpty()) return;
+        if (rows.isEmpty()) {
+            // Silence is the worst answer a long press can give: say so, and say
+            // where the evidence is (Diagnostics keeps the payload verbatim).
+            Toast.makeText(this, R.string.media_nothing_found, Toast.LENGTH_LONG).show();
+            return;
+        }
         String title = who != null ? who : getString(video ? R.string.media_video : R.string.media_image);
         Sheet.show(this, title, rows);
     }

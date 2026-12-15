@@ -57,6 +57,7 @@
     <string name="restore_pages_done">Restored. The feed reloads when you go back.</string>
     <string name="media_copy_stream">Copy stream address (cannot be saved as one file)</string>
     <string name="media_copy_address">Copy media address</string>
+    <string name="media_nothing_found">Nothing under the finger to save. Try holding a photo or a video — Diagnostics keeps what the page reported.</string>
     <string name="media_copy_link">Copy link</string>
     <string name="media_share_link">Share post</string>
     <string name="media_open_browser">Open in browser</string>

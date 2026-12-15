@@ -266,6 +266,30 @@ public final class SelfTest {
                 + "  out.push({title:specs[i].title,pass:h===want,"
                 + "            detail:(h?'hidden':'visible')+' (expected '+(want?'hidden':'visible')+')'+why});"
                 + "}"
+                // The save sheet's discovery, measured on the fixture's own media.
+                // The gesture cannot be tested from here — no finger — but the part
+                // that silently finds nothing when Facebook moves its markup can.
+                + "var media=window.__zbookMediaPayload;"
+                + "if(typeof media!=='function'){"
+                + "  out.push({title:'The save sheet can ask the page what it found',pass:false,"
+                + "            detail:'__zbookMediaPayload is missing'});"
+                + "}else{"
+                + "  var photoEl=document.getElementById('media-photo-image');"
+                + "  var photo=photoEl?media(photoEl):null;"
+                + "  var photoUrls=(photo&&photo.media)||[];"
+                + "  out.push({title:'A long press on a photo finds the photo',"
+                + "            pass:photoUrls.length>0,"
+                + "            detail:photoEl?(photoUrls.length+' file(s)'
+                + "+(photoUrls.length?', first '+(photoUrls[0].u||'').slice(0,72):'')):"
+                + "            'the fixture has no photo'});"
+                + "  var videoEl=document.getElementById('media-video-player');"
+                + "  var video=videoEl?media(videoEl):null;"
+                + "  var videoUrls=(video&&video.media)||[];"
+                + "  out.push({title:'A long press on a video finds its files',"
+                + "            pass:!!(video&&video.video&&videoUrls.length>=2),"
+                + "            detail:videoEl?(videoUrls.length+' file(s), video: '+(video&&video.video)):"
+                + "            'the fixture has no video'});"
+                + "}"
                 + "return JSON.stringify(out);"
                 + "})()";
     }
