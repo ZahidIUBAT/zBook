@@ -63,30 +63,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             chmod +x gradlew
-            # Maven Central rate-limits shared runner IPs with a 429, which fails
-            # dependency resolution before a single test runs. Three attempts with
-            # a growing pause is the difference between a flaky gate and a missing
-            # one; a real test failure fails all three in seconds.
-            #
-            # Plain sh: no pipefail, no PIPESTATUS. Write the log, keep the code,
-            # print the tail.
-            ok=0
-            for attempt in 1 2 3; do
-              ./gradlew --no-daemon --no-configuration-cache connectedDebugAndroidTest > smoke.log 2>&1
-              rc=$?
-              tail -n 120 smoke.log
-              if [ "$rc" = "0" ]; then
-                ok=1
-                break
-              fi
-              if ! grep -q "429" smoke.log; then
-                echo "failed for a reason other than rate limiting; not retrying"
-                break
-              fi
-              echo "attempt $attempt hit a Maven Central 429; waiting"
-              sleep $((attempt * 90))
-            done
-            [ "$ok" = "1" ] || exit 1
+            set -o pipefail
+            ./gradlew --no-daemon connectedDebugAndroidTest 2>&1 | tee smoke.log
 
       # A green emulator step is not proof that the tests ran. The JUnit XML is
       # the proof: the expected number of tests, zero failures, zero errors.
