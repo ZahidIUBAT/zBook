@@ -65,6 +65,9 @@ public final class SelfTest {
             {"normal-percent", "Ordinary post on that page stays visible", "visible"},
             {"ad-flat-label", "Ad on a flat canvas with no story element", "hidden"},
             {"normal-below", "The post under that ad stays visible", "visible"},
+            {"story-ad", "The 792-pixel story around the label is hidden whole", "hidden"},
+            {"story-after", "The story after it stays", "visible"},
+            {"feed-canvas", "The canvas holding every story is never hidden", "visible"},
             {"reels-card", "Reels card with a header", "hidden"},
             {"app-promo", "\u201COpen app\u201D bar", "hidden"},
     };

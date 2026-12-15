@@ -65,7 +65,7 @@
     for (var i = 0; i < nodes.length; i++) fn(nodes[i]);
   }
 
-  function hide(node) {
+  function hide(node, allowTall) {
     if (!node || node.nodeType !== 1) return false;
     if (node.classList && node.classList.contains(HIDDEN)) return false;
     try { STATS.hidden++; } catch (e) { /* counting is optional */ }
@@ -74,8 +74,13 @@
     // is most likely to be wrong, and the moment a wrong answer looks like the
     // feed going black.
     var rect = node.getBoundingClientRect();
+    // A guard against hiding the page, not against hiding a tall story: the live
+    // page's story container is 792 of 841 pixels — 94% of the screen — and a fixed
+    // 95% ceiling decides that is the page. Callers that have measured a story (one
+    // author, a picture, a button) say so; everything else keeps the old limit.
+    var limit = allowTall ? 2.2 : 0.95;
     if (rect.height > 0 && window.innerHeight > 0 &&
-        rect.height > window.innerHeight * 0.95) {
+        rect.height > window.innerHeight * limit) {
       return false;
     }
     if (node.classList) node.classList.add(HIDDEN);
@@ -281,6 +286,21 @@
    * present on screen and every ancestor guess was wrong.
    */
   /**
+   * Every box on the page that shows a picture.
+   *
+   * <p>The server-rendered site does not use an <img> for a story's creative: it
+   * uses a div with data-mcomponent="Image" and a background image. The band rule
+   * measured img and video only, so on the page the user actually reads it found no
+   * media, measured nothing and hid nothing — which is exactly what the probe
+   * showed: label marked and hidden, story untouched.
+   */
+  function mediaBoxes() {
+    return document.querySelectorAll(
+      'img, video, [data-mcomponent="Image"], [data-mcomponent="Video"], ' +
+      '[data-type="image"], [data-type="video"]');
+  }
+
+  /**
    * The story a label belongs to, on the server-rendered mobile site.
    *
    * <p>m.facebook.com ships no `role="article"` and no `role="feed"`: the probe
@@ -295,16 +315,43 @@
       var hit = el.closest ? el.closest('[data-mcomponent="FeedUnit"]') : null;
       if (hit) return hit;
     } catch (e) { /* very old WebView: climb instead */ }
+    // The probe's answer in one line: the story is the 792-pixel MContainer around
+    // the label; the feed is the 7 506-pixel one above it. A percentage of the
+    // viewport could not tell them apart — 792 is 94% of this phone's height, so a
+    // 92% ceiling rejected the story and left the whole feed as the candidate.
+    // The difference that works is not size but content: a story holds one author,
+    // a feed holds many.
     var node = el;
+    var widest = null;
     for (var i = 0; i < 14 && node && node !== document.body; i++) {
       var rect = node.getBoundingClientRect();
-      if (rect.height > 160 && rect.height < window.innerHeight * 0.92
-          && node.querySelector('img, video')) {
-        return node;
+      if (rect.height >= 200 && rect.width >= 200) {
+        if (rect.height > window.innerHeight * 2.2) break;   // the canvas, not a story
+        if (authorLinks(node) <= 3) return node;
+        widest = widest || node;
       }
       node = node.parentElement;
     }
-    return null;
+    return widest;
+  }
+
+  /** How many different people this subtree claims to contain. */
+  function authorLinks(node) {
+    var links = node.querySelectorAll('a[href^="/"], a[href*="facebook.com/"]');
+    var seen = {};
+    var count = 0;
+    for (var i = 0; i < links.length && count <= 4; i++) {
+      var href = links[i].getAttribute('href') || '';
+      var path = href.split('?')[0];
+      if (!path || path === '/' ||
+          /^\/(photo|story|permalink|reel|watch|events?|hashtag|share|sharer|login|help|ads)/.test(path)) {
+        continue;
+      }
+      if (seen[path]) continue;
+      seen[path] = true;
+      count++;
+    }
+    return count;
   }
 
   /**
@@ -335,11 +382,11 @@
       // wrapper holding the next post as well, and before layout every height is
       // zero — the trap that hid a whole feed in v0.1.0.
       var story = unit && unit !== document.body && unit !== document.documentElement
-          && rect && rect.height > 120 && rect.height <= window.innerHeight * 0.92
-          && (unit.querySelector('img, video') !== null
+          && rect && rect.height > 120 && rect.height <= window.innerHeight * 2.2
+          && (unit.querySelector('img, video, [data-mcomponent="Image"]') !== null
               || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
 
-      var done = story ? hide(unit) : (hideAdBand(node) > 0);
+      var done = story ? hide(unit, true) : (hideAdBand(node) > 0);
       if (!done) continue;              // the page has not laid out yet: ask again
       node.setAttribute('data-zbook-ad', '1');
       hits++;
@@ -375,9 +422,14 @@
     }
 
     var shots = [];
-    var media = document.querySelectorAll('img, video');
+    var media = mediaBoxes();
     for (var j = 0; j < media.length; j++) {
       var mr = media[j].getBoundingClientRect();
+      if (mr.height < 100 || mr.width < 100) {
+        // A Percent image div is often sized by its wrapper; measure the wrapper.
+        var up = media[j].parentElement;
+        if (up && up !== document.body) mr = up.getBoundingClientRect();
+      }
       if (mr.height < 100 || mr.width < 100) continue;
       if (mr.top < top - 8 || mr.top > top + window.innerHeight * 2.5) continue;
       shots.push([mr.top, mr.bottom]);
@@ -584,8 +636,8 @@
     var unit = serverUnit(node) || unitOf(node);
     if (!unit || unit === document.body || unit === document.documentElement) return null;
     var rect = unit.getBoundingClientRect();
-    if (!rect || rect.height <= 120 || rect.height > window.innerHeight * 0.92) return null;
-    if (unit.querySelector('img, video') === null
+    if (!rect || rect.height <= 120 || rect.height > window.innerHeight * 2.2) return null;
+    if (unit.querySelector('img, video, [data-mcomponent="Image"]') === null
         && unit.getAttribute('role') !== 'article' && unit.tagName !== 'ARTICLE') return null;
     return unit;
   }

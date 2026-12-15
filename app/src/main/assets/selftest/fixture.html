@@ -146,6 +146,38 @@
         </div>
     </div>
 
+    <!-- The live page's actual shape and sizes, from the 15 December probe: the
+         story is a 792-pixel MContainer around the label; the canvas that holds
+         every story is very much taller, and its only distinguishing feature is how
+         many people it names. -->
+    <div id="feed-canvas" data-mcomponent="MContainer" style="width:406px;">
+        <div data-mcomponent="MContainer" style="height:300px; width:406px;">
+            <a href="/zahid.iubat"><span>Zahid IUBAT</span></a>
+            <div data-mcomponent="Image" style="height:240px; width:406px; background:#333;"></div>
+        </div>
+        <div data-mcomponent="MContainer" style="height:300px; width:406px;">
+            <a href="/another.person"><span>Another Person</span></a>
+            <div data-mcomponent="Image" style="height:240px; width:406px; background:#333;"></div>
+        </div>
+
+        <div id="story-ad" data-mcomponent="MContainer" style="height:792px; width:406px;">
+            <div data-mcomponent="MContainer" style="height:43px; width:310px;">
+                <a href="/liberate.labs"><span>Liberate Labs</span></a>
+            </div>
+            <div id="story-ad-label" data-mcomponent="TextArea" data-type="text"
+                 style="height:16px; width:304px;">
+                <span class="f5">Ad&#xF039B;&#xF1657;</span>
+            </div>
+            <div data-mcomponent="Image" style="height:640px; width:406px; background:#555;"></div>
+            <div data-mcomponent="Button" style="height:48px;">Book now</div>
+        </div>
+
+        <div id="story-after" data-mcomponent="MContainer" style="height:300px; width:406px;">
+            <a href="/next.person"><span>Next Person</span></a>
+            <div data-mcomponent="Image" style="height:240px; width:406px; background:#333;"></div>
+        </div>
+    </div>
+
     <!-- No label at all: a call to action whose target leaves Facebook. This is the
          shape that made v0.13.0 stop requiring the label. -->
     <div id="ad-outbound" role="article" aria-posinset="11" data-tracking-duration-id="p11">
