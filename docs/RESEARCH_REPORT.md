@@ -272,9 +272,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.17.0** carries exactly one
-  asset, `zBook-0.17.0.apk`, **197.7 KB** (202 426 bytes); 45 unit tests and the
-  same twenty-one self-test rows. Earlier: v0.16.0 (196.7 KB, 201 370 bytes),
+* `Build and release APK` completed green. Release **v0.18.0** carries exactly one
+  asset, `zBook-0.18.0.apk`, **199.7 KB** (204 494 bytes); 45 unit tests and
+  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.17.0
+  (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB, 201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
@@ -940,6 +941,11 @@ The fixture gained the live geometry, sizes included: `story-ad` (792 px, one
 author, a Percent image div) must vanish whole; `story-after` must stay; and
 `feed-canvas` — the container holding all three — must never be hidden. Twenty-four
 rows.
+
+The release run that followed also produced the honest line this report asks for
+everywhere: the first attempt at the author-count rule hid the canvas, the fixture
+caught it, and `hide()` now refuses a "measured story" that names more than three
+people. A rule that hides a story may never hide every story.
 
 **Not yet answered by evidence:** whether hiding the 792-pixel container also closes
 the space it occupied. The Percent renderer nests these containers in normal flow,

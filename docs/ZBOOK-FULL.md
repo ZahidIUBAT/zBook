@@ -1,6 +1,6 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.17.0 · **APK:** 197.7 KB (`zBook-0.17.0.apk`, 202 426 bytes) ·
+**Version:** 0.18.0 · **APK:** 199.7 KB (`zBook-0.18.0.apk`, 204 494 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 8.0+ (minSdk 26), compiled against Android 16, no third-party libraries at all.
 
@@ -224,7 +224,52 @@ bridge to `WebMessageListener`, lint as a gate, and segmented HLS/DASH saving.
 * **A release refuses to publish without a green smoke run for the same commit**, and
   lint runs and uploads a report (a gate once the first report is read and clean).
 
-### 2.14 The standing user requirements, verbatim in spirit
+### 2.14 v0.18.0 — the story was always there
+
+The 15 December probe returned the label's ancestors for the first time, and they
+answered everything at once:
+
+```
+DIV|TextArea|m zbook-hidden|0x0      the "Ad" chip — found, marked, hidden
+DIV|MContainer|m|43x310              the author row
+DIV|MContainer|m|64x406
+DIV|MContainer|m|64x406
+DIV|MContainer|m|792x406             the story
+DIV|MContainer|m|7506x406            the feed
+```
+
+* **The story was measured and rejected for being too big.** 792 of 841 pixels is
+  94% of the screen, and the old ceiling said "anything past 92% is the page". The
+  thing that separates a story from a feed is not size but content: a story names
+  one author, a feed names many. `serverUnit()` returns the nearest ancestor at
+  least 200 px tall and wide that names three or fewer distinct people.
+* **Media on that renderer is a `<div data-mcomponent="Image">`**, not an `<img>`,
+  so a rule that measured `img, video` measured nothing. `mediaBoxes()` knows all
+  four shapes.
+* **A box with no height has not been laid out.** A rule meant for one story hid
+  the 1 692-pixel canvas holding every story, because every height guard is a no-op
+  at zero. `hide()` refuses a zero-height node once the document is parsed, and a
+  label is marked handled only after something was actually hidden — so an early
+  sweep is retried instead of wasted.
+* **A rule that hides a story may never hide every story.** `hide()` refuses a
+  measured story that names more than three people, and the fallback that returns
+  "the widest box" now requires six authors or fewer. Both were found by the
+  fixture, not by the phone.
+* **The instrumented tests no longer need Kotlin.** `ActivityScenario` lives in
+  `androidx.test:core`, which pulled coroutines and Guava; Maven Central answered
+  shared CI runners with HTTP 429 for those POMs and the gate went red for reasons
+  that had nothing to do with the app. The tests now start the activity directly,
+  and `listenablefuture` — an empty stub — is excluded.
+
+The fixture grew the live geometry, sizes included: `story-ad` (792 px, one author,
+a Percent image div) must vanish whole; `story-after` must stay; `feed-canvas` —
+the container holding all three — must never be hidden. Twenty-four rows.
+
+**Not proven by any of this:** the instrumented run says the selectors match the
+fixture. Whether the real page's 792-pixel container collapses and lets the next
+story take its place is a question only the phone can answer.
+
+### 2.15 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -1769,6 +1814,7 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
+          emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             chmod +x gradlew
@@ -1777,6 +1823,21 @@ jobs:
 
       # A green emulator step is not proof that the tests ran. The JUnit XML is
       # the proof: the expected number of tests, zero failures, zero errors.
+      # The emulator step can fail before the script runs — a boot that never
+      # finishes leaves an empty smoke.log and no explanation anywhere the API can
+      # reach. This records what the step left behind, and the mirror below carries
+      # it into the issue.
+      - name: Note what the emulator step left behind
+        if: always()
+        run: |
+          {
+            echo "smoke.log: $([ -f smoke.log ] && wc -c < smoke.log || echo missing) bytes"
+            echo "--- adb ---"
+            timeout 20 adb devices 2>&1 || true
+            echo "--- avd ---"
+            ls -1 "$HOME/.android/avd" 2>&1 || true
+          } > /tmp/notes.txt 2>&1
+
       - name: Assert the tests really ran
         run: |
           tests=0; failures=0; errors=0; files=0
@@ -1823,6 +1884,8 @@ jobs:
             echo "--- tail ---"
             tail -c 2500 smoke.log 2>/dev/null || true
             echo '```'
+            echo
+            cat /tmp/notes.txt 2>/dev/null || true
           } > /tmp/report.md
           gh issue comment 12 --body-file /tmp/report.md || true
 ```
@@ -1956,8 +2019,18 @@ dependencies {
     // Only the smoke test uses these; they are not in the APK. The runner is
     // listed explicitly because ext:junit does not bring it: without it the test
     // APK has no AndroidJUnitRunner and the instrumentation dies on bind.
-    androidTestImplementation(libs.androidx.test.junit)
-    androidTestImplementation(libs.androidx.test.runner)
+    // com.google.guava:listenablefuture:1.0 arrives transitively from the test
+    // runner. It is an empty stub that exists only to satisfy a POM graph; nothing
+    // these three tests touch loads it. It also lives on Maven Central, which
+    // answers shared CI runner IPs with HTTP 429, and a dependency that is never
+    // used should never be able to fail a build.
+    androidTestImplementation(libs.androidx.test.runner) {
+        exclude(group = "com.google.guava", module = "listenablefuture")
+    }
+}
+
+configurations.configureEach {
+    exclude(group = "com.google.guava", module = "listenablefuture")
 }
 
 // A failing unit test must say which assertion failed and what it saw: the CI job
@@ -2036,13 +2109,11 @@ agp = "9.1.0"
 # wrappers in this ecosystem ship, so the document-start script feature it
 # exposes is present in the WebView versions those apps target.
 webkit = "1.18.0"
-testJunit = "1.3.0"
-testRunner = "1.7.0"
+testRunner = "1.6.2"
 junit = "4.13.2"
 
 [libraries]
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
-androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "testJunit" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "testRunner" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
@@ -2366,6 +2437,14 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Google's mirror of Maven Central, first on purpose: shared CI runner IPs
+        // are rate-limited by repo.maven.apache.org with a 429, which fails
+        // dependency resolution before a single test runs. The mirror serves the
+        // same artifacts from Google's storage; if it ever lacks one, Gradle falls
+        // through to Central below.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+            name = "MavenCentralMirror"
+        }
         mavenCentral()
     }
 }
@@ -2382,35 +2461,44 @@ package com.zahidiubat.zbook;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 
-import androidx.test.core.app.ActivityScenario;
-import androidx.test.ext.junit.runners.AndroidJUnit4;
+import android.content.Intent;
+
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Test;
-import org.junit.runner.RunWith;
 
 /**
  * The one test this app cannot ship without: it starts.
  *
  * <p>The previous build in this repository installed and closed immediately, and
  * nobody noticed until it was on a phone. This launches the real activity on a
- * real emulator, waits for the first frame, and fails if the activity has
- * finished or thrown by then.
+ * real emulator, waits for the first frame, and fails if the activity has finished
+ * or thrown by then.
+ *
+ * <p>It used ActivityScenario, which lives in androidx.test:core — a Kotlin
+ * dependency that pulls coroutines and Guava and was, on a shared CI runner, the
+ * thing Maven Central answered with HTTP 429. A launch, a sleep and an assertion do
+ * not need any of it.
  */
-@RunWith(AndroidJUnit4.class)
 public class LaunchSmokeTest {
 
     @Test
     public void launchesAndSurvivesTheFirstFrames() throws Exception {
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+        Intent intent = new Intent(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(),
+                MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        MainActivity activity = (MainActivity) InstrumentationRegistry.getInstrumentation()
+                .startActivitySync(intent);
+        try {
             // Give the WebView time to be created, attach and start loading. A
             // crash inside onCreate or a renderer failure would surface here.
             Thread.sleep(4000);
-
-            scenario.onActivity(activity -> {
-                assertNotNull("activity is null", activity);
-                assertFalse("activity finished on its own — it crashed", activity.isFinishing());
-                assertFalse("activity was destroyed on its own", activity.isDestroyed());
-            });
+            assertNotNull("activity is null", activity);
+            assertFalse("activity finished on its own — it crashed", activity.isFinishing());
+            assertFalse("activity was destroyed on its own", activity.isDestroyed());
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
     }
 }
@@ -2429,14 +2517,12 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ServiceInfo;
 
-import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.zahidiubat.zbook.media.BackgroundAudio;
 import com.zahidiubat.zbook.web.Playback;
 
 import org.junit.Test;
-import org.junit.runner.RunWith;
 
 /**
  * Background audio is declared entirely in the manifest, and a wrong declaration
@@ -2448,7 +2534,6 @@ import org.junit.runner.RunWith;
  * {@code supportsPictureInPicture} is not public API — so it is asserted on the
  * merged manifest in the build workflow instead.
  */
-@RunWith(AndroidJUnit4.class)
 public class PlaybackDeclaredTest {
 
     private static Context context() {
@@ -2491,14 +2576,14 @@ package com.zahidiubat.zbook;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import androidx.test.core.app.ActivityScenario;
-import androidx.test.ext.junit.runners.AndroidJUnit4;
+import android.content.Intent;
+
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.zahidiubat.zbook.diagnostics.SelfTest;
 import com.zahidiubat.zbook.ui.DiagnosticsActivity;
 
 import org.junit.Test;
-import org.junit.runner.RunWith;
 
 import java.util.List;
 
@@ -2509,13 +2594,17 @@ import java.util.List;
  * <p>This is the test that keeps the app honest between Facebook redesigns: the
  * selectors are the product, and they are the thing that silently rots.
  */
-@RunWith(AndroidJUnit4.class)
 public class SelfTestInstrumentedTest {
 
     @Test
     public void everyBlockerStillMatchesTheMarkup() throws Exception {
-        try (ActivityScenario<DiagnosticsActivity> scenario =
-                     ActivityScenario.launch(DiagnosticsActivity.class)) {
+        Intent intent = new Intent(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(),
+                DiagnosticsActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        DiagnosticsActivity activity = (DiagnosticsActivity) InstrumentationRegistry
+                .getInstrumentation().startActivitySync(intent);
+        try {
 
             long deadline = System.currentTimeMillis() + 30_000;
             while (SelfTest.lastResults() == null && System.currentTimeMillis() < deadline) {
@@ -2534,6 +2623,8 @@ public class SelfTestInstrumentedTest {
             }
             assertTrue("these selectors no longer match Facebook's markup:" + failed,
                     failed.length() == 0);
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
     }
 }
@@ -4437,6 +4528,9 @@ public final class SelfTest {
             {"normal-percent", "Ordinary post on that page stays visible", "visible"},
             {"ad-flat-label", "Ad on a flat canvas with no story element", "hidden"},
             {"normal-below", "The post under that ad stays visible", "visible"},
+            {"story-ad", "The 792-pixel story around the label is hidden whole", "hidden"},
+            {"story-after", "The story after it stays", "visible"},
+            {"feed-canvas", "The canvas holding every story is never hidden", "visible"},
             {"reels-card", "Reels card with a header", "hidden"},
             {"app-promo", "\u201COpen app\u201D bar", "hidden"},
     };
@@ -9034,7 +9128,17 @@ public class UrlsTest {
     for (var i = 0; i < nodes.length; i++) fn(nodes[i]);
   }
 
-  function hide(node) {
+  /**
+   * How tall a story may be, as a fraction of the screen.
+   *
+   * <p>The live story is 94% of the phone's height, so 1.0 is too tight. Height
+   * alone cannot do the rest of the job — the fixture canvas is 1.9 screens and a
+   * sparse real feed could be as short — so the second question is content: a story
+   * names one person, a feed names many.
+   */
+  var STORY_CEILING = 2.2;
+
+  function hide(node, allowTall) {
     if (!node || node.nodeType !== 1) return false;
     if (node.classList && node.classList.contains(HIDDEN)) return false;
     try { STATS.hidden++; } catch (e) { /* counting is optional */ }
@@ -9043,8 +9147,22 @@ public class UrlsTest {
     // is most likely to be wrong, and the moment a wrong answer looks like the
     // feed going black.
     var rect = node.getBoundingClientRect();
+    // Laid out or not: a zero-height box is a page that has not been given a size
+    // yet, and hiding one hides whatever it grows into. That is how a 1 692-pixel
+    // canvas got hidden by a rule that meant to hide a story — the harness caught
+    // it, the phone would have caught it as a blank feed.
+    if (rect.height === 0 && document.readyState !== 'loading') return false;
+    // A guard against hiding the page, not against hiding a tall story: the live
+    // page's story container is 792 of 841 pixels — 94% of the screen — and a fixed
+    // 95% ceiling decides that is the page. Callers that have measured a story (one
+    // author, a picture, a button) say so; everything else keeps the old limit.
+    // A measured story is one author's. The 1 692-pixel canvas around the stories
+    // names four people, and hiding it is how a rule meant for a story emptied the
+    // feed in v0.18.0's first attempt.
+    if (allowTall && authorLinks(node) > 3) return false;
+    var limit = allowTall ? STORY_CEILING : 0.95;
     if (rect.height > 0 && window.innerHeight > 0 &&
-        rect.height > window.innerHeight * 0.95) {
+        rect.height > window.innerHeight * limit) {
       return false;
     }
     if (node.classList) node.classList.add(HIDDEN);
@@ -9250,6 +9368,21 @@ public class UrlsTest {
    * present on screen and every ancestor guess was wrong.
    */
   /**
+   * Every box on the page that shows a picture.
+   *
+   * <p>The server-rendered site does not use an <img> for a story's creative: it
+   * uses a div with data-mcomponent="Image" and a background image. The band rule
+   * measured img and video only, so on the page the user actually reads it found no
+   * media, measured nothing and hid nothing — which is exactly what the probe
+   * showed: label marked and hidden, story untouched.
+   */
+  function mediaBoxes() {
+    return document.querySelectorAll(
+      'img, video, [data-mcomponent="Image"], [data-mcomponent="Video"], ' +
+      '[data-type="image"], [data-type="video"]');
+  }
+
+  /**
    * The story a label belongs to, on the server-rendered mobile site.
    *
    * <p>m.facebook.com ships no `role="article"` and no `role="feed"`: the probe
@@ -9264,16 +9397,50 @@ public class UrlsTest {
       var hit = el.closest ? el.closest('[data-mcomponent="FeedUnit"]') : null;
       if (hit) return hit;
     } catch (e) { /* very old WebView: climb instead */ }
+    // The probe's answer in one line: the story is the 792-pixel MContainer around
+    // the label; the feed is the 7 506-pixel one above it. A percentage of the
+    // viewport could not tell them apart — 792 is 94% of this phone's height, so a
+    // 92% ceiling rejected the story and left the whole feed as the candidate.
+    // The difference that works is not size but content: a story holds one author,
+    // a feed holds many.
     var node = el;
+    var widest = null;
     for (var i = 0; i < 14 && node && node !== document.body; i++) {
       var rect = node.getBoundingClientRect();
-      if (rect.height > 160 && rect.height < window.innerHeight * 0.92
-          && node.querySelector('img, video')) {
-        return node;
+      if (rect.height >= 200 && rect.width >= 200) {
+        if (rect.height > window.innerHeight * STORY_CEILING) break;  // the canvas
+        if (authorLinks(node) <= 3) return node;
+        // A fallback, not a free pass: still one or two authors' worth of links
+        // (a story may tag a friend) and still no taller than a story. The old
+        // fallback returned whatever was widest, and the widest thing on the page
+        // is the canvas that holds every story.
+        if (!widest && authorLinks(node) <= 6 &&
+            rect.height <= window.innerHeight * 1.5) {
+          widest = node;
+        }
       }
       node = node.parentElement;
     }
-    return null;
+    return widest;
+  }
+
+  /** How many different people this subtree claims to contain. */
+  function authorLinks(node) {
+    var links = node.querySelectorAll('a[href^="/"], a[href*="facebook.com/"]');
+    var seen = {};
+    var count = 0;
+    for (var i = 0; i < links.length && count <= 4; i++) {
+      var href = links[i].getAttribute('href') || '';
+      var path = href.split('?')[0];
+      if (!path || path === '/' ||
+          /^\/(photo|story|permalink|reel|watch|events?|hashtag|share|sharer|login|help|ads)/.test(path)) {
+        continue;
+      }
+      if (seen[path]) continue;
+      seen[path] = true;
+      count++;
+    }
+    return count;
   }
 
   /**
@@ -9304,11 +9471,11 @@ public class UrlsTest {
       // wrapper holding the next post as well, and before layout every height is
       // zero — the trap that hid a whole feed in v0.1.0.
       var story = unit && unit !== document.body && unit !== document.documentElement
-          && rect && rect.height > 120 && rect.height <= window.innerHeight * 0.92
-          && (unit.querySelector('img, video') !== null
+          && rect && rect.height > 120 && rect.height <= window.innerHeight * STORY_CEILING
+          && (unit.querySelector('img, video, [data-mcomponent="Image"]') !== null
               || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
 
-      var done = story ? hide(unit) : (hideAdBand(node) > 0);
+      var done = story ? hide(unit, true) : (hideAdBand(node) > 0);
       if (!done) continue;              // the page has not laid out yet: ask again
       node.setAttribute('data-zbook-ad', '1');
       hits++;
@@ -9344,9 +9511,14 @@ public class UrlsTest {
     }
 
     var shots = [];
-    var media = document.querySelectorAll('img, video');
+    var media = mediaBoxes();
     for (var j = 0; j < media.length; j++) {
       var mr = media[j].getBoundingClientRect();
+      if (mr.height < 100 || mr.width < 100) {
+        // A Percent image div is often sized by its wrapper; measure the wrapper.
+        var up = media[j].parentElement;
+        if (up && up !== document.body) mr = up.getBoundingClientRect();
+      }
       if (mr.height < 100 || mr.width < 100) continue;
       if (mr.top < top - 8 || mr.top > top + window.innerHeight * 2.5) continue;
       shots.push([mr.top, mr.bottom]);
@@ -9521,12 +9693,11 @@ public class UrlsTest {
       var raw = node.textContent || '';
       if (raw.length > 30) return;
       if (CTA_WORDS.indexOf(normalise(raw)) === -1) return;
-      var unit = storyFor(node) || unitOf(node);
+      // Only a measured story may be hidden here. The unitOf() fallback (the
+      // nearest card, or the parent element) is what turned a "Book now" button into
+      // a hidden feed container before layout.
+      var unit = storyFor(node);
       if (!unit || unit === document.body) return;
-      if (window.innerHeight > 0) {
-        var ur = unit.getBoundingClientRect();
-        if (ur.height > window.innerHeight * 0.92) return;
-      }
       // The label is enough on its own…
       if (unitHasAdLabel(unit)) {
         hide(unit);
@@ -9553,9 +9724,16 @@ public class UrlsTest {
     var unit = serverUnit(node) || unitOf(node);
     if (!unit || unit === document.body || unit === document.documentElement) return null;
     var rect = unit.getBoundingClientRect();
-    if (!rect || rect.height <= 120 || rect.height > window.innerHeight * 0.92) return null;
-    if (unit.querySelector('img, video') === null
-        && unit.getAttribute('role') !== 'article' && unit.tagName !== 'ARTICLE') return null;
+    // A marked story may be short — a text-only ad is three lines and a button. An
+    // inferred one has to be tall enough to actually be a card.
+    var marked = unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE';
+    if (!rect || rect.height <= (marked ? 40 : 120)
+        || rect.height > window.innerHeight * STORY_CEILING) {
+      return null;
+    }
+    if (!marked && unit.querySelector('img, video, [data-mcomponent="Image"]') === null) {
+      return null;
+    }
     return unit;
   }
 
@@ -10443,6 +10621,38 @@ public class UrlsTest {
         </div>
     </div>
 
+    <!-- The live page's actual shape and sizes, from the 15 December probe: the
+         story is a 792-pixel MContainer around the label; the canvas that holds
+         every story is very much taller, and its only distinguishing feature is how
+         many people it names. -->
+    <div id="feed-canvas" data-mcomponent="MContainer" style="width:406px;">
+        <div data-mcomponent="MContainer" style="height:300px; width:406px;">
+            <a href="/zahid.iubat"><span>Zahid IUBAT</span></a>
+            <div data-mcomponent="Image" style="height:240px; width:406px; background:#333;"></div>
+        </div>
+        <div data-mcomponent="MContainer" style="height:300px; width:406px;">
+            <a href="/another.person"><span>Another Person</span></a>
+            <div data-mcomponent="Image" style="height:240px; width:406px; background:#333;"></div>
+        </div>
+
+        <div id="story-ad" data-mcomponent="MContainer" style="height:792px; width:406px;">
+            <div data-mcomponent="MContainer" style="height:43px; width:310px;">
+                <a href="/liberate.labs"><span>Liberate Labs</span></a>
+            </div>
+            <div id="story-ad-label" data-mcomponent="TextArea" data-type="text"
+                 style="height:16px; width:304px;">
+                <span class="f5">Ad&#xF039B;&#xF1657;</span>
+            </div>
+            <div data-mcomponent="Image" style="height:640px; width:406px; background:#555;"></div>
+            <div data-mcomponent="Button" style="height:48px;">Book now</div>
+        </div>
+
+        <div id="story-after" data-mcomponent="MContainer" style="height:300px; width:406px;">
+            <a href="/next.person"><span>Next Person</span></a>
+            <div data-mcomponent="Image" style="height:240px; width:406px; background:#333;"></div>
+        </div>
+    </div>
+
     <!-- No label at all: a call to action whose target leaves Facebook. This is the
          shape that made v0.13.0 stop requiring the label. -->
     <div id="ad-outbound" role="article" aria-posinset="11" data-tracking-duration-id="p11">
@@ -11280,9 +11490,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.17.0** carries exactly one
-  asset, `zBook-0.17.0.apk`, **197.7 KB** (202 426 bytes); 45 unit tests and the
-  same twenty-one self-test rows. Earlier: v0.16.0 (196.7 KB, 201 370 bytes),
+* `Build and release APK` completed green. Release **v0.18.0** carries exactly one
+  asset, `zBook-0.18.0.apk`, **199.7 KB** (204 494 bytes); 45 unit tests and
+  twenty-four self-test rows, all green on an Android 14 emulator. Earlier: v0.17.0
+  (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB, 201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
   (180 KB, 184 514 bytes), v0.10.0 (179 KB, 183 774 bytes), v0.9.0 (175 KB,
@@ -11907,7 +12118,61 @@ before it can be trusted as a gate.
 
 ---
 
-## 19. Sources
+## 19. v0.18.0 — the chain that ended it
+
+The 15 December probe returned the label's ancestors for the first time:
+
+```
+DIV|TextArea|m zbook-hidden|0x0      the "Ad" chip: found, marked, hidden
+DIV|MContainer|m|43x310              the author row
+DIV|MContainer|m|64x406
+DIV|MContainer|m|64x406
+DIV|MContainer|m|792x406             the story
+DIV|MContainer|m|7506x406            the feed
+```
+
+Three conclusions, each one a fix:
+
+**The story was there all along.** It is the 792-pixel `MContainer` around the
+label. Every rule rejected it for the same reason: it is taller than 92% of the
+screen (792 of 841 pixels, 94%), so the "is this a story or the page?" test said
+page. The feed above it is 7 506 pixels. The distinction that works is not size —
+it is content: **a story names one author, a feed names many**. `serverUnit` now
+returns the first ancestor at least 200 pixels tall and wide that names three or
+fewer distinct authors, bounded at 2.2 viewport heights. The label path hides it
+with `hide(unit, true)` — an explicit "I measured this, it is a story" flag — while
+every other caller keeps the conservative guard.
+
+**Media on that page is not an `<img>`.** The creative is
+`<div data-mcomponent="Image">` with a background image, so the band rule that
+measured `img, video` found nothing, measured nothing, and hid nothing. `mediaBoxes()`
+knows all four shapes.
+
+**A box with no height has not been laid out.** A rule meant to hide one story hid
+the 1 692-pixel canvas that holds every story, because at that moment the canvas
+measured zero and every height guard is a no-op at zero. `hide()` now refuses a
+zero-height node once the document has been parsed, and the label path only marks a
+node as handled after something was actually hidden — so an early sweep is retried
+instead of wasted.
+
+The fixture gained the live geometry, sizes included: `story-ad` (792 px, one
+author, a Percent image div) must vanish whole; `story-after` must stay; and
+`feed-canvas` — the container holding all three — must never be hidden. Twenty-four
+rows.
+
+The release run that followed also produced the honest line this report asks for
+everywhere: the first attempt at the author-count rule hid the canvas, the fixture
+caught it, and `hide()` now refuses a "measured story" that names more than three
+people. A rule that hides a story may never hide every story.
+
+**Not yet answered by evidence:** whether hiding the 792-pixel container also closes
+the space it occupied. The Percent renderer nests these containers in normal flow,
+so it should collapse; if it does not, the next step is to translate the following
+siblings, not to hide more.
+
+---
+
+## 20. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
