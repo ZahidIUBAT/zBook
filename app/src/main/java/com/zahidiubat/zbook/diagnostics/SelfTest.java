@@ -301,6 +301,8 @@ public final class SelfTest {
                 + "  if(h!==want){var n=el;for(var k=0;k<7&&n;k++){"
                 + "    var c=(n.getAttribute&&n.getAttribute('class'))||'';"
                 + "    why+=' <'+n.tagName+(n.id?'#'+n.id:'')+(c?'.'+String(c).slice(0,20):'')+'>';"
+                + "    var w=(n.getAttribute&&n.getAttribute('data-zbook-why'))||'';"
+                + "    if(w)why+='{'+w+'}';"
                 + "    if(String(c).indexOf('zbook-hidden')!==-1)break;n=n.parentElement;}}"
                 + "  out.push({title:specs[i].title,pass:h===want,"
                 + "            detail:(h?'hidden':'visible')+' (expected '+(want?'hidden':'visible')+')'+why});"

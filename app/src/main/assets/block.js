@@ -33,6 +33,11 @@
   // ------------------------------------------------------------------ helpers
 
   var HIDDEN = 'zbook-hidden';
+  // Which rule hid a node. Written next to the node it hid, so a report can say
+  // "hidden by hide_sponsored/hideLabelledText" instead of leaving the next fix to
+  // an argument about which rule was probably responsible.
+  var WHY = '';
+  function mark(what) { WHY = what; }
   var style = document.createElement('style');
   style.id = 'zbook-style';
   style.textContent =
@@ -110,6 +115,7 @@
       return false;
     }
     if (node.classList) node.classList.add(HIDDEN);
+    try { node.setAttribute('data-zbook-why', WHY || 'unknown'); } catch (e) { /* older WebView */ }
     node.style.setProperty('display', 'none', 'important');
     report();
     return true;
@@ -480,6 +486,7 @@
       // Zero: the row. On the page the phone actually renders this is the only
       // question worth asking first — see feedRow().
       var row = feedRow(node);
+      mark('row');
       if (row && hide(row, true, { authors: 8 })) {
         STATS.rowHits++;
         node.setAttribute('data-zbook-ad', '1');
@@ -500,6 +507,7 @@
               || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
 
       var target = story ? unit : boundedUnit(node);
+      mark(target ? 'story' : 'band');
       var done = target ? hide(target, true) : (hideAdBand(node) > 0);
       if (!done) {                       // the page has not laid out yet
         missed++;
@@ -580,6 +588,7 @@
 
   /** Hides every box that lies wholly inside a rectangle of the viewport. */
   function hideBand(top, bottom) {
+    mark('band');
     var nodes = document.querySelectorAll(
       '[data-mcomponent], div, img, video, a, span, [role="button"]');
     var count = 0;
@@ -735,6 +744,7 @@
       // has a column around it. Still only with proof: the row must carry an ad label,
       // or this button must leave Facebook.
       var row = feedRow(node);
+      mark('cta-row');
       if (row && (unitHasAdLabel(row) || outboundIn(node, row))
           && hide(row, true, { authors: 8 })) {
         return;
@@ -1212,6 +1222,7 @@
   function runJobs(jobs) {
     for (var i = 0; i < jobs.length; i++) {
       if (!F[jobs[i][0]]) continue;
+      mark(jobs[i][0] + '/' + (jobs[i][1].name || 'rule'));
       try {
         jobs[i][1]();
       } catch (e) {
