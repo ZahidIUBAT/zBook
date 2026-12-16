@@ -108,6 +108,16 @@ public final class MainActivity extends Activity implements Host {
     /** Extra a poll's notification uses to say which page to open. */
     public static final String EXTRA_OPEN_URL = "zbook_open_url";
 
+    /**
+     * Extra the launch smoke test uses to open with an empty page.
+     *
+     * <p>The test asks one question — does the activity survive its first frames — and
+     * answering it by loading Facebook over the network makes the answer depend on the
+     * network and on a renderer that has to start for a real page. An empty start is
+     * the same three lines of code with neither dependency.
+     */
+    public static final String EXTRA_BLANK = "zbook_blank_start";
+
     /** The page in front of the user, kept across a rotation or a theme change. */
     private static final String STATE_URL = "state_url";
     private static final String STATE_SCROLL = "state_scroll";
@@ -116,6 +126,9 @@ public final class MainActivity extends Activity implements Host {
     private boolean scrollRestored;
 
     private Prefs prefs;
+
+    /** True when the launch smoke test opened us with no page at all. */
+    private boolean blankStart;
 
     /** What the last long press offered, so a save can fall back through it. */
     private List<MediaChoices.Choice> lastChoices = Collections.emptyList();
@@ -176,6 +189,8 @@ public final class MainActivity extends Activity implements Host {
         Net.setEnabled(prefs.feature(Feature.NETWORK_BLOCK));
         desktop = prefs.get(Prefs.DESKTOP_MODE, false);
         flagsSnapshot = prefs.allFeatures();
+        blankStart = getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_BLANK, false);
 
         buildUi();
         installWebView(savedInstanceState != null ? savedInstanceState.getString(STATE_URL) : null);
@@ -224,6 +239,7 @@ public final class MainActivity extends Activity implements Host {
         super.onNewIntent(intent);
         if (intent != null) {
             setIntent(intent);
+            blankStart = intent.getBooleanExtra(EXTRA_BLANK, false);
             loadIntent(intent);
         }
     }
@@ -535,7 +551,8 @@ public final class MainActivity extends Activity implements Host {
         web.setDownloadListener((downloadUrl, userAgent, contentDisposition, mimeType, length) ->
                 download(downloadUrl, userAgent, contentDisposition, mimeType, length));
         pageHost.addView(web);
-        web.loadUrl(url != null ? url : (desktop ? HOME_DESKTOP : HOME_MOBILE));
+        web.loadUrl(blankStart ? "about:blank"
+                : url != null ? url : (desktop ? HOME_DESKTOP : HOME_MOBILE));
     }
 
     // ------------------------------------------------------------------ layers

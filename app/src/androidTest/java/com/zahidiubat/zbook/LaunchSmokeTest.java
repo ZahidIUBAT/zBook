@@ -30,6 +30,10 @@ public class LaunchSmokeTest {
                 InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // No Facebook, no network: this test asks whether the activity survives its
+        // first frames, and a page loaded off the internet answers a different
+        // question — one that also leaves a renderer behind for the tests after it.
+        intent.putExtra(MainActivity.EXTRA_BLANK, true);
         MainActivity activity = (MainActivity) InstrumentationRegistry.getInstrumentation()
                 .startActivitySync(intent);
         try {
