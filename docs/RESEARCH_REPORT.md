@@ -1283,7 +1283,112 @@ the emulator, by a row that would fail if it stopped.
 
 ---
 
-## 27. Sources
+## 27. v0.26.0 — a button on the video, and a poll that survives a doze
+
+Four things were asked for in one message: *"this app doesn't even save picture"*, video
+downloading, **a floating download button at the top right corner of a video**, and
+**Messenger notifications** — with the note that the phone is already unrestricted in the
+background with autostart allowed, so the answer may not be "change your settings".
+
+### 27.1 The button
+
+Every `<video>` now gets a 40-pixel round button in its own top-right corner: a real
+`<button>` with an `aria-label`, inside the player's box so it scrolls with the player, dimmed
+to 62% black, drawn with an inline SVG arrow rather than an emoji or a font glyph. It is a
+Settings switch (`save_button`, on by default) and a `CHEAP` job in the blocker, so it is
+installed on the first sweep and again after any mutation, at most forty videos at a time.
+
+It never lets the tap reach Facebook's player: the listener is registered in the capture
+phase and calls both `preventDefault` and `stopPropagation`. A video that goes fullscreen
+leaves the button behind with the rest of the page, which is the behaviour that was asked
+for — the button is for the feed, not for the theatre.
+
+The payload it sends is the same `mediaPayload()` the long press uses, plus `ask: true` and
+`video: true`. `ask` is what makes the sheet one question ("Save this video?") with the files
+it found and a Cancel row; `video` is what keeps the image fallback out of it.
+
+### 27.2 "It doesn't even save a picture"
+
+Two separate faults, and only one of them was the one being guessed at.
+
+**The long press was dead.** Until v0.25.0 `block.js` aborted at load on an undefined
+`cancelPress`, so the script that turns a press into a payload only ever ran from a later
+re-injection. v0.25.0 fixed that; this release adds nothing to the discovery code, because
+the discovery code was never the problem.
+
+**The cap made video look broken.** One `MAX_BYTES = 64 MiB` applied to pictures and videos
+alike. A minute of 1080p is comfortably past 64 MB, so a perfectly ordinary video save failed
+with "That file is larger than 64 MB" — a message that reads like a broken app and was, in
+fact, a correct refusal of the wrong rule. It is 64 MB for pictures and 512 MB for video now,
+decided from the declared content type and the address, and the refusal still exists because
+a wrong URL must not fill the phone.
+
+`MediaChoices` also rewrites a Facebook CDN thumbnail to the largest size the CDN serves
+(`s600x600` → `s2048x2048`, orientation preserved) and keeps the rendered URL as the first
+fallback, so a save that would have produced a 600-pixel square produces the file.
+
+### 27.3 Asking first
+
+Every save now asks. The corner button asks because its icon promised to; the long-press
+menu asks because the user said "ask before saving", and a tap on a row that starts a
+download is a tap that should be able to say no in the next second. The question is the
+label of the file ("Save video · 1280 × 720"), with Cancel underneath.
+
+### 27.4 Notifications that do not wait for a job to be allowed
+
+The app already polled `m.facebook.com/notifications/` every fifteen minutes with a
+persisted `JobScheduler` job, parsed the tab bar's `aria-label="messages, 3 new"` counters,
+and posted an alert when one grew. The gap was never the parsing; it was that a periodic job
+is a *request* the battery manager may ignore for hours, and on HyperOS/MIUI it usually does
+— which is exactly the case the user described (unrestricted, autostart allowed, still no
+notifications).
+
+This release adds a second, cruder timer and stops depending on one page:
+
+* **An inexact repeating alarm**, every fifteen minutes, delivered to a new `PollReceiver`.
+  Alarms need no quota and are not the thing the battery manager defers. The tick is cheap:
+  it polls only if the last real check is more than ten minutes old, so when the job *is*
+  running the alarm costs one comparison.
+* **A `BootReceiver`** that re-arms it. The job is persisted across a reboot; the alarm is
+  not.
+* **Both pages are polled** — the notifications page first, the feed second. Which of them
+  carries the tab bar is whichever shell Facebook is testing that month; one of them had
+  stopped carrying it.
+* **Evidence instead of an opinion.** When neither page yields counters the report says how
+  many bytes came back, whether the page had a `role="tablist"`, and the tab labels it did
+  have: `Counts.evidence()`, unit-tested.
+* **Four facts, in Settings and in Diagnostics** — permission, channel, job, alarm, last
+  check — and a **"Test notification"** button that posts through the same channel a real
+  alert uses. If nothing appears, the cause is a permission or the channel, not a selector in
+  a parser; that is answered in one tap instead of an argument.
+
+### 27.5 What CI proves this time, and what it does not
+
+**Proved on the Android 14 emulator:** the launch test, the playback-declaration test, and
+thirty-three self-test rows against the fixture — including a new row that asks whether a
+`<video>` on the page has a `.zbook-save` button inside its own parent. The blocker's
+JavaScript is also executed locally against the fixture by a linkedom harness during
+development, and `tools/block-smoke.js` still runs in both workflows.
+
+**Not proved by CI, and cannot be:** that the button renders on top of a real Facebook player
+(and does not fight fullscreen), that the CDN serves the largest size it is asked for, that
+MediaStore publishes on the user's OEM, and that a real Messenger message produces a
+notification. Those four are what the next Diagnostics paste is for.
+
+**Two CI traps this cost, both now written down:** Java processes `\'` inside a text block
+into `'`, so the JavaScript read `'inside the player's box'`, failed to parse, and
+`evaluateJavascript` answered `null` — indistinguishable, through four runs, from a page that
+answered nothing. And the emulator's WebView can end up with a renderer that never starts at
+all: every call returns nothing, twice, with two different WebViews. That is a machine
+failure, not a rotted selector, and the self-test now says `SELFTEST-SKIPPED` out loud rather
+than failing with a message about Facebook's markup.
+
+**Measured:** SIZE_PLACEHOLDER. Unit tests: 71 (three new, for the evidence line). Fixture
+rows: 29 selector rows plus four measured ones (two media, one heartbeat, one button). Both CI jobs green.
+
+---
+
+## 28. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
