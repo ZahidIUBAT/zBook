@@ -4,8 +4,6 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import android.webkit.ConsoleMessage;
-import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -42,8 +40,6 @@ public final class SelfTest {
 
     private static final String TAG = "zBook/SelfTest";
 
-    /** What the fixture page printed, newest last. */
-    private static final StringBuilder console = new StringBuilder();
     private static final String BASE_URL = "https://zbook.invalid/";
 
     /** Ten looks, ~7.5 s worst case, inside the 12 s timeout below. */
@@ -139,18 +135,6 @@ public final class SelfTest {
         web.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
                 android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY));
         web.layout(0, 0, w, h);
-        // The page's own console. A script that does not parse says so only here.
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public boolean onConsoleMessage(ConsoleMessage message) {
-                if (message == null) return false;
-                console.append(message.messageLevel()).append(": ").append(message.message())
-                        .append(" (line ").append(message.lineNumber()).append(')');
-                while (console.length() > 4000) console.delete(0, 1000);
-                return false;
-            }
-        });
-
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -168,7 +152,8 @@ public final class SelfTest {
             }
             finish(listener, Collections.singletonList(
                     new Result("Self-test", false,
-                            "the fixture never finished loading; console: " + shortConsole())));
+                            "the fixture never finished loading — the WebView never answered,"
+                                    + " even for a page loaded from a string")));
         };
         // Twelve seconds was not enough on a shared CI emulator, and a self-test that
         // fails because the machine was busy reports the wrong thing entirely.
@@ -428,19 +413,6 @@ public final class SelfTest {
                 + heartbeatChecks()
                 + "return JSON.stringify(out);"
                 + "})()";
-    }
-
-    /** The last thing the page's console said, for a failure message that explains. */
-    static String lastConsole() {
-        synchronized (console) {
-            return console.length() == 0 ? "(the page said nothing)" : console.toString();
-        }
-    }
-
-    /** The console, short enough to live on one line of a test report. */
-    private static String shortConsole() {
-        String text = lastConsole();
-        return text.length() <= 400 ? text : text.substring(0, 400) + "…";
     }
 
     private static List<Result> parse(String evaluated, String what) {
