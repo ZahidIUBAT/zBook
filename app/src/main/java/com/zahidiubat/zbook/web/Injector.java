@@ -42,7 +42,17 @@ public final class Injector {
                     "https://*.facebook.com",
                     "https://messenger.com",
                     "https://*.messenger.com")));
-    private static final String PREFIX = "window.zbook = {flags:";
+    /**
+     * The object the script reads its settings from.
+     *
+     * <p>It is filled in place — {@code window.zbook = window.zbook || {}} and then one
+     * assignment per setting — rather than replaced. Replacing it on every injection
+     * (this runs each time a page becomes visible) threw away everything the script had
+     * put there, {@code stats} first: the Diagnostics report of 16 December said
+     * {@code stats: null} on a page whose script had demonstrably hidden posts.
+     */
+    private static final String PREFIX =
+            "window.zbook=window.zbook||{};window.zbook.flags=";
     private static String script;
 
     private Injector() {
@@ -149,8 +159,9 @@ public final class Injector {
         }
         list.append(']');
 
-        return PREFIX + json + ",hiddenAtStart:" + hiddenAtStart
-                + ",amoled:" + amoled + ",profiles:" + list + "};\n" + script(context);
+        return PREFIX + json + ";window.zbook.hiddenAtStart=" + hiddenAtStart
+                + ";window.zbook.amoled=" + amoled + ";window.zbook.profiles=" + list
+                + ";\n" + script(context);
     }
 
     /** JSON string quoting for the one value that comes from the user. */

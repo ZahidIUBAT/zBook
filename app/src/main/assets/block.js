@@ -26,8 +26,23 @@
     return;
   }
   window.__zbookInstalled = true;
+  // A heartbeat, on `window` rather than on `window.zbook`, because the app replaces
+  // `window.zbook` on every page it makes visible (the injected source starts with
+  // `window.zbook = {flags:…}`). The Diagnostics report of 16 December said
+  // `installed: true, stats: null, hiddenNodes: 0` — a script that had started and
+  // then stood still — and nothing in the report could say where it stopped.
+  window.__zbookAlive = 'loaded';
+  window.__zbookSweeps = 0;
+  try {
+    window.addEventListener('error', function (event) {
+      var where = event && event.lineno ? '(' + event.lineno + ')' : '';
+      window.__zbookAlive = 'error: ' + ((event && event.message) || 'unknown') + where;
+      window.__zbookError = String((event && event.message) || 'unknown') + where;
+    });
+  } catch (e) { /* no handler: the heartbeat still reports what ran */ }
   window.zbook = window.zbook || Z;
-  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0, rowHits: 0, sweeps: 0 };
+  Z.stats = window.zbook.stats = window.__zbookStats =
+      { hidden: 0, labelHits: 0, bandHits: 0, rowHits: 0, sweeps: 0 };
   var STATS = Z.stats;
 
   // ------------------------------------------------------------------ helpers
@@ -45,24 +60,38 @@
     'html.zbook-zoom *{-webkit-user-select:text;}\n';
   (document.head || ROOT).appendChild(style);
 
-  // AMOLED: the WebView's algorithmic darkening handles the page's colours; this
-  // makes the surfaces behind them genuinely black, which is the entire point of
-  // the setting on an OLED panel.
-  if (Z.amoled === true) {
-    var dark = document.createElement('style');
-    dark.id = 'zbook-dark';
-    dark.textContent =
-      'html,body{background-color:#000 !important;}\n' +
-      '[role="feed"],[role="main"],main,header,[role="banner"],[role="article"]' +
-      '{background-color:#000 !important;}\n' +
-      // Cards painted inline rather than by a class: the pale band that was left
-      // between posts after darkening. Near-black, not black, so a card still
-      // reads as a card.
-      '[style*="background-color: rgb(255, 255, 255)"],' +
-      '[style*="background: rgb(255, 255, 255)"],' +
-      '[style*="background-color:#fff"],[style*="background:#fff"]' +
-      '{background-color:#0c0c0c !important;}';
-    (document.head || ROOT).appendChild(dark);
+  // AMOLED: the WebView's algorithmic darkening handles the page's colours; this makes
+  // the surfaces behind them genuinely black, which is the entire point of the setting
+  // on an OLED panel.
+  //
+  // The rules live under a class on <html> that is switched on by every sweep, instead
+  // of being written once at load behind `if (Z.amoled === true)`. That `if` is why the
+  // 16 December screenshot could say "no proper AMOLED black" with the switch on: the
+  // script had read the setting when the page loaded, and turning it on afterwards
+  // changed nothing until a reload.
+  var dark = document.createElement('style');
+  dark.id = 'zbook-dark';
+  var A = 'html.zbook-amoled';
+  dark.textContent =
+    A + ',' + A + ' body{background-color:#000 !important;}\n' +
+    A + ' [role="feed"],' + A + ' [role="main"],' + A + ' main,' + A + ' header,' +
+    A + ' [role="banner"],' + A + ' [role="article"],' + A + ' [data-mcomponent="MContainer"]' +
+    '{background-color:#000 !important;}\n' +
+    // Cards painted inline rather than by a class: the pale band that was left between
+    // posts. Near-black, not black, so a card still reads as a card.
+    A + ' [style*="background-color: rgb(255, 255, 255)"],' +
+    A + ' [style*="background: rgb(255, 255, 255)"],' +
+    A + ' [style*="background-color:#fff"],' + A + ' [style*="background:#fff"],' +
+    A + ' [style*="background-color: rgb(240, 242, 245)"],' +
+    A + ' [style*="background: rgb(240, 242, 245)"]' +
+    '{background-color:#0c0c0c !important;}';
+  (document.head || ROOT).appendChild(dark);
+
+  /** Switch the AMOLED class on or off, from the setting as it is right now. */
+  function syncAmoled() {
+    try {
+      ROOT.classList.toggle('zbook-amoled', amoledOn());
+    } catch (e) { /* no classList: the JS blackout below still runs */ }
   }
 
   function each(root, selector, fn) {
@@ -270,11 +299,14 @@
   }
 
   function hideProfileUnits() {
-    if (!PROFILES.length) return;
+    // Live, like the switches: a profile silenced a moment ago must not wait for a
+    // reload to disappear from the page on screen.
+    var silenced = profilesNow();
+    if (!silenced || !silenced.length) return;
     each(document, 'a[href]', function (anchor) {
       var href = anchor.getAttribute('href') || '';
-      for (var i = 0; i < PROFILES.length; i++) {
-        if (pathMatches(href, PROFILES[i])) {
+      for (var i = 0; i < silenced.length; i++) {
+        if (pathMatches(href, silenced[i])) {
           hideUnitOf(anchor);
           return;
         }
@@ -639,12 +671,17 @@
   // class rule reaches. This walks the page and repaints exactly those, a batch at
   // a time so a 4 GB phone never stalls on it.
   var PALE = ['rgb(255, 255, 255)', 'rgb(240, 242, 245)', 'rgb(242, 242, 242)',
-    'rgb(250, 250, 250)', 'rgba(255, 255, 255, 1)'];
+    'rgb(250, 250, 250)', 'rgba(255, 255, 255, 1)', 'rgb(242, 243, 244)',
+    'rgb(245, 246, 247)', 'rgb(241, 242, 244)', 'rgb(246, 247, 248)',
+    'rgb(255, 255, 254)', 'rgb(244, 244, 244)', 'rgb(249, 249, 249)'];
   var blackoutCursor = 0;
-  var BLACKOUT_BATCH = 200;
+  // 200 per pass left a pale band at the bottom of a long feed for several seconds
+  // after a scroll, which is what "a white bar after each post" is. Twice the batch,
+  // and a pass on every sweep rather than only on the text cadence.
+  var BLACKOUT_BATCH = 400;
 
   function blackoutPass() {
-    if (Z.amoled !== true) return;
+    if (!amoledOn()) return;
     var nodes = document.querySelectorAll(
       'div, section, article, main, header, aside, ul, li, [role="feed"], [role="main"]');
     var limit = Math.min(nodes.length, blackoutCursor + BLACKOUT_BATCH);
@@ -1186,6 +1223,12 @@
   }
 
   function sweep() {
+    // A sweep requested while the page was not being painted never runs its animation
+    // frame, and `pending` then stays true for the life of the document — every later
+    // sweep returns on the first line. That is a whole feed left alone by one unlucky
+    // moment, and it fits the 16 December report exactly: `installed: true,
+    // hiddenNodes: 0` on a page with a labelled ad in the middle of it.
+    if (pending && Date.now() - lastRun > 1500) pending = false;
     if (pending) return;
     if (Date.now() - lastRun < MIN_GAP) return;
     lastRun = Date.now();
@@ -1193,14 +1236,20 @@
     var run = function () {
       pending = false;
       try { if (STATS) STATS.sweeps++; } catch (e) { /* counting is optional */ }
+      try { window.__zbookSweeps = STATS ? STATS.sweeps : 0; } catch (e) { /* ignore */ }
+      try { window.__zbookAlive = 'swept ' + (STATS ? STATS.sweeps : 0); } catch (e) { /* ignore */ }
       runJobs(CHEAP);
       // Document-wide text scans are the expensive half on a slow phone: every
       // span and div on the page, normalised. Twice a second is faster than the
       // eye; four times a second bought nothing but heat.
+      // The blackout runs on every sweep, not on the text cadence: a pale band at the
+      // bottom of the feed that takes a second to go black reads as "the black theme
+      // does not work", which is what the 16 December screenshot said.
+      syncAmoled();
+      try { blackoutPass(); } catch (e) { /* one pass failing must not stop the rest */ }
       if (Date.now() - lastText >= TEXT_GAP) {
         lastText = Date.now();
         hideProfileUnits();
-        blackoutPass();
         runJobs(TEXT);
       }
     };
@@ -1233,7 +1282,7 @@
 
   function runJobs(jobs) {
     for (var i = 0; i < jobs.length; i++) {
-      if (!F[jobs[i][0]]) continue;
+      if (!live(jobs[i][0])) continue;
       mark(jobs[i][0] + '/' + (jobs[i][1].name || 'rule'));
       try {
         jobs[i][1]();
@@ -1630,7 +1679,8 @@
   function start() {
     if (running) return;
     running = true;
-    if (F.strip_trackers) {
+    try { window.__zbookAlive = 'started'; } catch (e) { /* ignore */ }
+    if (live('strip_trackers')) {
       try { installLinkHygiene(); } catch (e) { /* ignore */ }
     }
     try {
@@ -1672,7 +1722,16 @@
 
     // Coming back to a page that changed while it was hidden: one sweep, now.
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) sweep();
+      if (!document.hidden) {
+        pending = false;      // a frame that was never painted is not a running sweep
+        sweep();
+      }
+    });
+    // Restored from the back/forward cache, or revealed after a long pause. Nothing
+    // mutates a page that was not being drawn, so ask again.
+    window.addEventListener('pageshow', function () {
+      pending = false;
+      scheduleSweep();
     });
 
     sweep();
@@ -1684,9 +1743,25 @@
   // exact "hide before layout" defect the project wrote down as a lesson in v0.1.0
   // and then reintroduced. A zero-height rectangle is not evidence that a node is
   // safe to hide.
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', start, { once: true });
-  } else {
+  //
+  // It also used to be one decision made once: if `readyState` was 'loading', wait for
+  // `DOMContentLoaded` — and if that event had already fired for this document (a
+  // restored page, a second injection into a parsed document), wait forever. A script
+  // installed and standing still is exactly `installed: true, hiddenNodes: 0`. So the
+  // entry point is a guard that can be called as often as anything likes to call it.
+  function boot() {
+    if (running) return;
+    if (document.readyState === 'loading') return;
+    try { window.__zbookAlive = 'booting'; } catch (e) { /* ignore */ }
     start();
   }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  }
+  window.addEventListener('load', boot);
+  window.addEventListener('pageshow', boot);
+  // Cheap (one boolean) and it is the difference between a dead script and a live one.
+  setInterval(boot, 2000);
+  boot();
 })();

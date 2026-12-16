@@ -125,7 +125,14 @@ public final class PageProbe {
             + "feedChildren:(function(){var f=document.querySelector('[role=\"feed\"]');"
             + "return f?f.children.length:0;})(),"
             + "adLike:document.querySelectorAll('[aria-label=\"Ad\"],[data-ad-rendering-role]').length,"
-            + "stats:(window.zbook&&window.zbook.stats)||null,"
+            + "stats:window.__zbookStats||(window.zbook&&window.zbook.stats)||null,"
+            // The heartbeat. "installed" only says the script started; these three say
+            // whether it ever ran a sweep, and what killed it if it did not.
+            + "alive:window.__zbookAlive||null,"
+            + "sweeps:window.__zbookSweeps===undefined?null:window.__zbookSweeps,"
+            + "error:window.__zbookError||null,"
+            + "amoled:!!(document.documentElement&&document.documentElement.classList"
+            + "&&document.documentElement.classList.contains('zbook-amoled')),"
             + "chain:(function(){var n=document.querySelector('[data-zbook-ad=\"1\"]');var o=[];"
             + "for(var i=0;n&&i<6;i++){var r=n.getBoundingClientRect();"
             + "o.push(n.tagName+'|'+(n.getAttribute('data-mcomponent')||'')+'|'"

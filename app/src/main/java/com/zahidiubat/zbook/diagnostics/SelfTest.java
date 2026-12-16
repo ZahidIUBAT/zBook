@@ -270,6 +270,24 @@ public final class SelfTest {
                 """;
     }
 
+    /**
+     * Did the script actually run?
+     *
+     * <p>The 16 December report was `installed: true, hiddenNodes: 0` — a blocker that
+     * loaded and then stood still, which no fixture row can catch because a row only
+     * says what one rule did with one shape. This says the sweep happened at all, and
+     * names the error when it did not.
+     */
+    private static String heartbeatChecks() {
+        return """
+                var sweeps=window.__zbookSweeps;
+                out.push({title:'The blocker swept the page, not just loaded',
+                          pass:typeof sweeps==='number'&&sweeps>0,
+                          detail:'sweeps='+sweeps+' alive='+(window.__zbookAlive||'?')
+                            +(window.__zbookError?' error='+window.__zbookError:'')});
+                """;
+    }
+
     private static String checkScript() {
         StringBuilder ids = new StringBuilder("[");
         for (int i = 0; i < EXPECTATIONS.length; i++) {
@@ -312,6 +330,7 @@ public final class SelfTest {
                 // be escaped to live in a Java literal is a chance to break the
                 // build — which is exactly what happened once.
                 + mediaChecks()
+                + heartbeatChecks()
                 + "return JSON.stringify(out);"
                 + "})()";
     }
