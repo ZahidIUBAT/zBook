@@ -213,18 +213,22 @@ public final class SelfTest {
         try {
             web.evaluateJavascript(checkScript(), value -> {
                 final List<Result> results = new ArrayList<>(parse(value, "the selectors"));
-                try {
-                    web.evaluateJavascript(saveButtonScript(),
-                            extra -> {
-                                results.addAll(parse(extra, "the download button"));
-                                callback.got(results);
-                            });
-                } catch (RuntimeException error) {
-                    Log.w(TAG, "the download-button check could not run", error);
-                    results.add(new Result("The download-button check", false,
-                            "could not run: " + error));
-                    callback.got(results);
-                }
+                // Posted rather than called here: a script evaluated from inside
+                // another one's callback is one more thing that can go wrong for no
+                // reason, and this call has nothing to do with the one before it.
+                web.post(() -> {
+                    try {
+                        web.evaluateJavascript(saveButtonScript(), extra -> {
+                            results.addAll(parse(extra, "the download button"));
+                            callback.got(results);
+                        });
+                    } catch (RuntimeException error) {
+                        Log.w(TAG, "the download-button check could not run", error);
+                        results.add(new Result("The download-button check", false,
+                                "could not run: " + error));
+                        callback.got(results);
+                    }
+                });
             });
         } catch (RuntimeException error) {
             Log.w(TAG, "evaluateJavascript failed", error);
@@ -303,17 +307,18 @@ public final class SelfTest {
      * the fixture has. A count is enough: no button means the click never had a target.
      */
     private static String saveButtonChecks() {
-        return """
-                var videos=document.querySelectorAll('video');
-                var buttons=document.querySelectorAll('.zbook-save');
-                var inCorner=videos.length>0&&buttons.length>0
-                  && videos[0].parentElement
-                  && videos[0].parentElement.querySelector('.zbook-save')!==null;
-                out.push({title:'A video gets a download button in its corner',
-                          pass:videos.length>0&&buttons.length>0&&inCorner,
-                          detail:videos.length+' video(s), '+buttons.length+' button(s), '
-                            +(inCorner?'inside the player\'s box':'not attached to the player')});
-                """;
+        // Plain literals, and no apostrophe: a text block turns \' into ', so the
+        // JavaScript read 'inside the player's box' and the whole script failed to
+        // parse. evaluateJavascript answers null for that, which is indistinguishable
+        // from "the page answered nothing" — three CI runs of guessing.
+        return "var videos=document.querySelectorAll('video');"
+                + "var buttons=document.querySelectorAll('.zbook-save');"
+                + "var inCorner=videos.length>0&&buttons.length>0&&videos[0].parentElement"
+                + "  &&videos[0].parentElement.querySelector('.zbook-save')!==null;"
+                + "out.push({title:'A video gets a download button in its corner',"
+                + "  pass:videos.length>0&&buttons.length>0&&inCorner,"
+                + "  detail:videos.length+' video(s), '+buttons.length+' button(s), '"
+                + "    +(inCorner?'inside the box':'not attached to the player')});";
     }
 
     /**
