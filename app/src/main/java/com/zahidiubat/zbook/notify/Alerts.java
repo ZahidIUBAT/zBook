@@ -33,6 +33,21 @@ public final class Alerts {
         manager.createNotificationChannel(channel);
     }
 
+    /**
+     * The channel's own state: {@code "on"}, {@code "blocked"} or {@code "not created yet"}.
+     *
+     * <p>The third thing that eats an alert silently. A granted permission, a scheduled
+     * job and a correct counter still produce nothing when the user muted the channel
+     * in Android's settings — so the app says so instead of pretending it delivered.
+     */
+    public static String channelState(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return "unknown";
+        NotificationChannel channel = manager.getNotificationChannel(CHANNEL_ID);
+        if (channel == null) return "not created yet";
+        return channel.getImportance() == NotificationManager.IMPORTANCE_NONE ? "blocked" : "on";
+    }
+
     public static void post(Context context, Counts.Kind kind, int count) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;

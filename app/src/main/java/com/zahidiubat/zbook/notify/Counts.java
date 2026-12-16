@@ -116,6 +116,46 @@ public final class Counts {
         return present;
     }
 
+    /**
+     * What the page carried, in one line.
+     *
+     * <p>Written for the case that matters: a poll found no counters, and the question
+     * is whether Facebook moved them or never rendered them. "None" is not an answer a
+     * person can act on; "4 tabs present, labels: messages, 3 new | home | …" is.
+     */
+    public static String evidence(String html) {
+        if (html == null || html.isEmpty()) return "an empty page";
+        String text = html.replaceAll(BIDI, "");
+        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+        Matcher labels = Pattern.compile("aria-label=\"([^\"]{1,64})\"",
+                Pattern.CASE_INSENSITIVE).matcher(text);
+        while (labels.find() && seen.size() < 4) {
+            String label = labels.group(1).trim();
+            String lower = label.toLowerCase(java.util.Locale.ROOT);
+            if (!(lower.contains("messages") || lower.contains("notifications")
+                    || lower.contains("friends") || lower.contains("home")
+                    || lower.contains("menu") || lower.contains("new"))) {
+                continue;
+            }
+            seen.add(label);
+        }
+        StringBuilder out = new StringBuilder();
+        out.append(text.length()).append(" bytes");
+        out.append(", tablist ").append(text.contains("role=\"tablist\"") ? "yes" : "no");
+        out.append(", labels: ");
+        if (seen.isEmpty()) {
+            out.append("none");
+        } else {
+            boolean first = true;
+            for (String label : seen) {
+                if (!first) out.append(" | ");
+                first = false;
+                out.append(label);
+            }
+        }
+        return out.toString();
+    }
+
     /** True when the page is the mobile site's shell rather than a login/error page. */
     public static boolean looksLikeMobileSite(String html) {
         if (html == null || html.isEmpty()) return false;

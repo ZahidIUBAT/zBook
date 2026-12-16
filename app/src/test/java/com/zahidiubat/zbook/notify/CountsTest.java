@@ -131,4 +131,34 @@ public class CountsTest {
         map.put(Counts.Kind.FRIENDS, friends);
         return map;
     }
+
+    @Test
+    public void evidenceNamesTheLabelsAParserCouldNotUse() {
+        String html = "<div role=\"tablist\">"
+                + "<div role=\"tab\" aria-label=\"messages, 3 new\">Messages</div>"
+                + "<div role=\"tab\" aria-label=\"notifications\">Alerts</div>"
+                + "<div role=\"tab\" aria-label=\"menu\">Menu</div></div>";
+        String evidence = Counts.evidence(html);
+        assertTrue("should say the page is a shell: " + evidence, evidence.contains("tablist yes"));
+        assertTrue("should quote the counters it saw: " + evidence,
+                evidence.contains("messages, 3 new"));
+        assertTrue("should quote the tabs without counters: " + evidence,
+                evidence.contains("notifications"));
+        assertTrue("should count bytes: " + evidence, evidence.contains(" bytes"));
+    }
+
+    @Test
+    public void evidenceOnAnEmptyPageSaysSo() {
+        assertEquals("an empty page", Counts.evidence(""));
+        assertEquals("an empty page", Counts.evidence(null));
+    }
+
+    @Test
+    public void evidenceKeepsTheBidiMarksOut() {
+        String html = "\u200F<div role=\"tablist\">"
+                + "<div role=\"tab\" aria-label=\"messages, 2 new\"></div></div>";
+        String evidence = Counts.evidence(html);
+        assertTrue("a label must not begin with a bidi mark: [" + evidence + "]",
+                evidence.contains("labels: messages, 2 new"));
+    }
 }

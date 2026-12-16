@@ -19,6 +19,7 @@ import com.zahidiubat.zbook.R;
 import com.zahidiubat.zbook.Shell;
 import com.zahidiubat.zbook.data.Feature;
 import com.zahidiubat.zbook.data.Prefs;
+import com.zahidiubat.zbook.notify.Alerts;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.update.Updater;
 
@@ -140,6 +141,7 @@ public final class SettingsActivity extends Activity {
 
         page.addView(Ui.header(this, "Notifications"));
         page.addView(notificationRow());
+        page.addView(notifPanel());
         page.addView(Ui.divider(this));
 
         page.addView(Ui.header(this, getString(R.string.settings_section_calls)));
@@ -324,6 +326,73 @@ public final class SettingsActivity extends Activity {
                     prefs.setFeature(feature, checked);
                     changed = true;
                 });
+    }
+
+    /**
+     * The facts behind "it does not notify me", and two buttons that settle it.
+     *
+     * <p>Four things can swallow an alert and only one of them is this app's fault:
+     * the permission, the channel, the scheduler, and whether a check has happened at
+     * all. Saying which one it is beats a paragraph about battery settings, and a test
+     * notification proves the first three in one tap.
+     */
+    private View notifPanel() {
+        LinearLayout box = Ui.column(this);
+        box.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
+        box.addView(Ui.text(this, notifState(), 12.5f, Ui.TEXT_DIM, false));
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        half.rightMargin = Ui.dp(this, 8);
+        half.topMargin = Ui.dp(this, 12);
+        buttons.addView(Ui.button(this, "Test notification", Ui.ACCENT, () -> {
+            Poll.testAlert(this);
+            Toast.makeText(this, "Posted through the same channel a real alert uses. "
+                    + "Nothing appeared means the permission or the channel, not the page.",
+                    Toast.LENGTH_LONG).show();
+        }), half);
+        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        second.topMargin = Ui.dp(this, 12);
+        buttons.addView(Ui.button(this, "Check now", Ui.TEXT, this::checkNow), second);
+        box.addView(buttons);
+        return box;
+    }
+
+    /** Runs one real poll and reports what it saw, without waiting for the scheduler. */
+    private void checkNow() {
+        Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String summary = Poll.check(this, false).summary();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, summary, Toast.LENGTH_LONG).show();
+                recreate();
+            });
+        }, "zbook-check").start();
+    }
+
+    /** The four states, in one short paragraph. */
+    private String notifState() {
+        StringBuilder state = new StringBuilder();
+        boolean permitted = checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+        state.append("Permission: ").append(permitted ? "granted" : "NOT granted");
+        state.append(" · channel: ").append(Alerts.channelState(this));
+        state.append("\nScheduled: job ").append(Poll.jobScheduled(this) ? "on" : "off")
+                .append(", backup alarm ").append(Poll.alarmScheduled(this) ? "on" : "off");
+        long last = prefs.lastPoll();
+        state.append("\nLast check: ");
+        if (last == 0) {
+            state.append("never");
+        } else {
+            long minutes = Math.max(0, (System.currentTimeMillis() - last) / 60000L);
+            state.append(minutes < 1 ? "just now" : minutes + " min ago");
+        }
+        state.append(". Checks never run while the app is open — the counts are on screen.");
+        return state.toString();
     }
 
     /**

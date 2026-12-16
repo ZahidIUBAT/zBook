@@ -288,6 +288,27 @@ public final class SelfTest {
                 """;
     }
 
+    /**
+     * The one thing on the page a person can see without knowing a gesture.
+     *
+     * <p>The corner button is the whole "video download" feature as far as the user is
+     * concerned, and it is created by JavaScript against a real <video> element — which
+     * the fixture has. A count is enough: no button means the click never had a target.
+     */
+    private static String saveButtonChecks() {
+        return """
+                var videos=document.querySelectorAll('video');
+                var buttons=document.querySelectorAll('.zbook-save');
+                var inCorner=videos.length>0&&buttons.length>0
+                  && videos[0].parentElement
+                  && videos[0].parentElement.querySelector('.zbook-save')!==null;
+                out.push({title:'A video gets a download button in its corner',
+                          pass:videos.length>0&&buttons.length>0&&inCorner,
+                          detail:videos.length+' video(s), '+buttons.length+' button(s), '
+                            +(inCorner?'inside the player\'s box':'not attached to the player')});
+                """;
+    }
+
     private static String checkScript() {
         StringBuilder ids = new StringBuilder("[");
         for (int i = 0; i < EXPECTATIONS.length; i++) {
@@ -331,6 +352,7 @@ public final class SelfTest {
                 // build — which is exactly what happened once.
                 + mediaChecks()
                 + heartbeatChecks()
+                + saveButtonChecks()
                 + "return JSON.stringify(out);"
                 + "})()";
     }

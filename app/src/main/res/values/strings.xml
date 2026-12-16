@@ -48,6 +48,10 @@
     <string name="media_link">Link</string>
     <string name="media_save_image">Save image</string>
     <string name="media_save_video">Save video</string>
+    <string name="media_save_video_question">Save this video?</string>
+    <string name="media_save_image_question">Save this picture?</string>
+    <string name="media_save_confirm">Save to the gallery</string>
+    <string name="media_cancel">Cancel</string>
     <string name="media_video">Video</string>
     <string name="menu_hide_post">Hide this post</string>
     <string name="menu_hide_profile">Hide posts from %1$s</string>

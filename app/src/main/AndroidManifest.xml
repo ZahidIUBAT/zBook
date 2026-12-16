@@ -125,6 +125,23 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- The backup timer. A periodic job is a request the battery manager may
+             ignore for hours; an alarm is not, and this is the path that makes a
+             notification arrive on a phone that suspends jobs. -->
+        <receiver
+            android:name=".notify.PollReceiver"
+            android:exported="false" />
+
+        <!-- Re-arms the alarm after a reboot: the job is persisted, the alarm is not. -->
+        <receiver
+            android:name=".notify.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Audio that keeps playing when zBook is not on screen. -->
         <service
             android:name=".media.BackgroundAudio"

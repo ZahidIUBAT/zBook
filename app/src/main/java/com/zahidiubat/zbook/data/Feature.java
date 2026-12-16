@@ -69,6 +69,12 @@ public enum Feature {
                     + "checked compulsively.",
             false),
 
+    SAVE_BUTTON(Section.FEED, "save_button", "Download button on videos",
+            "A small dimmed button in the top-right corner of every video, for saving it "
+                    + "to the gallery. It asks before saving; a long press still opens the "
+                    + "full menu.",
+            true),
+
     // ---- Privacy ----------------------------------------------------------
     NETWORK_BLOCK(Section.PRIVACY, "net_block", "Block ad and tracker requests",
             "Cancels requests to Facebook's ad pixels and analytics endpoints before they "

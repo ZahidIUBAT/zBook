@@ -42,7 +42,17 @@ import java.util.Locale;
 public final class MediaSaver {
 
     private static final String TAG = "zBook/Save";
-    private static final long MAX_BYTES = 64L * 1024 * 1024;
+    /**
+     * 64 MB for a picture, 512 MB for a video.
+     *
+     * <p>One cap for both is what made "video downloading" look broken: a minute of
+     * 1080p is comfortably past 64 MB, so the save the user asked for failed with
+     * "That file is larger than 64 MB" on a perfectly ordinary video. The cap still
+     * exists — a hostile or wrong URL must not fill the phone — it just knows what it
+     * is downloading.
+     */
+    private static final long MAX_IMAGE_BYTES = 64L * 1024 * 1024;
+    private static final long MAX_VIDEO_BYTES = 512L * 1024 * 1024;
     private static final int MAX_REDIRECTS = 4;
 
     /** Two saves at a time: a tap is a person, and three taps are still a person. */
@@ -223,10 +233,12 @@ public final class MediaSaver {
                 }
                 if (code != 200) throw new IOException("Facebook answered " + code + ".");
 
+                String type = connection.getContentType();
+                long cap = capFor(current.toString(), type);
                 long declared = connection.getContentLengthLong();
-                if (declared > MAX_BYTES) throw new IOException("That file is larger than 64 MB.");
-                return store(context, current.toString(), connection.getContentType(),
-                        connection.getInputStream());
+                if (declared > cap) throw new IOException(tooLarge(cap));
+                return store(context, current.toString(), type,
+                        connection.getInputStream(), cap);
             } finally {
                 connection.disconnect();
             }
@@ -234,7 +246,24 @@ public final class MediaSaver {
         throw new IOException("Too many redirects.");
     }
 
-    private static Saved store(Context context, String url, String contentType, InputStream input)
+    /** The ceiling for this file, decided from the address and the declared type. */
+    private static long capFor(String url, String contentType) {
+        String type = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT);
+        if (type.startsWith("video/")) return MAX_VIDEO_BYTES;
+        String path = url == null ? "" : url.toLowerCase(Locale.ROOT).split("\\?")[0];
+        if (path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".webm")
+                || path.endsWith(".mkv") || path.endsWith(".mov")) {
+            return MAX_VIDEO_BYTES;
+        }
+        return MAX_IMAGE_BYTES;
+    }
+
+    private static String tooLarge(long cap) {
+        return "That file is larger than " + (cap / (1024L * 1024L)) + " MB.";
+    }
+
+    private static Saved store(Context context, String url, String contentType, InputStream input,
+                               long cap)
             throws IOException {
         InputStream buffered = input.markSupported() ? input : new java.io.BufferedInputStream(input);
         String name = MediaName.suggest(url, contentType, System.currentTimeMillis());
@@ -267,7 +296,7 @@ public final class MediaSaver {
                 int read;
                 while ((read = in.read(buffer)) > 0) {
                     total += read;
-                    if (total > MAX_BYTES) throw new IOException("That file is larger than 64 MB.");
+                    if (total > cap) throw new IOException(tooLarge(cap));
                     sink.write(buffer, 0, read);
                 }
             }

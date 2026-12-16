@@ -1161,6 +1161,7 @@ public final class MainActivity extends Activity implements Host {
         String who = null;
         String path = null;
         boolean video = false;
+        boolean ask = false;
         String firstFile = null;
         try {
             JSONObject payload = new JSONObject(json);
@@ -1171,6 +1172,9 @@ public final class MainActivity extends Activity implements Host {
             String profile = payload.optString("profile", "");
             path = profile.trim().isEmpty() ? null : profile.trim();
             video = payload.optBoolean("video", false);
+            // The corner button on a video does not open the long-press menu: it asks
+            // one question, "save this video?", because that is what its icon promised.
+            ask = payload.optBoolean("ask", false);
             JSONArray media = payload.optJSONArray("media");
             for (int i = 0; media != null && i < media.length(); i++) {
                 JSONObject item = media.optJSONObject(i);
@@ -1200,9 +1204,34 @@ public final class MainActivity extends Activity implements Host {
         final String streamUrl = stream;
         final String postLink = link;
         final String profilePath = path;
+        final boolean wasVideo = video;
 
         List<MediaChoices.Choice> choices = MediaChoices.build(raws);
         lastChoices = choices;
+
+        // The button's whole job is to ask before saving, so it opens with the files it
+        // found and one way out — no hide-post rows, no link rows, nothing to read.
+        if (ask) {
+            List<Sheet.Row> askRows = new ArrayList<>();
+            for (MediaChoices.Choice choice : choices) {
+                // Already a question with two answers: saving now is the answer.
+                askRows.add(new Sheet.Row(choice.label, () -> saveChoice(choice)));
+            }
+            if (askRows.isEmpty() && firstFile != null) {
+                String url = firstFile;
+                askRows.add(new Sheet.Row(getString(wasVideo ? R.string.media_save_video
+                        : R.string.media_save_image), () -> saveMedia(url, new String[]{url})));
+            }
+            if (askRows.isEmpty()) {
+                Toast.makeText(this, R.string.media_nothing_found, Toast.LENGTH_LONG).show();
+                return;
+            }
+            askRows.add(new Sheet.Row(getString(R.string.media_cancel), () -> { }));
+            Sheet.show(this, getString(wasVideo ? R.string.media_save_video_question
+                    : R.string.media_save_image_question), askRows);
+            return;
+        }
+
         List<Sheet.Row> rows = new ArrayList<>();
 
         // Saving comes first: it is what the press was for.
@@ -1256,14 +1285,36 @@ public final class MainActivity extends Activity implements Host {
         Sheet.show(this, title, rows);
     }
 
-    /** Saves one choice, with the rest of the menu as fallbacks behind it. */
+    /**
+     * Asks, then saves one choice, with the rest of the menu as fallbacks behind it.
+     *
+     * <p>"Ask before saving" is the user's rule, and it applies to the long-press menu
+     * as much as to the corner button: a tap on a row that downloads a file is a tap
+     * that should be able to say no in the next second.
+     */
     private void saveMedia(MediaChoices.Choice choice) {
+        confirmSave(choice.video ? R.string.media_save_video_question
+                        : R.string.media_save_image_question,
+                choice.label, () -> saveChoice(choice));
+    }
+
+    /** One choice, with the rest of the menu as fallbacks behind it, no question. */
+    private void saveChoice(MediaChoices.Choice choice) {
         List<String> chain = new ArrayList<>();
         chain.add(choice.url);
         for (MediaChoices.Choice other : lastChoices) {
             if (!other.url.equals(choice.url) && other.video == choice.video) chain.add(other.url);
         }
         saveMedia(choice.url, chain.toArray(new String[0]));
+    }
+
+    /** One question, one way back, then the download. */
+    private void confirmSave(int question, String detail, Runnable save) {
+        List<Sheet.Row> rows = new ArrayList<>();
+        rows.add(new Sheet.Row(detail == null ? getString(R.string.media_save_confirm)
+                : detail, save));
+        rows.add(new Sheet.Row(getString(R.string.media_cancel), () -> { }));
+        Sheet.show(this, getString(question), rows);
     }
 
     /** The system share sheet: the post is sometimes the thing worth keeping. */

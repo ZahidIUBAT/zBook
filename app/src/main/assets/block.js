@@ -57,7 +57,18 @@
   style.id = 'zbook-style';
   style.textContent =
     '.' + HIDDEN + '{display:none !important;}\n' +
-    'html.zbook-zoom *{-webkit-user-select:text;}\n';
+    'html.zbook-zoom *{-webkit-user-select:text;}\n' +
+    // The save button. 44 px is the smallest square a finger reliably hits and it
+    // sits in the one corner of a video that never carries Facebook's own controls.
+    '.zbook-save{position:absolute !important;top:10px !important;right:10px !important;' +
+    'width:40px !important;height:40px !important;padding:0 !important;margin:0 !important;' +
+    'border:0 !important;border-radius:20px !important;background:rgba(12,14,16,.62) !important;' +
+    'box-shadow:0 1px 4px rgba(0,0,0,.45) !important;display:flex !important;' +
+    'align-items:center !important;justify-content:center !important;' +
+    'z-index:2147483000 !important;cursor:pointer !important;' +
+    '-webkit-tap-highlight-color:transparent !important;}\n' +
+    '.zbook-save:active{background:rgba(12,14,16,.9) !important;}\n' +
+    '.zbook-save svg{pointer-events:none;}\n';
   (document.head || ROOT).appendChild(style);
 
   // AMOLED: the WebView's algorithmic darkening handles the page's colours; this makes
@@ -1289,6 +1300,7 @@
 
   // Structural lookups: a handful of selectors, no text.
   var CHEAP = [
+    ['save_button', installSaveButtons],
     ['hide_stories', hideStories],
     ['hide_marketplace', hideMarketplace],
     ['hide_watch', hideWatchTab],
@@ -1546,6 +1558,62 @@
   }
 
   var lastUnit = null;
+
+  /**
+   * A download button in the corner of a video.
+   *
+   * <p>A long press is a gesture you have to know about; a video you want to keep is
+   * the one place where the action should be visible. The button is a real <button>
+   * with an aria-label, it is put inside whatever box already holds the player (so
+   * it scrolls with it), that box is made `position:relative` when it is `static`,
+   * and tapping it never reaches Facebook's own player.
+   *
+   * <p>It asks before saving: the payload carries {@code ask:true}, and the app
+   * answers with one question — save or cancel — instead of the long-press menu.
+   */
+  function askToSave(el) {
+    var payload = mediaPayload(el);
+    payload.ask = true;
+    payload.video = true;
+    try {
+      if (window.zbookBridge && window.zbookBridge.mediaCandidates) {
+        window.zbookBridge.mediaCandidates(JSON.stringify(payload));
+      }
+    } catch (e) { /* the bridge is optional; the long press still works */ }
+  }
+
+  function attachSaveButton(video) {
+    var host = video.parentElement;
+    if (!host || !host.appendChild) return;
+    if (host.querySelector && host.querySelector('.zbook-save')) return;
+    var button = document.createElement('button');
+    button.className = 'zbook-save';
+    button.setAttribute('type', 'button');
+    button.setAttribute('aria-label', 'Save this video');
+    button.setAttribute('title', 'Save this video');
+    // A literal, not a value from the page: no URL, no text, nothing to inject.
+    button.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" ' +
+        'stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M12 3v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4 20h16"/></svg>';
+    try {
+      var hostPosition = window.getComputedStyle(host).position;
+      if (!hostPosition || hostPosition === 'static') host.style.position = 'relative';
+    } catch (e) { /* leave the box alone; the button still lands in its corner */ }
+    button.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      askToSave(video);
+    }, true);
+    host.appendChild(button);
+  }
+
+  /** Every video on the page gets one, and a re-render gets it back on the sweep. */
+  function installSaveButtons() {
+    var videos = document.querySelectorAll('video');
+    for (var i = 0; i < videos.length && i < 40; i++) {
+      try { attachSaveButton(videos[i]); } catch (e) { /* one video is not the feature */ }
+    }
+  }
 
   /**
    * What a long press found, as one object: the files, the stream addresses that are

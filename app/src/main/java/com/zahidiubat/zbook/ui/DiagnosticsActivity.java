@@ -111,6 +111,11 @@ public final class DiagnosticsActivity extends Activity {
         notifStatus.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         page.addView(notifStatus);
         page.addView(Ui.button(this, "Check notifications now", Ui.ACCENT, this::checkNotifications));
+        page.addView(Ui.button(this, "Post a test notification", Ui.TEXT, () -> {
+            Poll.testAlert(this);
+            Toast.makeText(this, "Posted. Nothing on screen means the permission or the channel.",
+                    Toast.LENGTH_LONG).show();
+        }));
         // The scheduling facts, not the counters: when the job is missing or the
         // last check is hours old, that is the answer to "why was I not told?".
         page.addView(Ui.text(this, pollingState(), 12.5f, Ui.TEXT_DIM, false));
@@ -300,7 +305,11 @@ public final class DiagnosticsActivity extends Activity {
         Prefs prefs = new Prefs(this);
         StringBuilder state = new StringBuilder();
         state.append("Polling job: ")
-                .append(Poll.jobScheduled(this) ? "scheduled" : "not scheduled");
+                .append(Poll.jobScheduled(this) ? "scheduled" : "not scheduled")
+                .append(" \u00b7 backup alarm: ")
+                .append(Poll.alarmScheduled(this) ? "set" : "not set")
+                .append(" \u00b7 channel: ")
+                .append(com.zahidiubat.zbook.notify.Alerts.channelState(this));
         long last = prefs.lastPoll();
         if (last == 0) {
             state.append("\nLast check: never");

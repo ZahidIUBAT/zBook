@@ -1,10 +1,14 @@
 package com.zahidiubat.zbook.notify;
 
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.util.Log;
 
 import com.zahidiubat.zbook.data.Prefs;
@@ -47,6 +51,11 @@ public final class Poll {
     private static final String HOME = "https://m.facebook.com/";
     private static final String NOTIFICATIONS_PAGE = HOME + "notifications/";
     private static final int JOB_ID = 4301;
+    private static final int ALARM_ID = 4302;
+    /** How often the alarm asks for a check. Same 15 minutes the job asks for. */
+    private static final long ALARM_PERIOD = 15 * 60 * 1000L;
+    /** A tick only polls when the last real check is at least this old. */
+    public static final String ACTION_TICK = "com.zahidiubat.zbook.notify.TICK";
     private static final String STORE = "zbook_notif";
     private static final int MAX_REDIRECTS = 4;
     /** A catch-up check runs if the job has not managed one in this long. */
@@ -96,17 +105,87 @@ public final class Poll {
             scheduler.cancel(JOB_ID);
             return;
         }
-        if (scheduler.getPendingJob(JOB_ID) != null) return;
-        JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(context, PollService.class))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(15 * 60 * 1000L)
-                .setPersisted(true)
-                .build();
-        try {
-            scheduler.schedule(job);
-        } catch (IllegalArgumentException error) {
-            Log.w(TAG, "the system refused the polling job", error);
+        if (scheduler.getPendingJob(JOB_ID) == null) {
+            JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(context, PollService.class))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(15 * 60 * 1000L)
+                    .setPersisted(true)
+                    .build();
+            try {
+                scheduler.schedule(job);
+            } catch (IllegalArgumentException error) {
+                Log.w(TAG, "the system refused the polling job", error);
+            }
         }
+        alarm(context, true);
+    }
+
+    /**
+     * The second, cruder timer: an inexact repeating alarm.
+     *
+     * <p>The job is the right mechanism and it is the one every battery manager
+     * defers. On HyperOS, MIUI and their relatives a periodic job can be postponed for
+     * hours while the phone sits in a pocket — and "I kept it on no restrictions and
+     * autostart" is exactly the case where the job still does not run on time. An
+     * alarm needs no quota, survives Doze batching, and is what the system clock is
+     * for. The tick is cheap: it polls only if the last real check is old enough, so
+     * when the job *is* running the alarm costs one comparison.
+     */
+    private static void alarm(Context context, boolean enabled) {
+        AlarmManager manager = context.getSystemService(AlarmManager.class);
+        if (manager == null) return;
+        Intent tick = new Intent(context, PollReceiver.class).setAction(ACTION_TICK);
+        PendingIntent pending = PendingIntent.getBroadcast(context, ALARM_ID, tick,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        if (!enabled) {
+            manager.cancel(pending);
+            return;
+        }
+        try {
+            manager.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + ALARM_PERIOD, ALARM_PERIOD, pending);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "the system refused the polling alarm", error);
+        }
+    }
+
+    /** True when the backup alarm is registered. Diagnostics shows this. */
+    public static boolean alarmScheduled(Context context) {
+        return PendingIntent.getBroadcast(context, ALARM_ID,
+                new Intent(context, PollReceiver.class).setAction(ACTION_TICK),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_NO_CREATE) != null;
+    }
+
+    /**
+     * One tick from the alarm: poll only if the last real check is stale.
+     *
+     * <p>Runs on the receiver's own thread (see {@link PollReceiver}); it is the same
+     * work the periodic job does, minus the waiting.
+     */
+    public static void maybeTick(Context context) {
+        Context app = context.getApplicationContext();
+        Prefs prefs = new Prefs(app);
+        if (!prefs.get(Prefs.NOTIF_POLL, true)) return;
+        alarm(app, true);       // re-arm: a reboot or a settings reset clears alarms
+        if (System.currentTimeMillis() - prefs.lastPoll() < 10 * 60 * 1000L) return;
+        try {
+            check(app, true);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "alarm poll failed", error);
+        }
+    }
+
+    /**
+     * Posts the alert the user asked for, without waiting for a message.
+     *
+     * <p>"Does it work on my phone?" cannot be answered by explaining permissions. A
+     * button that posts a notification through the same channel, with the same
+     * permission and the same manager, answers it in a second — and if nothing
+     * appears, the reason is a permission or a channel, not a selector in a parser.
+     */
+    public static void testAlert(Context context) {
+        Alerts.ensureChannel(context);
+        Alerts.post(context, Counts.Kind.MESSAGES, 1);
     }
 
     /** True when the system currently holds the periodic job. */
@@ -149,26 +228,42 @@ public final class Poll {
             return new Report(false, false, Collections.emptyMap(), "Not signed in");
         }
 
+        // Two pages, because one of them stopped carrying the tab bar on this phone.
+        // /notifications/ is the obvious source; the home page is the one that is
+        // always rendered by whichever shell Facebook is testing this month. The first
+        // page that yields counters wins, and when neither does the report carries the
+        // evidence instead of an opinion.
         String html;
-        try {
-            html = fetch(NOTIFICATIONS_PAGE, cookies, userAgent(context));
-        } catch (IOException error) {
-            return new Report(true, false, Collections.emptyMap(), "Network: " + error.getMessage());
-        }
+        StringBuilder tried = new StringBuilder();
+        for (String page : new String[]{NOTIFICATIONS_PAGE, HOME}) {
+            try {
+                html = fetch(page, cookies, userAgent(context));
+            } catch (IOException error) {
+                tried.append(page.endsWith("notifications/") ? "notifications page: " : "feed: ")
+                        .append(error.getMessage() == null ? "failed" : error.getMessage()).append(". ");
+                continue;
+            }
 
-        if (!Counts.looksLikeMobileSite(html)) {
-            return new Report(true, false, Collections.emptyMap(),
-                    "Facebook answered with a page that is not the mobile site (login wall or error).");
-        }
+            if (!Counts.looksLikeMobileSite(html)) {
+                tried.append(page.endsWith("notifications/") ? "notifications page: " : "feed: ")
+                        .append("not the mobile site (").append(html.length()).append(" bytes). ");
+                continue;
+            }
 
-        Map<Counts.Kind, Integer> now = Counts.parse(html);
-        java.util.Set<Counts.Kind> present = Counts.tabsPresent(html);
-        if (now.isEmpty()) {
-            return new Report(true, false, Collections.emptyMap(), "No counters on the page.");
-        }
+            Map<Counts.Kind, Integer> now = Counts.parse(html);
+            java.util.Set<Counts.Kind> present = Counts.tabsPresent(html);
+            if (now.isEmpty()) {
+                tried.append(page.endsWith("notifications/") ? "notifications page: " : "feed: ")
+                        .append("no counters of ").append(present.size())
+                        .append(" tabs present — ").append(Counts.evidence(html)).append(". ");
+                continue;
+            }
 
-        if (alert) apply(context, now, present);
-        return new Report(true, true, now, "ok");
+            if (alert) apply(context, now, present);
+            return new Report(true, true, now, "ok");
+        }
+        return new Report(true, false, Collections.emptyMap(),
+                tried.length() == 0 ? "No counters on the page." : tried.toString().trim());
     }
 
     private static void apply(Context context, Map<Counts.Kind, Integer> now,
