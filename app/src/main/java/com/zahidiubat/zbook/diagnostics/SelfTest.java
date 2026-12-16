@@ -174,10 +174,24 @@ public final class SelfTest {
         // fails because the machine was busy reports the wrong thing entirely.
         handler.postDelayed(timeout, 25000);
 
+        // The page is a string handed to loadDataWithBaseURL: its DOM is there long
+        // before a network-backed page would be, and onPageFinished is a courtesy the
+        // WebView does not always pay — on the CI emulator it stopped paying it at all
+        // and the self-test reported "the fixture never finished loading" while the
+        // fixture was, in fact, loaded. So look anyway, eight seconds in, and let the
+        // selectors decide. If the page really is not there, the rows say so.
+        final boolean[] looked = {false};
+        Runnable look = () -> {
+            if (done[0] || looked[0]) return;
+            looked[0] = true;
+            attempt(web, flags, handler, done, listener, 0);
+        };
+        handler.postDelayed(look, 8000);
+
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
-                attempt(view, flags, handler, done, listener, 0);
+                look.run();
             }
         });
 
