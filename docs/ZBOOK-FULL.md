@@ -672,42 +672,16 @@ wrapper, and a press with `<source>` files still finds them). Both CI jobs green
 * "Remove floating download button." — v0.28.0, and the switch went with it.
 * "For photo and video, tap and hold gimme options to save. Photo default to highest
   quality. Video gives me highest to lowest quality." — v0.28.0.
-* "Video downloading doesn't work." — v0.29.0, and the answer was that the request had to
-  come from the page, not from Java.
+* "Video downloading doesn't work." — v0.28.0 through v0.30.0, and the answer was that the
+  request had to come from the page, and then that the phone had already downloaded the
+  file.
 * "Tap and holding on text should give me options to select text. Not to look for media."
   — v0.29.0.
 * "Expected proper messenger notification thing. Like calling screen can be shown in Locked
   screen. Proper notification for call and instant notification for messages. Reply from
   notification (if possible) or at least message content." — v0.29.0.
-
-### 2.27 v0.30.0 — the long press that was suppressed twice, and the file the phone had already downloaded
-
-One sentence, no screenshots: *"nothing worked."* Three things had shipped in v0.29.0 and
-the report was that none of them changed anything. Two of them had a second fault behind
-the first, and the second fault in each case made the first fix invisible.
-
-**The gesture was cancelled by the first line of its own handler.** `contextmenu` — the
-long press — was `preventDefault()`ed unconditionally, and that call is exactly what
-suppresses the selection handle, *copy*, *translate* and *share*. So a press on text was
-already dead before the app decided anything, and v0.29.0's silence looked like the same
-old failure. The event is now prevented only when the press is on a picture or a player.
-The "is this media" rule got the same treatment from the other side: it is about the
-pressed element and its own surroundings, never about what the post contains — words are
-the one thing that is never media.
-
-**The video was never missing; it had been downloaded.** Every earlier attempt asked the
-markup where a file *might* be: a `blob:` src, an empty `data-store`, a post that Java
-cannot fetch and the page would not name. But a video that plays has been fetched, and the
-fetch names the file — `shouldInterceptRequest` sees every request the page makes, so
-`media/VideoTraffic` keeps the recent video ones and `block.js` hands over the page's own
-resource list. A press on a video offers those files before fetching anything: evidence,
-not a guess. Only https, only hosts `MediaSaver` will download, never a manifest, nothing
-older than ten minutes, and the URL naming the pressed video first.
-
-If nothing has been captured yet, the page tries several addresses in order — the post, the
-player's own embed page, the watch page — and answers with the first that mentions a file.
-
-**Measured:** 275.3 KB (281 886 bytes). Up from 277 426 bytes at v0.29.0.
+* "nothing worked." — v0.30.0, and the reason was that the app had cancelled the gesture
+  itself, before it decided anything.
 
 ### 2.26 v0.29.0 — the request Facebook would not answer, and a notification that is a message
 
@@ -753,6 +727,35 @@ work on my phone" is answered by the phone.
 **Measured:** 270.9 KB (277 426 bytes). Up from 263 654 bytes at v0.28.0.
 
 ---
+
+### 2.27 v0.30.0 — the long press that was suppressed twice, and the file the phone had already downloaded
+
+One sentence, no screenshots: *"nothing worked."* Three things had shipped in v0.29.0 and
+the report was that none of them changed anything. Two of them had a second fault behind
+the first, and the second fault in each case made the first fix invisible.
+
+**The gesture was cancelled by the first line of its own handler.** `contextmenu` — the
+long press — was `preventDefault()`ed unconditionally, and that call is exactly what
+suppresses the selection handle, *copy*, *translate* and *share*. So a press on text was
+already dead before the app decided anything, and v0.29.0's silence looked like the same
+old failure. The event is now prevented only when the press is on a picture or a player.
+The "is this media" rule got the same treatment from the other side: it is about the
+pressed element and its own surroundings, never about what the post contains — words are
+the one thing that is never media.
+
+**The video was never missing; it had been downloaded.** Every earlier attempt asked the
+markup where a file *might* be: a `blob:` src, an empty `data-store`, a post that Java
+cannot fetch and the page would not name. But a video that plays has been fetched, and the
+fetch names the file — `shouldInterceptRequest` sees every request the page makes, so
+`media/VideoTraffic` keeps the recent video ones and `block.js` hands over the page's own
+resource list. A press on a video offers those files before fetching anything: evidence,
+not a guess. Only https, only hosts `MediaSaver` will download, never a manifest, nothing
+older than ten minutes, and the URL naming the pressed video first.
+
+If nothing has been captured yet, the page tries several addresses in order — the post, the
+player's own embed page, the watch page — and answers with the first that mentions a file.
+
+**Measured:** 275.3 KB (281 886 bytes). Up from 277 426 bytes at v0.29.0.
 
 ## 3. Architecture
 
@@ -19010,6 +19013,120 @@ if (!sweeps) {
     process.exit(1);
 }
 console.log('block.js: one sweep of an empty page, alive=' + alive + ', sweeps=' + sweeps);
+```
+
+### `tools/gen-full-doc.py`
+
+```python
+#!/usr/bin/env python3
+"""Rebuilds docs/ZBOOK-FULL.md: the prose, then every source file, then the report.
+
+Why this exists: the document is generated, and the generator used to live in /tmp, so
+every session that needed it rewrote it from scratch — and each rewrite risked dropping a
+section or renumbering the listing. It is a tool in the repository now, for the same
+reason `tools/block-smoke.js` is: the thing that is easy to lose is the thing that has
+already been lost twice.
+
+What it does, in order:
+
+1. **Keeps the prose.** Everything above `## 6. The source, file by file` is hand-written
+   (§0 through §5) and is copied through untouched. The §6 heading and its own intro
+   sentence are kept too; only the file listing under it is regenerated.
+2. **Regenerates the source listing.** Every tracked text file, in `git ls-files` order,
+   as a `### \\`path\\`` heading and a fenced block. Binary files and the keystore are
+   named by their absence — one of them is a secret, and a release needs none of them.
+   The fence language comes from the old listing where it already had one, so a
+   regenerated block does not silently change from `kotlin` to `text`.
+3. **Appends docs/RESEARCH_REPORT.md verbatim**, under §7, because that file is the
+   history: the ecosystem survey, every release's reasoning, and the sources.
+
+Run from the repository root:
+
+    python3 tools/gen-full-doc.py
+
+It is idempotent: running it twice produces the same bytes.
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOC = os.path.join(ROOT, "docs/ZBOOK-FULL.md")
+REPORT = os.path.join(ROOT, "docs/RESEARCH_REPORT.md")
+ANCHOR = "## 6. The source, file by file"
+
+REPORT_HEADING = """## 7. The research report, verbatim
+
+The document below is `docs/RESEARCH_REPORT.md` exactly as it stands, and it is the other
+half of the story: the survey of what already exists, every release's reasoning in its own
+section, the measured sizes, and the sources. It is included whole rather than summarised
+because a summary of a report is a second opinion nobody asked for.
+
+---
+
+"""
+
+LANG = {
+    ".yml": "yaml", ".yaml": "yaml", ".java": "java", ".js": "js", ".md": "markdown",
+    ".kts": "kotlin", ".xml": "xml", ".json": "json", ".properties": "properties",
+    ".pro": "text", ".gradle": "groovy", ".txt": "text", ".sh": "bash", ".py": "python",
+}
+
+BINARY = (".zip", ".jar", ".png", ".jpg", ".jpeg", ".webp", ".p12", ".keystore", ".apk")
+
+# The document cannot contain itself, and it must not contain the signing keystore.
+SKIP_EXACT = {"docs/ZBOOK-FULL.md"}
+
+
+def tracked_files():
+    listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True)
+    if listed.returncode != 0:
+        sys.exit("gen-full-doc: git ls-files failed — run this from the repository")
+    paths = [p for p in listed.stdout.split("\n") if p]
+    return [p for p in paths if not p.endswith(BINARY) and p not in SKIP_EXACT]
+
+
+def main():
+    doc = open(DOC, encoding="utf-8").read()
+    if ANCHOR not in doc:
+        sys.exit("gen-full-doc: the §6 heading is missing; refusing to guess a structure")
+
+    front = doc[:doc.index(ANCHOR)]
+    section = doc[doc.index(ANCHOR):]
+
+    # The §6 heading plus its intro paragraph, up to the first file block.
+    intro = section.split("\n### `")[0].rstrip("\n")
+
+    # Fence languages already in use, keyed by path, so a rewrite keeps them.
+    tags = dict(re.findall(r"^### `(.+?)`\n\n```(\S*)", doc, re.M))
+
+    blocks = []
+    for path in tracked_files():
+        full = os.path.join(ROOT, path)
+        try:
+            with open(full, encoding="utf-8") as handle:
+                text = handle.read()
+        except UnicodeDecodeError:
+            print("gen-full-doc: skipping non-UTF-8 file " + path, file=sys.stderr)
+            continue
+        language = tags.get(path) or LANG.get(os.path.splitext(path)[1], "text")
+        if text.endswith("\n"):
+            text = text[:-1]
+        blocks.append("### `%s`\n\n```%s\n%s\n```\n" % (path, language, text))
+
+    report = open(REPORT, encoding="utf-8").read().strip("\n")
+
+    out = front + intro + "\n\n" + "\n".join(blocks) + "\n" + REPORT_HEADING + report + "\n"
+    with open(DOC, "w", encoding="utf-8") as handle:
+        handle.write(out)
+
+    print("gen-full-doc: %d files, %d bytes" % (len(blocks), len(out.encode())))
+
+
+if __name__ == "__main__":
+    main()
 ```
 
 ## 7. The research report, verbatim
