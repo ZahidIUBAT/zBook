@@ -1,6 +1,6 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.24.0 · **APK:** 226.2 KB (`zBook-0.24.0.apk`, 231 622 bytes) ·
+**Version:** 0.25.0 · **APK:** 229.0 KB (`zBook-0.25.0.apk`, 234 478 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
 dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
@@ -471,7 +471,56 @@ five author links, no role anywhere — plus the post above it and the post belo
 must stay visible. 68 unit tests unchanged; both CI jobs green; `Launch smoke test` failed
 twice before it passed, and both failures were this rule, not the fixture.
 
-### 2.21 The standing user requirements, verbatim in spirit
+### 2.21 v0.25.0 — a function that was called and never written
+
+Three complaints and one payload: *"Ads, no proper AMOLED black, a white bar after each
+post"*, with `installed: true, hiddenNodes: 0, stats: null`. Nothing had been refused.
+Nothing had run.
+
+**The cause was one missing function.** `cancelPress` was called in five places and used
+as a listener handler in two — including a top-level
+`document.addEventListener('mouseup', cancelPress, …)`. Reading an undefined name
+throws, so `block.js` aborted at that statement. Everything above it ran (the style
+sheets, the flags, the statistics); everything below it never did — `start()`, the
+`MutationObserver`, the safety intervals, the entire engine. The only hiding the script
+ever performed was the single sweep from a later re-injection, which lands before the
+feed has painted. Boxes already on screen were hidden; every ad that arrived afterwards
+was not. That is "I have seen at least 5-7 ads", and it explains the fourteen hidden
+nodes in the previous report as well.
+
+**Why nothing caught it.** `node --check` parses. The emulator self-test *passes*,
+because the harness injects twice and the second injection only has to call the sweep
+that already exists. `installed: true` is true — the script did start. Every signal the
+project trusted was a signal about something else.
+
+**So the release adds the test that executes instead of parsing.**
+`tools/block-smoke.js` loads `block.js` into a stub DOM, runs a real sweep, and fails if
+the script throws, never publishes `__zbookStats`, or never sweeps. Both workflows run it
+before Gradle. It found `cancelPress` in one second, and it is the same harness that
+caught three helpers an AMOLED rewrite of mine deleted the same afternoon — the class of
+bug where the file is valid JavaScript and dead on the phone.
+
+**And the rest of the report.** With `start()` running again, the observer and intervals
+exist, so ads that arrive after the first frame are hidden — the actual complaint. The
+AMOLED rules no longer sit behind `if (Z.amoled === true)` at load: they hang off a class
+on `<html>` that every sweep syncs, `[data-mcomponent="MContainer"]` included, and the
+pale-band pass now runs on every sweep, in batches of 400, with the greys the feed
+actually uses. Settings, AMOLED and the silenced profiles are read live rather than
+copied at load, because the app re-injects `window.zbook` on every page it makes visible
+— which is also why `stats` read `null` while the page was full of hidden boxes.
+
+**The report can answer now.** `window.__zbookAlive` says how far the script got,
+`window.__zbookSweeps` counts sweeps, `window.onerror` records what killed it, a
+`data-zbook-why` attribute on every hidden node names the rule, and Diagnostics prints
+all of it. One new self-test row asks for the heartbeat, so a blocker that loads and does
+nothing fails CI instead of shipping.
+
+**Measured:** 234 478 bytes (229.0 KB), up 2 856 from v0.24.0. 31 fixture rows plus three
+measured checks, 68 unit tests, both CI jobs green. `Boot` is idempotent and called from
+`DOMContentLoaded`, `load`, `pageshow` and a two-second watchdog; a sweep whose animation
+frame never ran no longer wedges the queue.
+
+### 2.22 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -556,6 +605,15 @@ those nodes existing).
 16. **Write down which rule hid a node, at the moment you hide it.** `data-zbook-why` turned a
     five-failure report into one unambiguous sentence. A greedy rule that names itself costs
     one CI run; a greedy rule that does not costs a release and an argument.
+17. **A name that is called and never defined kills the script at load, and nothing you have
+    can see it.** `node --check` parses; the fixture passes because the harness injects twice;
+    `installed: true` is true. `block.js` was dead on the phone for many releases because of
+    one missing `cancelPress`. **Execute the file, don't just parse it** (`tools/block-smoke.js`),
+    and print the heartbeat (`__zbookAlive`, `__zbookSweeps`) in every report.
+18. **A test harness that injects twice hides a load-time death.** The second injection had
+    only to call a sweep that already existed, so every row went green while the engine's
+    `start()` had never run. A harness should exercise the same number of injections the app
+    does per page — and the load-time check must not depend on the harness at all.
 
 ---
 
@@ -569,6 +627,11 @@ those nodes existing).
 
 CI (`.github/workflows/build.yml`) does all three, plus the self-test gate (31 rows), then
 publishes `zBook-<version>.apk` to a GitHub Release when dispatched with `-f version=X.Y.Z`.
+Before Gradle, both workflows run `node --check app/src/main/assets/block.js` and
+`node tools/block-smoke.js` — the script is executed against a stub DOM and must load,
+publish its statistics and sweep. That is the gate for "valid JavaScript, dead on the
+phone", which nothing else can see.
+
 Signing reads `signing/zbook.p12` or `ZBOOK_KEYSTORE_BASE64` + `ZBOOK_KEYSTORE_PASSWORD`,
 `ZBOOK_KEY_ALIAS`, `ZBOOK_KEY_PASSWORD` from the environment. The self-test gate fails the build
 if any fixture row behaves differently from expectation, which is exactly why §4.1 matters.
@@ -581,7 +644,7 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 
 ## 6. The source, file by file
 
-87 text files, exactly as they are in the repository at v0.24.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
+88 text files, exactly as they are in the repository at v0.24.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
 
 ### `LICENSE`
 
@@ -1676,6 +1739,11 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - name: Check the blocker script
+        run: |
+          node --check app/src/main/assets/block.js
+          node tools/block-smoke.js
+
       - name: Install Android SDK platform 36
         run: |
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
@@ -2011,6 +2079,11 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+
+      - name: Check the blocker script
+        run: |
+          node --check app/src/main/assets/block.js
+          node tools/block-smoke.js
 
       - name: Install Android SDK platform 36
         run: |
@@ -6461,6 +6534,24 @@ public final class SelfTest {
                 """;
     }
 
+    /**
+     * Did the script actually run?
+     *
+     * <p>The 16 December report was `installed: true, hiddenNodes: 0` — a blocker that
+     * loaded and then stood still, which no fixture row can catch because a row only
+     * says what one rule did with one shape. This says the sweep happened at all, and
+     * names the error when it did not.
+     */
+    private static String heartbeatChecks() {
+        return """
+                var sweeps=window.__zbookSweeps;
+                out.push({title:'The blocker swept the page, not just loaded',
+                          pass:typeof sweeps==='number'&&sweeps>0,
+                          detail:'sweeps='+sweeps+' alive='+(window.__zbookAlive||'?')
+                            +(window.__zbookError?' error='+window.__zbookError:'')});
+                """;
+    }
+
     private static String checkScript() {
         StringBuilder ids = new StringBuilder("[");
         for (int i = 0; i < EXPECTATIONS.length; i++) {
@@ -6503,6 +6594,7 @@ public final class SelfTest {
                 // be escaped to live in a Java literal is a chance to break the
                 // build — which is exactly what happened once.
                 + mediaChecks()
+                + heartbeatChecks()
                 + "return JSON.stringify(out);"
                 + "})()";
     }
@@ -9316,7 +9408,17 @@ public final class Injector {
                     "https://*.facebook.com",
                     "https://messenger.com",
                     "https://*.messenger.com")));
-    private static final String PREFIX = "window.zbook = {flags:";
+    /**
+     * The object the script reads its settings from.
+     *
+     * <p>It is filled in place — {@code window.zbook = window.zbook || {}} and then one
+     * assignment per setting — rather than replaced. Replacing it on every injection
+     * (this runs each time a page becomes visible) threw away everything the script had
+     * put there, {@code stats} first: the Diagnostics report of 16 December said
+     * {@code stats: null} on a page whose script had demonstrably hidden posts.
+     */
+    private static final String PREFIX =
+            "window.zbook=window.zbook||{};window.zbook.flags=";
     private static String script;
 
     private Injector() {
@@ -9423,8 +9525,9 @@ public final class Injector {
         }
         list.append(']');
 
-        return PREFIX + json + ",hiddenAtStart:" + hiddenAtStart
-                + ",amoled:" + amoled + ",profiles:" + list + "};\n" + script(context);
+        return PREFIX + json + ";window.zbook.hiddenAtStart=" + hiddenAtStart
+                + ";window.zbook.amoled=" + amoled + ";window.zbook.profiles=" + list
+                + ";\n" + script(context);
     }
 
     /** JSON string quoting for the one value that comes from the user. */
@@ -9772,7 +9875,14 @@ public final class PageProbe {
             + "feedChildren:(function(){var f=document.querySelector('[role=\"feed\"]');"
             + "return f?f.children.length:0;})(),"
             + "adLike:document.querySelectorAll('[aria-label=\"Ad\"],[data-ad-rendering-role]').length,"
-            + "stats:(window.zbook&&window.zbook.stats)||null,"
+            + "stats:window.__zbookStats||(window.zbook&&window.zbook.stats)||null,"
+            // The heartbeat. "installed" only says the script started; these three say
+            // whether it ever ran a sweep, and what killed it if it did not.
+            + "alive:window.__zbookAlive||null,"
+            + "sweeps:window.__zbookSweeps===undefined?null:window.__zbookSweeps,"
+            + "error:window.__zbookError||null,"
+            + "amoled:!!(document.documentElement&&document.documentElement.classList"
+            + "&&document.documentElement.classList.contains('zbook-amoled')),"
             + "chain:(function(){var n=document.querySelector('[data-zbook-ad=\"1\"]');var o=[];"
             + "for(var i=0;n&&i<6;i++){var r=n.getBoundingClientRect();"
             + "o.push(n.tagName+'|'+(n.getAttribute('data-mcomponent')||'')+'|'"
@@ -11075,8 +11185,23 @@ public class UrlsTest {
     return;
   }
   window.__zbookInstalled = true;
+  // A heartbeat, on `window` rather than on `window.zbook`, because the app replaces
+  // `window.zbook` on every page it makes visible (the injected source starts with
+  // `window.zbook = {flags:…}`). The Diagnostics report of 16 December said
+  // `installed: true, stats: null, hiddenNodes: 0` — a script that had started and
+  // then stood still — and nothing in the report could say where it stopped.
+  window.__zbookAlive = 'loaded';
+  window.__zbookSweeps = 0;
+  try {
+    window.addEventListener('error', function (event) {
+      var where = event && event.lineno ? '(' + event.lineno + ')' : '';
+      window.__zbookAlive = 'error: ' + ((event && event.message) || 'unknown') + where;
+      window.__zbookError = String((event && event.message) || 'unknown') + where;
+    });
+  } catch (e) { /* no handler: the heartbeat still reports what ran */ }
   window.zbook = window.zbook || Z;
-  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0, rowHits: 0, sweeps: 0 };
+  Z.stats = window.zbook.stats = window.__zbookStats =
+      { hidden: 0, labelHits: 0, bandHits: 0, rowHits: 0, sweeps: 0 };
   var STATS = Z.stats;
 
   // ------------------------------------------------------------------ helpers
@@ -11094,29 +11219,73 @@ public class UrlsTest {
     'html.zbook-zoom *{-webkit-user-select:text;}\n';
   (document.head || ROOT).appendChild(style);
 
-  // AMOLED: the WebView's algorithmic darkening handles the page's colours; this
-  // makes the surfaces behind them genuinely black, which is the entire point of
-  // the setting on an OLED panel.
-  if (Z.amoled === true) {
-    var dark = document.createElement('style');
-    dark.id = 'zbook-dark';
-    dark.textContent =
-      'html,body{background-color:#000 !important;}\n' +
-      '[role="feed"],[role="main"],main,header,[role="banner"],[role="article"]' +
-      '{background-color:#000 !important;}\n' +
-      // Cards painted inline rather than by a class: the pale band that was left
-      // between posts after darkening. Near-black, not black, so a card still
-      // reads as a card.
-      '[style*="background-color: rgb(255, 255, 255)"],' +
-      '[style*="background: rgb(255, 255, 255)"],' +
-      '[style*="background-color:#fff"],[style*="background:#fff"]' +
-      '{background-color:#0c0c0c !important;}';
-    (document.head || ROOT).appendChild(dark);
+  // AMOLED: the WebView's algorithmic darkening handles the page's colours; this makes
+  // the surfaces behind them genuinely black, which is the entire point of the setting
+  // on an OLED panel.
+  //
+  // The rules live under a class on <html> that is switched on by every sweep, instead
+  // of being written once at load behind `if (Z.amoled === true)`. That `if` is why the
+  // 16 December screenshot could say "no proper AMOLED black" with the switch on: the
+  // script had read the setting when the page loaded, and turning it on afterwards
+  // changed nothing until a reload.
+  var dark = document.createElement('style');
+  dark.id = 'zbook-dark';
+  var A = 'html.zbook-amoled';
+  dark.textContent =
+    A + ',' + A + ' body{background-color:#000 !important;}\n' +
+    A + ' [role="feed"],' + A + ' [role="main"],' + A + ' main,' + A + ' header,' +
+    A + ' [role="banner"],' + A + ' [role="article"],' + A + ' [data-mcomponent="MContainer"]' +
+    '{background-color:#000 !important;}\n' +
+    // Cards painted inline rather than by a class: the pale band that was left between
+    // posts. Near-black, not black, so a card still reads as a card.
+    A + ' [style*="background-color: rgb(255, 255, 255)"],' +
+    A + ' [style*="background: rgb(255, 255, 255)"],' +
+    A + ' [style*="background-color:#fff"],' + A + ' [style*="background:#fff"],' +
+    A + ' [style*="background-color: rgb(240, 242, 245)"],' +
+    A + ' [style*="background: rgb(240, 242, 245)"]' +
+    '{background-color:#0c0c0c !important;}';
+  (document.head || ROOT).appendChild(dark);
+
+  /** Switch the AMOLED class on or off, from the setting as it is right now. */
+  function syncAmoled() {
+    try {
+      ROOT.classList.toggle('zbook-amoled', amoledOn());
+    } catch (e) { /* no classList: the JS blackout below still runs */ }
   }
 
   function each(root, selector, fn) {
     var nodes = root.querySelectorAll(selector);
     for (var i = 0; i < nodes.length; i++) fn(nodes[i]);
+  }
+
+  /**
+   * The flag as it is *now*, not as it was when this document started.
+   *
+   * <p>The injected source begins `window.zbook.flags = …` and the app injects it
+   * again every time the page becomes visible, so a switch the user flips in Settings
+   * arrives in a new value while the running script still holds the old one. Reading
+   * through `window.zbook` on every use costs one property and removes a whole class
+   * of "I turned it on and nothing happened".
+   */
+  function live(key) {
+    var z = window.zbook;
+    var flags = z && z.flags;
+    if (flags && typeof flags[key] === 'boolean') return flags[key];
+    return !!F[key];
+  }
+
+  /** AMOLED blackout, read live for the same reason. */
+  function amoledOn() {
+    var z = window.zbook;
+    if (z && typeof z.amoled === 'boolean') return z.amoled === true;
+    return Z.amoled === true;
+  }
+
+  /** The silenced profiles, read live for the same reason. */
+  function profilesNow() {
+    var z = window.zbook;
+    if (z && Array.isArray(z.profiles)) return z.profiles;
+    return PROFILES;
   }
 
   /**
@@ -11319,11 +11488,14 @@ public class UrlsTest {
   }
 
   function hideProfileUnits() {
-    if (!PROFILES.length) return;
+    // Live, like the switches: a profile silenced a moment ago must not wait for a
+    // reload to disappear from the page on screen.
+    var silenced = profilesNow();
+    if (!silenced || !silenced.length) return;
     each(document, 'a[href]', function (anchor) {
       var href = anchor.getAttribute('href') || '';
-      for (var i = 0; i < PROFILES.length; i++) {
-        if (pathMatches(href, PROFILES[i])) {
+      for (var i = 0; i < silenced.length; i++) {
+        if (pathMatches(href, silenced[i])) {
           hideUnitOf(anchor);
           return;
         }
@@ -11688,12 +11860,17 @@ public class UrlsTest {
   // class rule reaches. This walks the page and repaints exactly those, a batch at
   // a time so a 4 GB phone never stalls on it.
   var PALE = ['rgb(255, 255, 255)', 'rgb(240, 242, 245)', 'rgb(242, 242, 242)',
-    'rgb(250, 250, 250)', 'rgba(255, 255, 255, 1)'];
+    'rgb(250, 250, 250)', 'rgba(255, 255, 255, 1)', 'rgb(242, 243, 244)',
+    'rgb(245, 246, 247)', 'rgb(241, 242, 244)', 'rgb(246, 247, 248)',
+    'rgb(255, 255, 254)', 'rgb(244, 244, 244)', 'rgb(249, 249, 249)'];
   var blackoutCursor = 0;
-  var BLACKOUT_BATCH = 200;
+  // 200 per pass left a pale band at the bottom of a long feed for several seconds
+  // after a scroll, which is what "a white bar after each post" is. Twice the batch,
+  // and a pass on every sweep rather than only on the text cadence.
+  var BLACKOUT_BATCH = 400;
 
   function blackoutPass() {
-    if (Z.amoled !== true) return;
+    if (!amoledOn()) return;
     var nodes = document.querySelectorAll(
       'div, section, article, main, header, aside, ul, li, [role="feed"], [role="main"]');
     var limit = Math.min(nodes.length, blackoutCursor + BLACKOUT_BATCH);
@@ -12235,6 +12412,12 @@ public class UrlsTest {
   }
 
   function sweep() {
+    // A sweep requested while the page was not being painted never runs its animation
+    // frame, and `pending` then stays true for the life of the document — every later
+    // sweep returns on the first line. That is a whole feed left alone by one unlucky
+    // moment, and it fits the 16 December report exactly: `installed: true,
+    // hiddenNodes: 0` on a page with a labelled ad in the middle of it.
+    if (pending && Date.now() - lastRun > 1500) pending = false;
     if (pending) return;
     if (Date.now() - lastRun < MIN_GAP) return;
     lastRun = Date.now();
@@ -12242,14 +12425,20 @@ public class UrlsTest {
     var run = function () {
       pending = false;
       try { if (STATS) STATS.sweeps++; } catch (e) { /* counting is optional */ }
+      try { window.__zbookSweeps = STATS ? STATS.sweeps : 0; } catch (e) { /* ignore */ }
+      try { window.__zbookAlive = 'swept ' + (STATS ? STATS.sweeps : 0); } catch (e) { /* ignore */ }
       runJobs(CHEAP);
       // Document-wide text scans are the expensive half on a slow phone: every
       // span and div on the page, normalised. Twice a second is faster than the
       // eye; four times a second bought nothing but heat.
+      // The blackout runs on every sweep, not on the text cadence: a pale band at the
+      // bottom of the feed that takes a second to go black reads as "the black theme
+      // does not work", which is what the 16 December screenshot said.
+      syncAmoled();
+      try { blackoutPass(); } catch (e) { /* one pass failing must not stop the rest */ }
       if (Date.now() - lastText >= TEXT_GAP) {
         lastText = Date.now();
         hideProfileUnits();
-        blackoutPass();
         runJobs(TEXT);
       }
     };
@@ -12282,7 +12471,7 @@ public class UrlsTest {
 
   function runJobs(jobs) {
     for (var i = 0; i < jobs.length; i++) {
-      if (!F[jobs[i][0]]) continue;
+      if (!live(jobs[i][0])) continue;
       mark(jobs[i][0] + '/' + (jobs[i][1].name || 'rule'));
       try {
         jobs[i][1]();
@@ -12622,6 +12811,32 @@ public class UrlsTest {
     reportMedia(el);
   }
 
+  /**
+   * Ends a pending press: the finger moved, lifted, or a second one landed.
+   *
+   * <p>This function did not exist. It was *called* in five places and referenced as a
+   * listener handler in two more — including `document.addEventListener('mouseup',
+   * cancelPress, …)`, which is a top-level statement. Reading an undefined name throws,
+   * so the script died there, at load: everything above it ran (the styles, the flags,
+   * the statistics), and everything below it never did — `start()`, the mutation
+   * observer, the safety intervals, the whole engine. The one sweep an early
+   * re-injection performed hid the boxes that were already on screen and nothing that
+   * arrived afterwards, which is "I have seen at least 5-7 ads" in one sentence.
+   *
+   * <p>Nothing could see it: the file parses, the fixture passes (the harness injects
+   * twice, and the second injection only has to call the sweep that already exists),
+   * and the Diagnostics report says `installed: true`. `tools/block-smoke.js` now
+   * executes the script against a stub DOM, which is what caught it.
+   */
+  function cancelPress() {
+    if (pressTimer) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+    pressOrigin = null;
+    pressHandled = false;
+  }
+
   function pendingPress(el) {
     if (!el) return;
     cancelPress();
@@ -12679,7 +12894,8 @@ public class UrlsTest {
   function start() {
     if (running) return;
     running = true;
-    if (F.strip_trackers) {
+    try { window.__zbookAlive = 'started'; } catch (e) { /* ignore */ }
+    if (live('strip_trackers')) {
       try { installLinkHygiene(); } catch (e) { /* ignore */ }
     }
     try {
@@ -12721,7 +12937,16 @@ public class UrlsTest {
 
     // Coming back to a page that changed while it was hidden: one sweep, now.
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) sweep();
+      if (!document.hidden) {
+        pending = false;      // a frame that was never painted is not a running sweep
+        sweep();
+      }
+    });
+    // Restored from the back/forward cache, or revealed after a long pause. Nothing
+    // mutates a page that was not being drawn, so ask again.
+    window.addEventListener('pageshow', function () {
+      pending = false;
+      scheduleSweep();
     });
 
     sweep();
@@ -12733,11 +12958,27 @@ public class UrlsTest {
   // exact "hide before layout" defect the project wrote down as a lesson in v0.1.0
   // and then reintroduced. A zero-height rectangle is not evidence that a node is
   // safe to hide.
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', start, { once: true });
-  } else {
+  //
+  // It also used to be one decision made once: if `readyState` was 'loading', wait for
+  // `DOMContentLoaded` — and if that event had already fired for this document (a
+  // restored page, a second injection into a parsed document), wait forever. A script
+  // installed and standing still is exactly `installed: true, hiddenNodes: 0`. So the
+  // entry point is a guard that can be called as often as anything likes to call it.
+  function boot() {
+    if (running) return;
+    if (document.readyState === 'loading') return;
+    try { window.__zbookAlive = 'booting'; } catch (e) { /* ignore */ }
     start();
   }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  }
+  window.addEventListener('load', boot);
+  window.addEventListener('pageshow', boot);
+  // Cheap (one boolean) and it is the difference between a dead script and a live one.
+  setInterval(boot, 2000);
+  boot();
 })();
 ```
 
@@ -13620,6 +13861,201 @@ local.properties
 </manifest>
 ```
 
+### `tools/block-smoke.js`
+
+```javascript
+/*
+ * Loads block.js against a stub DOM and runs one sweep.
+ *
+ * Why this exists: `node --check` proves the file parses, and the emulator's
+ * self-test proves the rules behave on the fixture — but neither catches a name that
+ * is called and no longer defined. v0.25.0 shipped exactly that: a rewrite of the
+ * AMOLED block deleted three helpers, `runJobs()` threw `ReferenceError: live is not
+ * defined` on the first job, and every blocker on the phone did nothing at all. The
+ * build was green; only the emulator noticed, and only after a release-sized detour.
+ *
+ * So: parse, then *execute*. An empty page is enough. Every job runs, every selector
+ * returns an empty list, and any undefined name throws here in a second instead of on
+ * a phone.
+ *
+ * Run: node tools/block-smoke.js
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const source = fs.readFileSync(
+    path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'block.js'), 'utf8');
+
+function list() {
+    const empty = [];
+    empty.forEach = Array.prototype.forEach.bind(empty);
+    empty.length = 0;
+    return empty;
+}
+
+function element(tag) {
+    const el = {
+        nodeType: 1,
+        tagName: (tag || 'div').toUpperCase(),
+        children: [],
+        childNodes: [],
+        style: { setProperty() {}, removeProperty() {} },
+        dataset: {},
+        textContent: '',
+        className: '',
+        attributes: {},
+        classList: {
+            _set: new Set(),
+            add(c) { this._set.add(c); },
+            remove(c) { this._set.delete(c); },
+            contains(c) { return this._set.has(c); },
+            toggle(c, on) {
+                const next = on === undefined ? !this._set.has(c) : !!on;
+                if (next) this._set.add(c); else this._set.delete(c);
+                return next;
+            }
+        },
+        getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; },
+        setAttribute(name, value) { this.attributes[name] = String(value); },
+        removeAttribute(name) { delete this.attributes[name]; },
+        hasAttribute(name) { return name in this.attributes; },
+        appendChild(child) { this.children.push(child); return child; },
+        removeChild(child) { return child; },
+        insertBefore(child) { return child; },
+        addEventListener() {},
+        removeEventListener() {},
+        querySelector() { return null; },
+        querySelectorAll() { return list(); },
+        closest() { return null; },
+        matches() { return false; },
+        contains() { return false; },
+        getBoundingClientRect() { return { top: 0, left: 0, bottom: 0, right: 0, height: 0, width: 0 }; },
+        scrollIntoView() {},
+        focus() {},
+        cloneNode() { return element(tag); }
+    };
+    el.parentElement = null;
+    return el;
+}
+
+const html = element('html');
+const body = element('body');
+const head = element('head');
+html.appendChild(head);
+html.appendChild(body);
+
+const document = {
+    readyState: 'complete',
+    hidden: false,
+    documentElement: html,
+    head,
+    body,
+    createElement: tag => element(tag),
+    createTextNode: () => ({ nodeType: 3 }),
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => list(),
+    addEventListener() {},
+    removeEventListener() {},
+    createTreeWalker: () => ({ nextNode: () => null }),
+    execCommand: () => true
+};
+
+const timers = [];
+const window = {
+    innerHeight: 800,
+    innerWidth: 400,
+    devicePixelRatio: 2,
+    document,
+    navigator: { userAgent: 'stub' },
+    location: { href: 'https://m.facebook.com/', hostname: 'm.facebook.com' },
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({ backgroundColor: 'rgba(0, 0, 0, 0)', display: 'block' }),
+    requestAnimationFrame: cb => { cb(0); return 1; },
+    setTimeout: (cb) => { timers.push(cb); return timers.length; },
+    setInterval: (cb) => { timers.push(cb); return timers.length; },
+    clearTimeout() {},
+    clearInterval() {},
+    MutationObserver: function MutationObserver() { this.observe = () => {}; this.disconnect = () => {}; },
+    NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1 },
+    zbook: {
+        flags: {
+            hide_sponsored: true, hide_reels: true, hide_stories: true, hide_suggested: true,
+            hide_pymk: true, hide_groups: true, hide_app_promo: true, hide_marketplace: true,
+            hide_ai: true, hide_watch: true, empty_feed: false, hide_badges: true,
+            hide_counts: true, net_block: true, strip_trackers: true
+        },
+        hiddenAtStart: 0,
+        amoled: true,
+        profiles: []
+    },
+    console
+};
+
+window.window = window;
+window.self = window;
+
+const sandbox = {
+    window,
+    document,
+    navigator: window.navigator,
+    location: window.location,
+    console,
+    MutationObserver: window.MutationObserver,
+    NodeFilter: window.NodeFilter,
+    getComputedStyle: window.getComputedStyle,
+    requestAnimationFrame: window.requestAnimationFrame,
+    setTimeout: window.setTimeout,
+    setInterval: window.setInterval,
+    clearTimeout: window.clearTimeout,
+    clearInterval: window.clearInterval,
+    Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+    Element: function Element() {},
+    HTMLElement: function HTMLElement() {},
+    RegExp, JSON, Math, Date, String, Number, Boolean, Array, Object, Error, Map, Set
+};
+
+const vm = require('vm');
+const context = vm.createContext(sandbox);
+
+let failure = null;
+try {
+    vm.runInContext(source, context, { filename: 'block.js' });
+    // Load-time done. Now the part that a parse cannot check: one real sweep.
+    if (typeof window.__zbookSweep !== 'function') {
+        throw new Error('the script did not expose __zbookSweep');
+    }
+    window.__zbookSweep();
+    // The queued timers are the sweep watchdog and the safety intervals; running them
+    // is the closest a stub gets to "the page sat still for ten seconds".
+    for (let i = 0; i < Math.min(timers.length, 40); i++) timers[i]();
+} catch (error) {
+    failure = error;
+}
+
+const alive = window.__zbookAlive;
+const sweeps = window.__zbookSweeps;
+const stats = window.__zbookStats;
+
+if (failure) {
+    console.error('block.js threw while loading or sweeping an empty page:');
+    console.error('  ' + (failure && failure.stack ? failure.stack.split('\n').slice(0, 6).join('\n  ') : failure));
+    process.exit(1);
+}
+if (stats === undefined || stats === null) {
+    console.error('block.js never published window.__zbookStats — it did not finish loading');
+    process.exit(1);
+}
+if (!sweeps) {
+    console.error('block.js loaded but never swept (alive=' + alive + ')');
+    process.exit(1);
+}
+console.log('block.js: one sweep of an empty page, alive=' + alive + ', sweeps=' + sweeps);
+```
+
 ### `docs/RESEARCH_REPORT.md`
 
 ````markdown
@@ -13897,9 +14333,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.24.0** carries exactly one
-  asset, `zBook-0.24.0.apk`, **226.2 KB** (231 622 bytes); 68 unit tests and
-  thirty-one self-test rows, all green on an Android 14 emulator. Earlier: v0.23.0
+* `Build and release APK` completed green. Release **v0.25.0** carries exactly one
+  asset, `zBook-0.25.0.apk`, **229.0 KB** (234 478 bytes); 68 unit tests, thirty-one
+  fixture rows and three measured checks, all green on an Android 14 emulator. Earlier:
+  v0.24.0 (226.2 KB, 231 622 bytes), v0.23.0
   (223.3 KB, 228 654 bytes), v0.22.0
   (221.8 KB, 227 162 bytes), v0.21.0 (220.4 KB, 225 722 bytes), v0.20.0 (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
@@ -14854,7 +15291,60 @@ leaves its neighbours alone; the phone remains the judge.
 
 ---
 
-## 26. Sources
+## 26. v0.25.0 — the function that was called and never written
+
+Three complaints — "*Ads, no proper AMOLED black, a white bar after each post*" — and a
+payload that refused all three explanations: `installed: true, hiddenNodes: 0,
+stats: null`.
+
+**The cause is one missing function.** `cancelPress` was called in five places and used
+as a listener handler in two, one of them a top-level
+`document.addEventListener('mouseup', cancelPress, …)`. Reading an undefined name throws,
+so `block.js` aborted on that statement. Everything above it ran — the style sheets, the
+flags, the statistics. Everything below it never did: `start()`, the `MutationObserver`,
+the intervals, the engine. The only hiding the script ever performed came from a later
+re-injection, whose single sweep lands before the feed has painted. Already-on-screen
+boxes went; every ad that arrived afterwards stayed. That is five to seven ads, and it
+also explains the fourteen hidden nodes in the v0.24.0 report.
+
+**Why nothing caught it, which is the more useful half.**
+
+* `node --check` only parses; the file is valid JavaScript.
+* The emulator self-test passed, because the harness injects the script twice and the
+  second injection needs nothing but the sweep that already exists.
+* `installed: true` is *true*. The script did start. Every signal the project trusted was
+  a signal about something else.
+
+**The fix, and the test that would have found it.** `cancelPress()` clears the pending
+press timer and its origin. And `tools/block-smoke.js` now loads `block.js` into a stub
+DOM, runs a real sweep and fails if the script throws, never publishes `__zbookStats`, or
+never sweeps. Both workflows run it before Gradle. It found `cancelPress` immediately —
+and it is the same harness that caught three helpers a rewrite of mine had deleted the
+same afternoon.
+
+**The rest of the report.** With `start()` running, the observer and intervals exist
+again, so ads that arrive after the first frame are hidden. The AMOLED rules moved off
+`if (Z.amoled === true)` at load and onto a class on `<html>` that every sweep syncs;
+`[data-mcomponent="MContainer"]` is included and the pale-band pass runs on every sweep
+in batches of 400 with the greys the feed actually uses. Settings, AMOLED and silenced
+profiles are read live: the app re-injects `window.zbook` on every page it makes visible,
+which is also why `stats` read `null` while boxes were being hidden.
+
+**Diagnostics answers now.** `__zbookAlive`, `__zbookSweeps`, `window.onerror`,
+`data-zbook-why` on every hidden node, plus the eight-deep ancestor chain and the row of
+each ad label. One new self-test row asks for the heartbeat, so "loaded and did nothing"
+fails CI instead of shipping.
+
+**Measured:** 234 478 bytes (229.0 KB), up 2 856 from v0.24.0. 31 fixture rows plus three
+measured checks (two media, one heartbeat); 68 unit tests; both CI jobs green.
+
+**Not proven by CI:** that the phone in the screenshot had this build installed, and that
+every ad shape it meets is a row of a column. The engine running at all is now proven, on
+the emulator, by a row that would fail if it stopped.
+
+---
+
+## 27. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

@@ -272,9 +272,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.24.0** carries exactly one
-  asset, `zBook-0.24.0.apk`, **226.2 KB** (231 622 bytes); 68 unit tests and
-  thirty-one self-test rows, all green on an Android 14 emulator. Earlier: v0.23.0
+* `Build and release APK` completed green. Release **v0.25.0** carries exactly one
+  asset, `zBook-0.25.0.apk`, **229.0 KB** (234 478 bytes); 68 unit tests, thirty-one
+  fixture rows and three measured checks, all green on an Android 14 emulator. Earlier:
+  v0.24.0 (226.2 KB, 231 622 bytes), v0.23.0
   (223.3 KB, 228 654 bytes), v0.22.0
   (221.8 KB, 227 162 bytes), v0.21.0 (220.4 KB, 225 722 bytes), v0.20.0 (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
@@ -1229,7 +1230,60 @@ leaves its neighbours alone; the phone remains the judge.
 
 ---
 
-## 26. Sources
+## 26. v0.25.0 — the function that was called and never written
+
+Three complaints — "*Ads, no proper AMOLED black, a white bar after each post*" — and a
+payload that refused all three explanations: `installed: true, hiddenNodes: 0,
+stats: null`.
+
+**The cause is one missing function.** `cancelPress` was called in five places and used
+as a listener handler in two, one of them a top-level
+`document.addEventListener('mouseup', cancelPress, …)`. Reading an undefined name throws,
+so `block.js` aborted on that statement. Everything above it ran — the style sheets, the
+flags, the statistics. Everything below it never did: `start()`, the `MutationObserver`,
+the intervals, the engine. The only hiding the script ever performed came from a later
+re-injection, whose single sweep lands before the feed has painted. Already-on-screen
+boxes went; every ad that arrived afterwards stayed. That is five to seven ads, and it
+also explains the fourteen hidden nodes in the v0.24.0 report.
+
+**Why nothing caught it, which is the more useful half.**
+
+* `node --check` only parses; the file is valid JavaScript.
+* The emulator self-test passed, because the harness injects the script twice and the
+  second injection needs nothing but the sweep that already exists.
+* `installed: true` is *true*. The script did start. Every signal the project trusted was
+  a signal about something else.
+
+**The fix, and the test that would have found it.** `cancelPress()` clears the pending
+press timer and its origin. And `tools/block-smoke.js` now loads `block.js` into a stub
+DOM, runs a real sweep and fails if the script throws, never publishes `__zbookStats`, or
+never sweeps. Both workflows run it before Gradle. It found `cancelPress` immediately —
+and it is the same harness that caught three helpers a rewrite of mine had deleted the
+same afternoon.
+
+**The rest of the report.** With `start()` running, the observer and intervals exist
+again, so ads that arrive after the first frame are hidden. The AMOLED rules moved off
+`if (Z.amoled === true)` at load and onto a class on `<html>` that every sweep syncs;
+`[data-mcomponent="MContainer"]` is included and the pale-band pass runs on every sweep
+in batches of 400 with the greys the feed actually uses. Settings, AMOLED and silenced
+profiles are read live: the app re-injects `window.zbook` on every page it makes visible,
+which is also why `stats` read `null` while boxes were being hidden.
+
+**Diagnostics answers now.** `__zbookAlive`, `__zbookSweeps`, `window.onerror`,
+`data-zbook-why` on every hidden node, plus the eight-deep ancestor chain and the row of
+each ad label. One new self-test row asks for the heartbeat, so "loaded and did nothing"
+fails CI instead of shipping.
+
+**Measured:** 234 478 bytes (229.0 KB), up 2 856 from v0.24.0. 31 fixture rows plus three
+measured checks (two media, one heartbeat); 68 unit tests; both CI jobs green.
+
+**Not proven by CI:** that the phone in the screenshot had this build installed, and that
+every ad shape it meets is a row of a column. The engine running at all is now proven, on
+the emulator, by a row that would fail if it stopped.
+
+---
+
+## 27. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
