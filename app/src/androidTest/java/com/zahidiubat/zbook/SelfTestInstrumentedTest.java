@@ -33,7 +33,9 @@ public class SelfTestInstrumentedTest {
                 .getInstrumentation().startActivitySync(intent);
         try {
 
-            long deadline = System.currentTimeMillis() + 30_000;
+            // Longer than the self-test's own 25-second timeout, so the message is
+            // the self-test's explanation rather than "never finished".
+            long deadline = System.currentTimeMillis() + 60_000;
             while (SelfTest.lastResults() == null && System.currentTimeMillis() < deadline) {
                 Thread.sleep(250);
             }
