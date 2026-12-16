@@ -1475,7 +1475,7 @@ alert. The first two are what `Save video · HD` in the sheet will show, the thi
 the "Saved to Pictures/zBook" toast means, and the fourth is what the Test notification
 button separates from everything else.
 
-**Measured:** SIZE_PLACEHOLDER. Up from 258 834 bytes at v0.26.0.
+**Measured:** 266 170 bytes (259.9 KB). Up from 258 834 bytes at v0.26.0.
 
 ---
 
@@ -1551,11 +1551,120 @@ in the page…" will say — `HTTP 403 from m.facebook.com` is a login answer,
 `the post named no video file` is a parsing answer — and the third is what "Saved to
 Movies/zBook" means when it appears.
 
-**Measured:** SIZE_PLACEHOLDER. Up from 266 170 bytes at v0.27.0.
+**Measured:** 263 654 bytes (257.5 KB). Up from 266 170 bytes at v0.27.0.
 
 ---
 
-## 30. Sources
+## 30. v0.29.0 — the request Facebook would not answer, and a notification that is a message
+
+Seven screenshots, two sentences about gestures, and one about notifications:
+
+> "Video downloading doesn't work." · "Tap and holding on text should give me options to
+> select text. Not to look for media." · "Expected proper messenger notification thing.
+> Like calling screen can be shown in Locked screen. Proper notification for call and
+> instant notification for messages. Reply from notification (if possible) or at least
+> message content."
+
+### 30.1 `HTTP 400 from m.facebook.com`
+
+The previous release fetched the post from Java, with the WebView's cookies, and the phone
+answered with a status it had never shown before:
+
+```
+Looking for the video in the page…
+HTTP 400 from m.facebook.com
+```
+
+That is not a login wall and not a missing selector. A `400` is *"this request is
+malformed"*, and what was malformed about it was its provenance: Facebook serves its pages
+to a browser that arrived from its own page, with its own headers, on a connection that
+carries its own scripts' fingerprints. A bare `HttpURLConnection` GET with a cookie and a
+user agent is none of those things, and the server says so before it says anything else.
+
+**So the page fetches itself.** `block.js` grew one function:
+
+```js
+window.__zbookFetchPage = function (url, token) {
+  fetch(url, {credentials: 'include', headers: {Accept: 'text/html'}})
+    .then(r => r.text())
+    .then(html => window.zbookBridge.pageHtml(JSON.stringify({token, url, html})))
+    .catch(e => window.zbookBridge.pageHtml(JSON.stringify({token, url, error: String(e)})));
+};
+```
+
+Same origin, same cookies, same headers a real navigation would send — because it *is* the
+page's own request. `Bridge.pageHtml` hands the HTML back on the main thread, `MainActivity`
+checks the token (a reply to a question nobody is asking any more is dropped), and the same
+tested `VideoPage.files()` reads it. Java's own attempt survives as a twelve-second
+fallback, and whichever attempt fails last leaves its reason on the screen — `HTTP 400 from
+m.facebook.com` and `the post named no video file` mean two different things, and only one
+of them is worth retrying.
+
+The lesson is worth writing down, because it cost three releases: **the login is the
+WebView's, so the request should be the page's.** Every place this app fetched a Facebook
+page from Java — the post, the video page — was asking the server a question in a voice it
+does not answer. `Poll` did the same thing, and it is a small miracle that it worked at all;
+its pages are the ones Facebook still renders to anything that asks.
+
+### 30.2 A press on text is a press on text
+
+The second complaint was the previous release's own fault. `videoPost` — "this press is
+inside something video-shaped" — was folded into `mediaish`, so a paragraph of Bangla inside
+a post that merely *contained* a video counted as media, and the app answered a long press
+on text with "Nothing under the finger to save. Try holding a photo or a video". Text
+selection never got the touch, because the page had already been told the gesture was a
+media gesture.
+
+Two lines: `mediaish` is what is under the finger (`list.length > 0 || stream !== ''`), and
+`reportMedia` returns silently when it is false. The WebView's own selection then does what
+it has always done — select, translate, copy, share. There is no sheet to dismiss, because
+there is nothing to dismiss.
+
+### 30.3 A notification that is a message, and a call that can cover a locked screen
+
+"3 new messages" is a number. The person asked for the message. The same page that carries
+the counter carries the rows, so `notify/Inbox` reads them — the thread id from
+`/messages/thread/<id>/`, the name from the row's first span, the preview from the rest,
+with a trailing `2h`/`Yesterday` removed — and `Alerts.postMessages` builds a
+`MessagingStyle` notification per conversation: a name, the words, and a `RemoteInput`
+reply box. `Counts` still decides *whether* something arrived; `Inbox` decides *what*.
+
+The reply is not posted by the app. It is carried into the conversation's own composer
+(`EXTRA_REPLY_TEXT` → a script that finds the box and types into it), because an app that
+sends words the person has not seen is a different app, and because posting to Messenger
+from a background service needs a form token this app deliberately does not keep.
+
+Calls get their own channel, `IMPORTANCE_HIGH`, `USE_FULL_SCREEN_INTENT`, and
+`setFullScreenIntent` — the only mechanism Android offers to draw over a locked screen
+without an unlock. The card that appears is drawn in code (`ui/CallCard`), covers the page
+rather than replacing it, and offers **Answer** (the conversation) or **Dismiss**.
+
+The honest limits, written into Settings rather than discovered later: a call that rings
+only *inside* Messenger never becomes a page a poll can see, and a message that arrives
+while the phone is asleep is found by the next check, not by push. Meta pushes to Meta's
+own apps; nobody else can. What changed is that a check now finds *who* and *what*, and
+that the check happens every five minutes by default instead of fifteen.
+
+### 30.4 What this release proves, and what it cannot
+
+**Proved on the Android 14 emulator:** 98 files compile, 89 unit tests pass (eight new, for
+`Inbox`), 34 fixture rows still hold, the launch test passes, and both workflows are green.
+The two new channels, the reply receiver and the full-screen intent are declared and
+resolvable — the launch test would fail on a missing receiver class.
+
+**Not proved, and not provable here:** that an in-page `fetch` of a post returns
+`playable_url` (Facebook may answer the page itself with an interstitial); that the messages
+page's rows still have the shape `Inbox` reads; that a locked Realme 2312DRA50C shows the
+full-screen intent rather than a heads-up notification; and that a reply typed into the
+notification lands in the composer. Each of those is one tap away now: the three test
+buttons in Settings post the real shapes, and Diagnostics says which channel each went
+through and whether the system is blocking it.
+
+**Measured:** 277 426 bytes (270.9 KB). Up from 263 654 bytes at v0.28.0.
+
+---
+
+## 31. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

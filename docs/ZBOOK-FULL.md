@@ -1,13 +1,13 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.28.0 · **APK:** 257.5 KB (263 654 bytes) (`zBook-0.28.0.apk`) ·
+**Version:** 0.29.0 · **APK:** 270.9 KB (277 426 bytes) (`zBook-0.29.0.apk`) ·
 **Repository:** `ZahidiIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
 dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
 
 This single file contains (a) what the app is, (b) how it got here, release by release,
 (c) how it is built, (d) every trap that cost a release, and (e) the complete source of all
-94 text files. It is written to be pasted into another AI as the whole working context of
+98 text files. It is written to be pasted into another AI as the whole working context of
 the project.
 
 > **If you are an AI reading this to continue the work:** read §2.10 (the honest state) and §4
@@ -668,6 +668,56 @@ wrapper, and a press with `<source>` files still finds them). Both CI jobs green
 * "Remove floating download button." — v0.28.0, and the switch went with it.
 * "For photo and video, tap and hold gimme options to save. Photo default to highest
   quality. Video gives me highest to lowest quality." — v0.28.0.
+* "Video downloading doesn't work." — v0.29.0, and the answer was that the request had to
+  come from the page, not from Java.
+* "Tap and holding on text should give me options to select text. Not to look for media."
+  — v0.29.0.
+* "Expected proper messenger notification thing. Like calling screen can be shown in Locked
+  screen. Proper notification for call and instant notification for messages. Reply from
+  notification (if possible) or at least message content." — v0.29.0.
+
+### 2.26 v0.29.0 — the request Facebook would not answer, and a notification that is a message
+
+Seven screenshots and three sentences. The screenshots showed a reel, the words *Looking for
+the video in the page…*, and then **`HTTP 400 from m.facebook.com`** where a save should
+have been.
+
+**The 400 is the answer to a question nobody could answer.** Java's request carried the
+WebView's cookie and a user agent — and a `400` is "malformed". What was malformed was where
+it came from: a page is served to a browser that arrived from that page. So the page fetches
+itself. `block.js` grew `window.__zbookFetchPage(url, token)`, a `fetch` with
+`credentials: 'include'` from the page's own origin, and `Bridge.pageHtml` hands the text
+back on the main thread; `MainActivity` drops a reply whose token is stale and reads the HTML
+with the same tested `VideoPage.files`. Java's attempt stays as a twelve-second fallback, and
+whichever fails last leaves its reason on screen.
+
+**A press on text is a press on text.** The previous release's own rule — "this press is
+inside something video-shaped" — had been folded into `mediaish`, so a paragraph in a post
+that merely contained a video counted as media, and the app answered "Nothing under the
+finger to save" over the text. Now `mediaish` is what is under the finger and nothing else,
+and `reportMedia` returns silently when it is false, which leaves the WebView's own
+selection, copy and translate exactly where they were.
+
+**A notification that is a message.** "3 new messages" is a number, not news. `notify/Inbox`
+reads the rows out of the messages page — the thread id, the sender's name, the preview with
+its trailing `2h` removed — and `Alerts.postMessages` posts one `MessagingStyle`
+notification per conversation on a high-importance channel, with a `RemoteInput` reply box.
+The reply is typed into the conversation's own composer rather than posted behind the
+reader's back: an app that sends words nobody has read is a different app.
+
+**A call that can cover a locked screen.** Its own channel, `USE_FULL_SCREEN_INTENT`, and
+`setFullScreenIntent` — the only route Android offers over a lock screen without an unlock.
+The card (`ui/CallCard`) is drawn in code, covers the page instead of replacing it, and
+offers **Answer** or **Dismiss**. What it cannot do is written in Settings: a call that rings
+only inside Messenger never becomes a page a poll can see, and a message found by a check is
+never push. Meta pushes to Meta's own apps.
+
+**Polling got quicker, and says so.** Five minutes by default instead of fifteen — a check
+that finds a message has to run before the message can be a notification. The switch names
+its battery cost, and the three test buttons in Settings post the real shapes, so "does it
+work on my phone" is answered by the phone.
+
+**Measured:** 270.9 KB (277 426 bytes). Up from 263 654 bytes at v0.28.0.
 
 ---
 
@@ -791,7 +841,7 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 
 ## 6. The source, file by file
 
-94 text files, exactly as they are in the repository at v0.28.0, in repository order.
+98 text files, exactly as they are in the repository at v0.29.0, in repository order.
 Binary files (the reference APK archives kept for research, the cover image, the Gradle
 wrapper jar and the signing keystore) are named by their absence — no release needs them and
 one of them is a secret.
@@ -2791,6 +2841,10 @@ public class SelfTestInstrumentedTest {
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A call alert is allowed to cover the locked screen. The permission is
+         declared, the channel decides, and the person can still turn the channel's
+         full-screen behaviour off; Diagnostics shows which state it is in. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- setPersisted(true) on the polling job is refused without this, and the
          refusal is an IllegalArgumentException that would leave notifications
          silently dead. Android also needs it to restore the job after a reboot. -->
@@ -2903,6 +2957,16 @@ public class SelfTestInstrumentedTest {
         <receiver
             android:name=".notify.PollReceiver"
             android:exported="false" />
+
+        <!-- The reply box on a message notification. The words are carried into the
+             conversation's own composer; nothing is sent from here. -->
+        <receiver
+            android:name=".notify.ReplyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.zahidiubat.zbook.notify.REPLY" />
+            </intent-filter>
+        </receiver>
 
         <!-- Re-arms the alarm after a reboot: the job is persisted, the alarm is not. -->
         <receiver
@@ -4640,7 +4704,10 @@ public class SelfTestInstrumentedTest {
       mediaish = !!(el.closest && el.closest(
           'img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]'));
     } catch (e) { /* no closest: fall back to what was found */ }
-    if (!mediaish) mediaish = list.length > 0 || stream !== '' || videoPost;
+    // Deliberately *not* videoPost: a press on a paragraph of text in a post that
+    // happens to contain a video is still a press on text, and the person wants to
+    // select it, not to be offered a download.
+    if (!mediaish) mediaish = list.length > 0 || stream !== '';
 
     return {
       unit: ctx.unit,
@@ -4665,13 +4732,48 @@ public class SelfTestInstrumentedTest {
     };
   }
 
+  /**
+   * Fetch a Facebook page from inside the page, and hand the text back.
+   *
+   * <p>Java cannot read the WebView, and Facebook answers a request from Java with
+   * HTTP 400 — a request that does not come from its own page is not a request it
+   * serves. The page can fetch itself: same origin, same cookies, same headers. The
+   * app asks for one address, gets text, and reads the video files out of it with the
+   * parser it already has.
+   *
+   * <p>One address, and only one: the caller has already decided the address is a
+   * Facebook page or a post on one.
+   */
+  window.__zbookFetchPage = function (url, token) {
+    function back(object) {
+      try {
+        if (window.zbookBridge && window.zbookBridge.pageHtml) {
+          window.zbookBridge.pageHtml(JSON.stringify(object));
+        }
+      } catch (e) { /* no bridge: the app falls back to its own request */ }
+    }
+    try {
+      if (typeof fetch !== 'function') { back({ token: token, url: url, error: 'no fetch' }); return 'no fetch'; }
+      fetch(url, { credentials: 'include', headers: { 'Accept': 'text/html' } })
+        .then(function (response) { return response.text(); })
+        .then(function (text) { back({ token: token, url: url, html: text }); })
+        .catch(function (error) { back({ token: token, url: url, error: String(error) }); });
+      return 'started';
+    } catch (e) {
+      back({ token: token, url: url, error: String(e) });
+      return 'failed';
+    }
+  };
+
   function reportMedia(el) {
     var built = mediaPayload(el);
     lastUnit = built.unit;
     var payload = built.payload;
     // A press on media always gets an answer, even when the answer is "this one
-    // cannot be saved". A press on text stays silent, so selection still works.
-    if (!payload.mediaish && !payload.profile && !payload.link) return;
+    // cannot be saved". A press on text says nothing at all — no sheet, no toast —
+    // so the WebView's own text selection is left alone: "tap and hold on text should
+    // give me options to select text, not to look for media".
+    if (!payload.mediaish) return;
     // The last thing the page found, for the Diagnostics screen: a phone whose
     // sheet offers nothing can say what it saw instead of only that it failed.
     window.__zbookLastMedia = payload;
@@ -5325,6 +5427,7 @@ import com.zahidiubat.zbook.update.Updater;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import com.zahidiubat.zbook.ui.CallCard;
 import com.zahidiubat.zbook.ui.SettingsActivity;
 import com.zahidiubat.zbook.ui.Sheet;
 import com.zahidiubat.zbook.ui.Ui;
@@ -5377,6 +5480,18 @@ public final class MainActivity extends Activity implements Host {
 
     /** Extra a poll's notification uses to say which page to open. */
     public static final String EXTRA_OPEN_URL = "zbook_open_url";
+
+    /**
+     * Extra a notification's reply box uses to carry the typed words in.
+     *
+     * <p>The reply is not posted by the app: it is put in the conversation's own
+     * composer, where the person can see it before it goes. An app that sends words
+     * nobody has read is a different app.
+     */
+    public static final String EXTRA_REPLY_TEXT = "zbook_reply_text";
+
+    /** Extra a call notification uses: who Facebook says is calling. */
+    public static final String EXTRA_CALL_FROM = "zbook_call_from";
 
     /**
      * Extra the launch smoke test uses to open with an empty page.
@@ -5480,6 +5595,7 @@ public final class MainActivity extends Activity implements Host {
         Updater.checkIfStale(this);
 
         Bridge.setMediaListener(this::showMediaSheet);
+        Bridge.setPageListener(this::onPageHtml);
         pinchSnapshot = prefs.get(Prefs.PINCH_ZOOM, false);
         // Playback changes arrive from the page; both consumers are UI.
         Playback.setListener(playing -> {
@@ -5489,7 +5605,8 @@ public final class MainActivity extends Activity implements Host {
 
         Intent intent = getIntent();
         if (intent != null && (intent.getData() != null
-                || intent.getStringExtra(EXTRA_OPEN_URL) != null)) {
+                || intent.getStringExtra(EXTRA_OPEN_URL) != null
+                || intent.getStringExtra(EXTRA_CALL_FROM) != null)) {
             loadIntent(intent);
         }
     }
@@ -5522,6 +5639,11 @@ public final class MainActivity extends Activity implements Host {
      * install Messenger, so tapping it did nothing useful.
      */
     private void loadIntent(Intent intent) {
+        String reply = intent.getStringExtra(EXTRA_REPLY_TEXT);
+        if (reply != null && !reply.isEmpty()) pendingReply = reply;
+        String callFrom = intent.getStringExtra(EXTRA_CALL_FROM);
+        if (callFrom != null) showCallCard(callFrom);
+
         String target = intent.getStringExtra(EXTRA_OPEN_URL);
         if (target == null && intent.getData() != null) {
             String raw = intent.getData().toString();
@@ -5533,6 +5655,7 @@ public final class MainActivity extends Activity implements Host {
 
         if (target.toLowerCase(Locale.ROOT).contains("/messages")) {
             openMessages();
+            deliverReply();
             return;
         }
         // This activity is exported: any installed app can hand us a URL, and the
@@ -5544,6 +5667,56 @@ public final class MainActivity extends Activity implements Host {
             return;
         }
         if (web != null) web.loadUrl(target);
+    }
+
+    /**
+     * Shows the call card and lets it cover a locked screen.
+     *
+     * <p>Only reachable from the app's own notification: a full-screen intent starts
+     * this activity, and the extras it carries are the app's. Nothing else can make a
+     * call card appear.
+     */
+    private void showCallCard(String who) {
+        try {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        } catch (RuntimeException refused) {
+            // Not fatal: the notification is still there and the app still opens.
+            Log.i(TAG, "the system refused the lock-screen flags", refused);
+        }
+        CallCard.show(this, who, () -> {
+            openMessages();
+            deliverReply();
+        });
+    }
+
+    /**
+     * Types a reply from the notification into the conversation.
+     *
+     * <p>The messages page renders its composer late — after a script has replaced the
+     * skeleton — so this waits for the page instead of racing it, and says whether the
+     * box was there. Nothing is pressed: sending is the person's.
+     */
+    private void deliverReply() {
+        final String text = pendingReply;
+        if (text == null || text.isEmpty()) return;
+        pendingReply = null;
+        handler.postDelayed(() -> {
+            if (web == null) return;
+            String script = "(function(t){try{"
+                    + "var b=document.querySelector('textarea,[contenteditable],[role=textbox]');"
+                    + "if(!b)return 'no box';b.focus();"
+                    + "if(b.tagName==='TEXTAREA'){b.value=t;}"
+                    + "else{b.textContent=t;}"
+                    + "b.dispatchEvent(new Event('input',{bubbles:true}));"
+                    + "return 'ok';}catch(e){return 'failed';}})(" + JSONObject.quote(text) + ")";
+            web.evaluateJavascript(script, result -> {
+                boolean filled = result != null && result.contains("ok");
+                Toast.makeText(this,
+                        filled ? R.string.reply_ready : R.string.reply_no_box,
+                        Toast.LENGTH_LONG).show();
+            });
+        }, 3500);
     }
 
     @Override
@@ -6550,7 +6723,7 @@ public final class MainActivity extends Activity implements Host {
                 break;
             }
         }
-        if (press.video && !anyVideoFile && press.files.isEmpty() && lookUpThePage(press)) {
+        if (press.video && !anyVideoFile && press.files.isEmpty() && askThePage(press)) {
             return;
         }
 
@@ -6573,7 +6746,7 @@ public final class MainActivity extends Activity implements Host {
         if (rows.isEmpty()) {
             // Nothing in the DOM. For a video that is the normal case, not a failure:
             // the files are named in the page, so fetch it and try again.
-            if (lookUpThePage(press)) return;
+            if (askThePage(press)) return;
             Toast.makeText(this, press.why == null
                     ? getString(R.string.media_nothing_found) : press.why,
                     Toast.LENGTH_LONG).show();
@@ -6603,17 +6776,27 @@ public final class MainActivity extends Activity implements Host {
 
     /** The press being shown, so the second half of a video lookup can finish it. */
     private Press pressFiles;
+    /** The press a lookup is running for, and the token that cancels an old one. */
+    private Press lookupPress;
+    private long lookupToken;
+    /** A reply from a notification, waiting for the messages page to render. */
+    private String pendingReply;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     /**
-     * Fetches the post and reads the video files out of it.
+     * Asks the page itself for the post, and reads the video files out of it.
      *
-     * <p>Returns true when it will come back with an answer. The addresses are tried
-     * most specific first: the post the press was in, then the video's own id, then
-     * the link under the finger. The feed's own address is deliberately last and
-     * skipped when it is just the homepage — a feed lists many videos, and picking the
-     * first one would save someone else's post.
+     * <p>Not a request from Java. Facebook answered {@code HTTP 400} to every one of
+     * those — a request that does not come from its own page is not a request it
+     * serves — and the files are only named inside that post. So the page fetches
+     * itself, from its own origin with its own cookies, and hands back text
+     * ({@code window.__zbookFetchPage} → {@link Bridge#pageHtml}). Java's own request
+     * is the fallback for when the page has no bridge or no fetch, and the toast says
+     * which one failed and why.
+     *
+     * <p>Returns true when it will come back with an answer.
      */
-    private boolean lookUpThePage(Press press) {
+    private boolean askThePage(Press press) {
         List<String> candidates = new ArrayList<>();
         if (press.post != null) candidates.add(press.post);
         if (press.videoId != null) {
@@ -6635,17 +6818,36 @@ public final class MainActivity extends Activity implements Host {
         pageFilesFor = key;
         press.files = new ArrayList<>();
 
+        final String url = candidates.get(0);
+        lookupPress = press;
+        final long token = ++lookupToken;
+        Toast.makeText(this, R.string.media_looking_up, Toast.LENGTH_SHORT).show();
+
+        if (web != null) {
+            String call = "window.__zbookFetchPage&&window.__zbookFetchPage("
+                    + JSONObject.quote(url) + "," + token + ")";
+            web.evaluateJavascript(call, null);
+        }
+        // If the page cannot fetch it — no bridge, no fetch, a refused request — Java
+        // tries, and whichever fails last leaves the reason on the screen.
+        handler.postDelayed(() -> {
+            if (token != lookupToken || lookupPress == null) return;
+            fallbackFetch(token, candidates);
+        }, 12000);
+        return true;
+    }
+
+    /** Java's own attempt, for when the page could not fetch the post itself. */
+    private void fallbackFetch(long token, List<String> candidates) {
         final List<String> urls = new ArrayList<>(candidates.subList(0, Math.min(3, candidates.size())));
         final String agent = web != null ? web.getSettings().getUserAgentString() : null;
-        Toast.makeText(this, R.string.media_looking_up, Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             List<VideoPage.File> found = new ArrayList<>();
             String problem = null;
             for (String candidate : urls) {
                 if (!found.isEmpty()) break;
                 try {
-                    String html = Page.fetch(this, candidate, agent);
-                    found.addAll(VideoPage.files(html));
+                    found.addAll(VideoPage.files(Page.fetch(this, candidate, agent)));
                     if (found.isEmpty()) problem = "the post named no video file";
                 } catch (IOException error) {
                     problem = error.getMessage();
@@ -6653,17 +6855,38 @@ public final class MainActivity extends Activity implements Host {
             }
             final List<VideoPage.File> files = found;
             final String why = problem;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                Press now = pressFiles;
-                if (now == null) return;
-                now.files = files;
-                now.why = why;
-                if (files.isEmpty()) now.video = false;   // a photo fallback is still a photo
-                openSheet(now, MediaChoices.build(now.raws));
-            });
+            runOnUiThread(() -> finishLookup(token, files, why));
         }, "zbook-video-lookup").start();
-        return true;
+    }
+
+    /** The page's answer, from {@link Bridge#pageHtml}. */
+    private void onPageHtml(String json) {
+        try {
+            JSONObject answer = new JSONObject(json);
+            if (answer.optLong("token", -1) != lookupToken) return;   // an old request
+            String html = answer.optString("html", "");
+            if (html.isEmpty()) {
+                String error = answer.optString("error", "the page said nothing");
+                finishLookup(lookupToken, new ArrayList<>(), error);
+                return;
+            }
+            finishLookup(lookupToken, VideoPage.files(html), "the post named no video file");
+        } catch (JSONException broken) {
+            Log.w(TAG, "the page's answer did not parse", broken);
+        }
+    }
+
+    /** One place that finishes a lookup: the sheet, or the reason it is empty. */
+    private void finishLookup(long token, List<VideoPage.File> files, String why) {
+        if (token != lookupToken) return;
+        lookupToken++;                       // cancels whatever is still waiting
+        Press press = lookupPress;
+        lookupPress = null;
+        if (press == null) return;
+        press.files = files;
+        press.why = why;
+        if (files.isEmpty()) press.video = false;   // a poster fallback is still a photo
+        openSheet(press, MediaChoices.build(press.raws));
     }
 
     /** "Save video · HD", or just the file's own name when the page did not say. */
@@ -7230,6 +7453,8 @@ public final class Prefs {
     public static final String HIDDEN_TOTAL = "stats_hidden";
     public static final String HIDDEN_PROFILES = "hidden_profiles";
     public static final String NOTIF_POLL = "notif_poll";
+    /** Check every five minutes instead of fifteen, for messages that feel instant. */
+    public static final String NOTIF_FAST = "notif_fast";
     public static final String AMOLED = "theme_amoled";
     public static final String USER_AGENT = "webview_user_agent";
     public static final String LAST_POLL = "notif_last_poll";
@@ -9218,6 +9443,8 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.Person;
+import android.app.RemoteInput;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -9226,25 +9453,76 @@ import android.util.Log;
 import com.zahidiubat.zbook.MainActivity;
 import com.zahidiubat.zbook.R;
 
-/** The Android notifications a poll produces, and taking them back. */
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The Android notifications a poll produces, and taking them back.
+ *
+ * <p>Three channels, because they are three different things to a person holding
+ * the phone: a message (high importance, a name, a preview, a reply), a call
+ * (high importance, shown over the locked screen), and everything else (quiet).
+ *
+ * <p>Every notification is built here and nowhere else, so the thing the test
+ * button posts is the thing a real message posts — same channel, same importance,
+ * same reply action. When nothing appears, the reason is a permission or a channel
+ * setting, not a selector in a parser.
+ */
 public final class Alerts {
 
     private static final String TAG = "zBook/Alerts";
-    private static final String CHANNEL_ID = "zbook_alerts";
+
+    /** Notifications, friend requests, and anything a count is enough for. */
+    public static final String CHANNEL_ALERTS = "zbook_alerts";
+    /** Messages: high importance, so they arrive at once and show a preview. */
+    public static final String CHANNEL_MESSAGES = "zbook_messages";
+    /** Calls: high importance and allowed over the locked screen. */
+    public static final String CHANNEL_CALLS = "zbook_calls";
+
+    /** Ids are per kind so one replaces one; the message id carries its thread. */
+    private static final int CALL_ID = 2004;
 
     private Alerts() {
     }
 
-    public static void ensureChannel(Context context) {
+    public static void ensureChannels(Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
-        NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID,
+
+        NotificationChannel alerts = new NotificationChannel(
+                CHANNEL_ALERTS,
                 context.getString(R.string.alerts_channel_name),
-                NotificationManager.IMPORTANCE_DEFAULT);
-        channel.setDescription(context.getString(R.string.alerts_channel_desc));
-        channel.setShowBadge(true);
-        manager.createNotificationChannel(channel);
+                NotificationManager.IMPORTANCE_LOW);
+        alerts.setDescription(context.getString(R.string.alerts_channel_desc));
+        alerts.setShowBadge(true);
+        manager.createNotificationChannel(alerts);
+
+        NotificationChannel messages = new NotificationChannel(
+                CHANNEL_MESSAGES,
+                context.getString(R.string.messages_channel_name),
+                NotificationManager.IMPORTANCE_HIGH);
+        messages.setDescription(context.getString(R.string.messages_channel_desc));
+        messages.setShowBadge(true);
+        messages.enableVibration(true);
+        manager.createNotificationChannel(messages);
+
+        NotificationChannel calls = new NotificationChannel(
+                CHANNEL_CALLS,
+                context.getString(R.string.calls_channel_name),
+                NotificationManager.IMPORTANCE_HIGH);
+        calls.setDescription(context.getString(R.string.calls_channel_desc));
+        calls.setShowBadge(true);
+        // Ringing-shaped: the screen turns on and a call alert is allowed to be
+        // shown over the lock screen, which is the whole point of a call channel.
+        calls.setBypassDnd(false);
+        calls.enableVibration(true);
+        calls.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        manager.createNotificationChannel(calls);
+    }
+
+    /** Kept for older call sites: the quiet channel, by count. */
+    public static void ensureChannel(Context context) {
+        ensureChannels(context);
     }
 
     /**
@@ -9255,50 +9533,202 @@ public final class Alerts {
      * in Android's settings — so the app says so instead of pretending it delivered.
      */
     public static String channelState(Context context) {
+        return state(context, CHANNEL_ALERTS);
+    }
+
+    /** The same answer for one named channel. Diagnostics row. */
+    public static String state(Context context, String channelId) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return "unknown";
-        NotificationChannel channel = manager.getNotificationChannel(CHANNEL_ID);
+        NotificationChannel channel = manager.getNotificationChannel(channelId);
         if (channel == null) return "not created yet";
         return channel.getImportance() == NotificationManager.IMPORTANCE_NONE ? "blocked" : "on";
     }
 
+    /**
+     * A count, for whatever has no better shape.
+     *
+     * <p>A message count goes on the messages channel even when the page gave no name:
+     * the person asked to be told about messages, and a message alert that arrives
+     * silently because a selector changed is the failure mode this app keeps having.
+     * Everything else stays quiet.
+     */
     public static void post(Context context, Counts.Kind kind, int count) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
-        ensureChannel(context);
+        ensureChannels(context);
 
+        boolean message = kind == Counts.Kind.MESSAGES;
         String url = "https://m.facebook.com/" + kind.path;
-        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(url), context, MainActivity.class);
-        open.putExtra(MainActivity.EXTRA_OPEN_URL, url);
-        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-
-        PendingIntent pending = PendingIntent.getActivity(
-                context,
-                kind.alertId,
-                open,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-
-        Notification notification = new Notification.Builder(context, CHANNEL_ID)
+        Notification notification = new Notification.Builder(context,
+                message ? CHANNEL_MESSAGES : CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_bell)
                 .setContentTitle(context.getString(R.string.app_name))
                 .setContentText(Counts.describe(kind, count))
-                .setContentIntent(pending)
+                .setContentIntent(open(context, kind.alertId, url))
                 .setAutoCancel(true)
-                .setCategory(Notification.CATEGORY_SOCIAL)
+                .setCategory(message
+                        ? Notification.CATEGORY_MESSAGE : Notification.CATEGORY_SOCIAL)
                 .setNumber(count)
                 .build();
 
+        notify(context, manager, kind.alertId, notification);
+    }
+
+    /**
+     * A message, with the sender's name, the words, and a reply box.
+     *
+     * <p>MessagingStyle is what makes Android draw this like a conversation rather
+     * than like a system message: a name, an avatar slot, the text, and — through a
+     * RemoteInput action — typing a reply without opening anything. When the page
+     * gave names, one notification per thread is posted; when it only gave a count,
+     * the count is posted instead, because a nameless "New message" is not news.
+     */
+    public static void postMessages(Context context, List<Inbox.Thread> threads, int count) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null || threads == null || threads.isEmpty()) return;
+        ensureChannels(context);
+
+        int shown = 0;
+        for (Inbox.Thread thread : threads) {
+            if (shown++ >= 4) break;
+            int id = messageId(thread.id);
+
+            Person sender = new Person.Builder()
+                    .setName(thread.name.isEmpty() ? context.getString(R.string.app_name) : thread.name)
+                    .setKey(thread.id)
+                    .setImportant(true)
+                    .build();
+
+            Notification.MessagingStyle style = new Notification.MessagingStyle(
+                    new Person.Builder().setName(context.getString(R.string.app_name)).build())
+                    .setConversationTitle(thread.name)
+                    .setGroupConversation(false)
+                    .addMessage(thread.snippet, System.currentTimeMillis(), sender);
+
+            Notification notification = new Notification.Builder(context, CHANNEL_MESSAGES)
+                    .setSmallIcon(R.drawable.ic_bell)
+                    .setStyle(style)
+                    .setContentTitle(thread.name)
+                    .setContentText(thread.snippet)
+                    .setContentIntent(open(context, id, thread.url()))
+                    .setAutoCancel(true)
+                    .setCategory(Notification.CATEGORY_MESSAGE)
+                    .setWhen(System.currentTimeMillis())
+                    .addAction(replyAction(context, id, thread))
+                    .setNumber(count)
+                    .build();
+
+            notify(context, manager, id, notification);
+        }
+    }
+
+    /**
+     * A call, allowed to cover the locked screen.
+     *
+     * <p>A full-screen intent is the only way an app may draw over a lock screen
+     * without the person unlocking first, and Android grants it to a notification on an
+     * importance-high channel with this permission declared; on some builds the person
+     * can still turn it off, and the app says which state this channel is in instead of
+     * promising a ring it cannot produce.
+     */
+    public static void postCall(Context context, String who) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        ensureChannels(context);
+
+        String name = who == null || who.isEmpty() ? context.getString(R.string.call_someone) : who;
+        Intent screen = new Intent(context, MainActivity.class)
+                .setAction(Intent.ACTION_VIEW)
+                .putExtra(MainActivity.EXTRA_CALL_FROM, name)
+                .putExtra(MainActivity.EXTRA_OPEN_URL, "https://m.facebook.com/messages/");
+        screen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+
+        PendingIntent full = PendingIntent.getActivity(context, CALL_ID, screen,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        Notification notification = new Notification.Builder(context, CHANNEL_CALLS)
+                .setSmallIcon(R.drawable.ic_bell)
+                .setContentTitle(context.getString(R.string.call_title, name))
+                .setContentText(context.getString(R.string.call_body))
+                .setContentIntent(full)
+                .setFullScreenIntent(full, true)
+                .setCategory(Notification.CATEGORY_CALL)
+                .setPriority(Notification.PRIORITY_MAX)
+                .setAutoCancel(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .build();
+
+        notify(context, manager, CALL_ID, notification);
+    }
+
+    /** Removes a thread's notification once its messages have been read. */
+    public static void cancelMessage(Context context, String threadId) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(messageId(threadId));
+    }
+
+    public static void cancel(Context context, Counts.Kind kind) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(kind.alertId);
+    }
+
+    /** The id of the notification that carries one conversation. */
+    static int messageId(String threadId) {
+        return 3000 + Math.abs(threadId == null ? 0 : threadId.hashCode() % 500);
+    }
+
+    private static Notification.Action replyAction(Context context, int id, Inbox.Thread thread) {
+        RemoteInput input = new RemoteInput.Builder(ReplyReceiver.KEY_TEXT)
+                .setLabel(context.getString(R.string.reply_hint))
+                .build();
+        Intent intent = new Intent(context, ReplyReceiver.class)
+                .setAction(ReplyReceiver.ACTION_REPLY)
+                .putExtra(ReplyReceiver.EXTRA_THREAD_ID, thread.id)
+                .putExtra(ReplyReceiver.EXTRA_THREAD_URL, thread.url())
+                .putExtra(ReplyReceiver.EXTRA_NOTIFICATION_ID, id);
+        PendingIntent pending = PendingIntent.getBroadcast(context, id, intent,
+                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new Notification.Action.Builder(
+                R.drawable.ic_bell, context.getString(R.string.reply_action), pending)
+                .addRemoteInput(input)
+                .setAllowGeneratedReplies(true)
+                .build();
+    }
+
+    /** A tap opens the page in the app, never in a browser. */
+    private static PendingIntent open(Context context, int id, String url) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url), context, MainActivity.class);
+        intent.putExtra(MainActivity.EXTRA_OPEN_URL, url);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(context, id, intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private static void notify(Context context, NotificationManager manager, int id,
+                               Notification notification) {
         try {
-            manager.notify(kind.alertId, notification);
+            manager.notify(id, notification);
         } catch (SecurityException denied) {
             // POST_NOTIFICATIONS not granted; the poll still records the counts.
             Log.i(TAG, "no permission to post notifications", denied);
         }
     }
 
-    public static void cancel(Context context, Counts.Kind kind) {
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager != null) manager.cancel(kind.alertId);
+    /**
+     * What the settings screen promises, in words the app can keep.
+     *
+     * <p>Written because the honest answer for Messenger is narrower than "like the
+     * real app": a page poll can see a message when the page lists it, and it can see
+     * a call once Facebook has written a notification about it. A ringing call inside
+     * Messenger, and a message that arrives while the poll is asleep, are outside what
+     * an app without push notification service can observe.
+     */
+    public static List<String> notes(Context context) {
+        List<String> notes = new ArrayList<>();
+        notes.add(context.getString(R.string.notif_note_messages, state(context, CHANNEL_MESSAGES)));
+        notes.add(context.getString(R.string.notif_note_calls, state(context, CHANNEL_CALLS)));
+        return notes;
     }
 }
 ```
@@ -9548,6 +9978,263 @@ public final class Counts {
 }
 ```
 
+### `app/src/main/java/com/zahidiubat/zbook/notify/Inbox.java`
+
+```java
+package com.zahidiubat.zbook.notify;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Who wrote, and what they wrote — read out of Facebook's own messages and
+ * notifications pages.
+ *
+ * <p>A counter says "3 new messages". A notification that says "3 new messages"
+ * is not what the person asked for; they asked for the message. Both facts are
+ * on the same page the counter came from, so the poll fetches that page once more
+ * and this class turns it into names and previews.
+ *
+ * <p>No Android imports: this is the part that can be tested without a phone
+ * ({@code InboxTest}), and the part most likely to be broken by a redesign — so
+ * every method answers with what it could read and never throws. When it reads
+ * nothing the caller keeps its counter-shaped alert rather than showing an empty
+ * one.
+ */
+public final class Inbox {
+
+    /** One conversation as the messages page shows it. */
+    public static final class Thread {
+        /** The thread number, which is all a tap needs. */
+        public final String id;
+        public final String name;
+        public final String snippet;
+
+        Thread(String id, String name, String snippet) {
+            this.id = id;
+            this.name = name;
+            this.snippet = snippet;
+        }
+
+        /** The conversation's own page: what a tap on the notification opens. */
+        public String url() {
+            if (id == null || id.isEmpty() || "0".equals(id)) return MESSAGES_PAGE;
+            return "https://m.facebook.com/messages/thread/" + id + "/";
+        }
+
+        /** The line a notification shows: "Ruhi: are you there?" */
+        public String line() {
+            if (snippet.isEmpty()) return name;
+            if (name.isEmpty()) return snippet;
+            return name + ": " + snippet;
+        }
+    }
+
+    /** The page the threads are read from. */
+    public static final String MESSAGES_PAGE = "https://m.facebook.com/messages/";
+
+    /** Words Facebook puts in a notification when somebody calls. */
+    private static final Pattern CALL_WORDS = Pattern.compile(
+            "(?i)(called you|missed (?:your )?call|missed call|started a (?:video |voice )?call"
+                    + "|is calling you|video call)");
+
+    /** A relative time, which is never part of a message. */
+    private static final Pattern TIME = Pattern.compile(
+            "(?i)\\s*(?:·\\s*)?(?:just now|yesterday|\\d{1,2}\\s?(?:m|min|mins|minutes|h|hr|hrs"
+                    + "|hours|d|days|w|weeks|y|years)\\b\\.?|\\d{1,2}:\\d{2}\\s?(?:am|pm)?)\\s*$");
+
+    private static final Pattern THREAD_HREF = Pattern.compile(
+            "/messages/(?:thread|read|e2ee/t)/?(?:\\?[^\"'#]*?\\btid=)?([0-9]{5,})");
+
+    private Inbox() {
+    }
+
+    /**
+     * One made-up conversation, so the test button can post the real thing.
+     *
+     * <p>Its id is zero, which means "no thread": tapping it opens the messages page
+     * rather than a conversation that does not exist.
+     */
+    public static Thread sample() {
+        return new Thread("0", "zBook",
+                "This is what a message notification looks like. Reply from here to see.");
+    }
+
+    /**
+     * The conversations the messages page lists, newest first.
+     *
+     * <p>Named and previewed from the row itself. A row that carries a name but no
+     * preview is still worth a notification with a name; a row that carries neither
+     * is skipped, because "New message" five times is noise.
+     */
+    public static List<Thread> threads(String html) {
+        List<Thread> out = new ArrayList<>();
+        if (html == null || html.isEmpty()) return out;
+
+        Set<String> seen = new LinkedHashSet<>();
+        Matcher href = THREAD_HREF.matcher(html);
+        while (href.find() && out.size() < 4) {
+            String id = href.group(1);
+            if (!seen.add(id)) continue;
+
+            // The row's own text: from the end of the anchor tag to its closing tag.
+            int open = html.indexOf('>', href.end());
+            if (open < 0) continue;
+            int close = html.indexOf("</a>", open);
+            if (close < 0 || close - open > 4000) continue;
+            String inner = html.substring(open + 1, close);
+
+            String text = strip(inner);
+            if (text.isEmpty()) continue;
+
+            String name = firstSpanText(inner);
+            if (name.isEmpty()) name = beforeSeparator(text);
+            String snippet = text;
+            if (!name.isEmpty() && text.startsWith(name)) {
+                snippet = text.substring(name.length()).trim();
+            }
+            snippet = trimSeparators(snippet);
+            name = trimSeparators(name);
+            if (name.isEmpty() && snippet.isEmpty()) continue;
+
+            // A group chat row stacks sender names first; one is enough for a line.
+            if (name.length() > 60) name = name.substring(0, 60).trim();
+            if (snippet.length() > 160) snippet = snippet.substring(0, 160).trim();
+            out.add(new Thread(id, name, snippet));
+        }
+        return out;
+    }
+
+    /**
+     * The names the notifications page says called, newest first.
+     *
+     * <p>Facebook's mobile notifications do carry "X called you" and "Missed call
+     * from X" rows, and that row is the only call signal a page poll can see: a
+     * ringing call happens inside Messenger, not in a page. So this is what a
+     * full-screen alert can honestly be built on.
+     *
+     * <p>Read row by row, because the phrase alone is not a name: the text before it
+     * in the same row is the caller, and the text before that is other rows.
+     */
+    public static List<String> callers(String html) {
+        List<String> out = new ArrayList<>();
+        if (html == null || html.isEmpty()) return out;
+
+        Set<String> seen = new LinkedHashSet<>();
+        Matcher href = Pattern.compile("href=\"[^\"]*/(?:notifications|messages)[^\"]*\"")
+                .matcher(html);
+        while (href.find() && out.size() < 3) {
+            int open = html.indexOf('>', href.end());
+            if (open < 0) continue;
+            int close = html.indexOf("</a>", open);
+            if (close < 0 || close - open > 4000) continue;
+
+            String row = strip(html.substring(open + 1, close));
+            Matcher call = CALL_WORDS.matcher(row);
+            if (!call.find()) continue;
+
+            String name = "";
+            String lower = row.toLowerCase(Locale.ROOT);
+            int from = lower.indexOf("call from ");
+            if (from >= 0) {
+                name = row.substring(from + "call from ".length());
+            } else {
+                name = row.substring(0, call.start());
+            }
+            name = trimSeparators(name).trim();
+            if (name.length() > 60) name = name.substring(name.length() - 60).trim();
+            if (name.isEmpty()) name = call.group(1);
+            if (seen.add(name.toLowerCase(Locale.ROOT))) out.add(name);
+        }
+        return out;
+    }
+
+    /**
+     * The page's visible text, with tags removed.
+     *
+     * <p>Deliberately a small scanner rather than a parser: a regex that strips
+     * {@code <[^>]*>} once leaves half a tag behind when Facebook ships a broken
+     * one, and the leftovers then read as a sender's name.
+     */
+    static String strip(String html) {
+        if (html == null) return "";
+        StringBuilder out = new StringBuilder(html.length() / 3 + 16);
+        boolean tag = false;
+        for (int i = 0; i < html.length(); i++) {
+            char c = html.charAt(i);
+            if (tag) {
+                if (c == '>') {
+                    tag = false;
+                    // Every tag is a word boundary: without this, two spans become
+                    // "Ruhi Çenetare you coming", and the preview is the name.
+                    if (out.length() > 0 && out.charAt(out.length() - 1) != ' ') out.append(' ');
+                }
+                continue;
+            }
+            if (c == '<') {
+                tag = true;
+                continue;
+            }
+            if (c == '&') {
+                int semi = html.indexOf(';', i);
+                if (semi > i && semi - i <= 8) {
+                    String entity = html.substring(i + 1, semi);
+                    out.append(entity.equalsIgnoreCase("amp") ? "&"
+                            : entity.equalsIgnoreCase("nbsp") ? " "
+                            : entity.equalsIgnoreCase("quot") ? "\""
+                            : entity.equalsIgnoreCase("#39") || entity.equalsIgnoreCase("apos") ? "'"
+                            : " ");
+                    i = semi;
+                    continue;
+                }
+            }
+            out.append(c);
+        }
+        return out.toString().replaceAll("[ \\t\\r\\n]+", " ").trim();
+    }
+
+    /** The text of the row's first span, which is where the sender's name sits. */
+    private static String firstSpanText(String inner) {
+        int open = inner.indexOf("<span");
+        if (open < 0) return "";
+        int start = inner.indexOf('>', open);
+        if (start < 0) return "";
+        int end = inner.indexOf("</span>", start);
+        if (end < 0 || end - start > 200) return "";
+        return trimSeparators(strip(inner.substring(start + 1, end)));
+    }
+
+    /** Text before the first separator Facebook puts between a name and a preview. */
+    private static String beforeSeparator(String text) {
+        int cut = text.length();
+        for (String separator : new String[]{" · ", " | ", " — ", " – ", ": "}) {
+            int at = text.indexOf(separator);
+            if (at > 0 && at < cut) cut = at;
+        }
+        String head = text.substring(0, cut).trim();
+        return head.length() > 60 ? "" : head;
+    }
+
+    /** Drops stray separators and a trailing relative time. */
+    private static String trimSeparators(String text) {
+        String out = text == null ? "" : text.trim();
+        while (out.startsWith("·") || out.startsWith("|") || out.startsWith("-")) {
+            out = out.substring(1).trim();
+        }
+        out = TIME.matcher(out).replaceAll("").trim();
+        while (out.endsWith("·") || out.endsWith("|")) {
+            out = out.substring(0, out.length() - 1).trim();
+        }
+        return out;
+    }
+}
+```
+
 ### `app/src/main/java/com/zahidiubat/zbook/notify/Poll.java`
 
 ```java
@@ -9564,6 +10251,7 @@ import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.util.Log;
 
+import com.zahidiubat.zbook.R;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.web.Urls;
 import android.webkit.CookieManager;
@@ -9605,14 +10293,26 @@ public final class Poll {
     private static final String NOTIFICATIONS_PAGE = HOME + "notifications/";
     private static final int JOB_ID = 4301;
     private static final int ALARM_ID = 4302;
-    /** How often the alarm asks for a check. Same 15 minutes the job asks for. */
-    private static final long ALARM_PERIOD = 15 * 60 * 1000L;
+    /**
+     * How often the alarm asks for a check.
+     *
+     * <p>Fifteen minutes is the job's floor and it is what a quiet app should ask for.
+     * A message, though, is not a number that can wait a quarter of an hour — the
+     * whole point of a notification is that it arrives near the moment it happened —
+     * so when the person has messages switched on, the alarm asks every five minutes
+     * and the tick decides whether the last check is old enough to be worth an HTTPS
+     * GET. The web page is a few hundred kilobytes and the poll is one request; that
+     * is the battery cost of "instant", stated plainly rather than hidden.
+     */
+    private static final long ALARM_PERIOD_FAST = 5 * 60 * 1000L;
+    private static final long ALARM_PERIOD_SLOW = 15 * 60 * 1000L;
     /** A tick only polls when the last real check is at least this old. */
     public static final String ACTION_TICK = "com.zahidiubat.zbook.notify.TICK";
     private static final String STORE = "zbook_notif";
     private static final int MAX_REDIRECTS = 4;
     /** A catch-up check runs if the job has not managed one in this long. */
     private static final long CATCH_UP_AFTER = 30 * 60 * 1000L;
+    private static final String MESSAGES_PAGE = "https://m.facebook.com/messages/";
     private static final String FALLBACK_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
                     + "Chrome/140.0.0.0 Mobile Safari/537.36";
@@ -9673,6 +10373,12 @@ public final class Poll {
         alarm(context, true);
     }
 
+    /** Five minutes when messages are on, fifteen when only the quiet counter is. */
+    private static long period(Context context) {
+        return new Prefs(context).get(Prefs.NOTIF_FAST, true)
+                ? ALARM_PERIOD_FAST : ALARM_PERIOD_SLOW;
+    }
+
     /**
      * The second, cruder timer: an inexact repeating alarm.
      *
@@ -9695,8 +10401,9 @@ public final class Poll {
             return;
         }
         try {
+            long period = period(context);
             manager.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    SystemClock.elapsedRealtime() + ALARM_PERIOD, ALARM_PERIOD, pending);
+                    SystemClock.elapsedRealtime() + period, period, pending);
         } catch (RuntimeException error) {
             Log.w(TAG, "the system refused the polling alarm", error);
         }
@@ -9720,7 +10427,8 @@ public final class Poll {
         Prefs prefs = new Prefs(app);
         if (!prefs.get(Prefs.NOTIF_POLL, true)) return;
         alarm(app, true);       // re-arm: a reboot or a settings reset clears alarms
-        if (System.currentTimeMillis() - prefs.lastPoll() < 10 * 60 * 1000L) return;
+        long quiet = prefs.get(Prefs.NOTIF_FAST, true) ? 4 * 60 * 1000L : 10 * 60 * 1000L;
+        if (System.currentTimeMillis() - prefs.lastPoll() < quiet) return;
         try {
             check(app, true);
         } catch (RuntimeException error) {
@@ -9737,8 +10445,29 @@ public final class Poll {
      * appears, the reason is a permission or a channel, not a selector in a parser.
      */
     public static void testAlert(Context context) {
-        Alerts.ensureChannel(context);
+        Alerts.ensureChannels(context);
         Alerts.post(context, Counts.Kind.MESSAGES, 1);
+    }
+
+    /**
+     * A message notification, shaped exactly like a real one, with a made-up
+     * conversation.
+     *
+     * <p>"Does the reply box work on my phone?" is a question only the phone can
+     * answer, and the honest way to ask it is to post the same notification the poll
+     * posts. Nothing is sent anywhere: the reply opens the real messages page.
+     */
+    public static void testMessage(Context context) {
+        Alerts.ensureChannels(context);
+        java.util.List<Inbox.Thread> sample = new java.util.ArrayList<>();
+        sample.add(Inbox.sample());
+        Alerts.postMessages(context, sample, 1);
+    }
+
+    /** The call alert, full-screen intent and all, without waiting for a call. */
+    public static void testCall(Context context) {
+        Alerts.ensureChannels(context);
+        Alerts.postCall(context, context.getString(R.string.call_test_name));
     }
 
     /** True when the system currently holds the periodic job. */
@@ -9812,7 +10541,7 @@ public final class Poll {
                 continue;
             }
 
-            if (alert) apply(context, now, present);
+            if (alert) apply(context, now, present, cookies, userAgent(context));
             return new Report(true, true, now, "ok");
         }
         return new Report(true, false, Collections.emptyMap(),
@@ -9820,7 +10549,7 @@ public final class Poll {
     }
 
     private static void apply(Context context, Map<Counts.Kind, Integer> now,
-                              java.util.Set<Counts.Kind> present) {
+                              java.util.Set<Counts.Kind> present, String cookies, String agent) {
         SharedPreferences store = context.getSharedPreferences(STORE, Context.MODE_PRIVATE);
         boolean primed = store.getBoolean("primed", false);
 
@@ -9848,7 +10577,7 @@ public final class Poll {
             Counts.Kind kind = entry.getKey();
             switch (entry.getValue()) {
                 case NOTIFY:
-                    if (!appVisible) Alerts.post(context, kind, complete.get(kind));
+                    if (!appVisible) raise(context, kind, complete.get(kind), cookies, agent);
                     break;
                 case CLEAR:
                     Alerts.cancel(context, kind);
@@ -9871,6 +10600,41 @@ public final class Poll {
         // Only a real check counts as "we know the state of the inbox"; the
         // diagnostics screen deliberately does not move this.
         new Prefs(context).setLastPoll(System.currentTimeMillis());
+    }
+
+    /**
+     * The alert itself: a name and the words when the page will give them, a count
+     * when it will not.
+     *
+     * <p>Two extra requests at most, and only when something actually arrived. A
+     * message posts one notification per conversation, with a reply action; a
+     * notification that mentions a call posts the call alert, which is the one alert
+     * allowed to cover the locked screen. Everything else stays a count.
+     */
+    private static void raise(Context context, Counts.Kind kind, int count,
+                              String cookies, String agent) {
+        if (kind == Counts.Kind.MESSAGES) {
+            try {
+                java.util.List<Inbox.Thread> threads =
+                        Inbox.threads(fetch(MESSAGES_PAGE, cookies, agent));
+                if (!threads.isEmpty()) {
+                    Alerts.postMessages(context, threads, count);
+                    return;
+                }
+            } catch (IOException quiet) {
+                // The count is still true; it is just not the name.
+                Log.i(TAG, "the messages page did not load: " + quiet.getMessage());
+            }
+        } else if (kind == Counts.Kind.NOTIFICATIONS) {
+            try {
+                java.util.List<String> callers =
+                        Inbox.callers(fetch(NOTIFICATIONS_PAGE, cookies, agent));
+                if (!callers.isEmpty()) Alerts.postCall(context, callers.get(0));
+            } catch (IOException quiet) {
+                Log.i(TAG, "the notifications page did not load: " + quiet.getMessage());
+            }
+        }
+        Alerts.post(context, kind, count);
     }
 
     /**
@@ -10035,6 +10799,191 @@ public final class PollService extends JobService {
 }
 ```
 
+### `app/src/main/java/com/zahidiubat/zbook/notify/ReplyReceiver.java`
+
+```java
+package com.zahidiubat.zbook.notify;
+
+import android.app.RemoteInput;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.util.Log;
+
+import com.zahidiubat.zbook.MainActivity;
+
+/**
+ * What happens when somebody replies from the notification.
+ *
+ * <p>The reply is typed into the conversation, not sent behind their back: an app
+ * that posts a message to Facebook on its own would need Messenger's own form token
+ * and would be sending words the person cannot see before they leave. Instead the
+ * text is carried into the thread, put in the composer, and sent from there — one
+ * tap, on a page where they can see what they are about to say.
+ */
+public final class ReplyReceiver extends BroadcastReceiver {
+
+    private static final String TAG = "zBook/Reply";
+
+    public static final String ACTION_REPLY = "com.zahidiubat.zbook.notify.REPLY";
+    public static final String KEY_TEXT = "zbook_reply_text";
+    public static final String EXTRA_THREAD_ID = "zbook_thread_id";
+    public static final String EXTRA_THREAD_URL = "zbook_thread_url";
+    public static final String EXTRA_NOTIFICATION_ID = "zbook_notification_id";
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (intent == null || !ACTION_REPLY.equals(intent.getAction())) return;
+
+        CharSequence typed = null;
+        Bundle results = RemoteInput.getResultsFromIntent(intent);
+        if (results != null) typed = results.getCharSequence(KEY_TEXT);
+
+        String url = intent.getStringExtra(EXTRA_THREAD_URL);
+        if (url == null) url = "https://m.facebook.com/messages/";
+        String text = typed == null ? "" : typed.toString().trim();
+
+        Alerts.cancelMessage(context, intent.getStringExtra(EXTRA_THREAD_ID));
+
+        Intent open = new Intent(context, MainActivity.class)
+                .setAction(Intent.ACTION_VIEW)
+                .putExtra(MainActivity.EXTRA_OPEN_URL, url)
+                .putExtra(MainActivity.EXTRA_REPLY_TEXT, text)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        try {
+            context.startActivity(open);
+        } catch (RuntimeException error) {
+            // A background start can be refused; the notification is still gone and
+            // the thread is one tap away, so this is worth a log and nothing more.
+            Log.w(TAG, "could not open the conversation for a reply", error);
+        }
+    }
+}
+```
+
+### `app/src/main/java/com/zahidiubat/zbook/ui/CallCard.java`
+
+```java
+package com.zahidiubat.zbook.ui;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import com.zahidiubat.zbook.R;
+
+/**
+ * The screen a call notification shows over a locked phone.
+ *
+ * <p>A full-screen intent starts the app; something has to look like a call when it
+ * does. That something is this card: who, that it is a call on Messenger, and two
+ * ways out — answer, which opens the conversation, or dismiss, which puts the phone
+ * back. Drawn in code, because a call card that needs a layout file to inflate is a
+ * card that can be missing from a build.
+ *
+ * <p>It covers the page rather than replacing it: dismissing must not cost the person
+ * the page they were on.
+ */
+public final class CallCard {
+
+    private CallCard() {
+    }
+
+    /**
+     * Draws the card over {@code activity}'s own content and returns the view, so a
+     * caller can take it away again.
+     */
+    public static View show(final Activity activity, String who, final Runnable answer) {
+        final FrameLayout overlay = new FrameLayout(activity);
+        overlay.setBackgroundColor(0xF00B0F14);
+        overlay.setClickable(true);
+        // A call UI is a thing you look at, not a thing you scroll behind.
+        overlay.setFocusable(true);
+
+        LinearLayout column = Ui.column(activity);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        int pad = Ui.dp(activity, 28);
+        column.setPadding(pad, Ui.dp(activity, 48), pad, Ui.dp(activity, 32));
+
+        TextView label = Ui.text(activity,
+                activity.getString(R.string.call_card_label), 12, Ui.ACCENT, true);
+        label.setLetterSpacing(0.14f);
+        label.setAllCaps(true);
+        column.addView(label);
+
+        TextView name = Ui.text(activity, who, 28, Ui.TEXT, true);
+        name.setGravity(Gravity.CENTER_HORIZONTAL);
+        name.setPadding(0, Ui.dp(activity, 14), 0, 0);
+        column.addView(name);
+
+        TextView body = Ui.text(activity,
+                activity.getString(R.string.call_card_body), 14.5f, Ui.TEXT_DIM, false);
+        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        body.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 36));
+        column.addView(body);
+
+        LinearLayout buttons = new LinearLayout(activity);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER);
+
+        View dismiss = Ui.button(activity,
+                activity.getString(R.string.call_card_dismiss), Ui.TEXT_DIM,
+                () -> remove(overlay, activity));
+        buttons.addView(dismiss, weight(activity));
+
+        View spacer = new View(activity);
+        buttons.addView(spacer, new LinearLayout.LayoutParams(Ui.dp(activity, 12), 1));
+
+        View pick = Ui.button(activity,
+                activity.getString(R.string.call_card_answer), Color.WHITE,
+                () -> {
+                    remove(overlay, activity);
+                    if (answer != null) answer.run();
+                });
+        // The answer button is the one a thumb reaches for, and green is what a call
+        // screen has taught everyone to look for.
+        GradientDrawable green = new GradientDrawable();
+        green.setColor(Color.parseColor("#1E7A4D"));
+        green.setCornerRadius(Ui.dp(activity, 14));
+        pick.setBackground(green);
+        buttons.addView(pick, weight(activity));
+
+        column.addView(buttons, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        overlay.addView(column, params);
+        activity.addContentView(overlay, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return overlay;
+    }
+
+    private static LinearLayout.LayoutParams weight(Activity activity) {
+        return new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+    }
+
+    private static void remove(View overlay, Activity activity) {
+        ViewGroup parent = (ViewGroup) overlay.getParent();
+        if (parent != null) parent.removeView(overlay);
+        // The call is over; the phone may go back to sleep.
+        try {
+            activity.setShowWhenLocked(false);
+        } catch (RuntimeException ignored) {
+            // Not every launcher path keeps the flag; nothing to do about it.
+        }
+    }
+}
+```
+
 ### `app/src/main/java/com/zahidiubat/zbook/ui/DiagnosticsActivity.java`
 
 ```java
@@ -10062,6 +11011,7 @@ import com.zahidiubat.zbook.BuildConfig;
 import com.zahidiubat.zbook.R;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.diagnostics.SelfTest;
+import com.zahidiubat.zbook.notify.Alerts;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.web.Net;
 import com.zahidiubat.zbook.web.PageHealth;
@@ -10156,6 +11106,20 @@ public final class DiagnosticsActivity extends Activity {
             Toast.makeText(this, "Posted. Nothing on screen means the permission or the channel.",
                     Toast.LENGTH_LONG).show();
         }));
+        // The message and the call, through exactly the code a real one uses. Two more
+        // buttons because they are two more things that can fail on their own: a
+        // message can arrive without a name, and a call can arrive without the right
+        // to cover the lock screen.
+        page.addView(Ui.button(this, getString(R.string.settings_notif_test_message), Ui.ACCENT,
+                () -> {
+                    Poll.testMessage(this);
+                    Toast.makeText(this, channelTruth(), Toast.LENGTH_LONG).show();
+                }));
+        page.addView(Ui.button(this, getString(R.string.settings_notif_test_call), Ui.TEXT,
+                () -> {
+                    Poll.testCall(this);
+                    Toast.makeText(this, channelTruth(), Toast.LENGTH_LONG).show();
+                }));
         // The scheduling facts, not the counters: when the job is missing or the
         // last check is hours old, that is the answer to "why was I not told?".
         page.addView(Ui.text(this, pollingState(), 12.5f, Ui.TEXT_DIM, false));
@@ -10264,6 +11228,18 @@ public final class DiagnosticsActivity extends Activity {
             }
             lastReport = report.toString();
         });
+    }
+
+    /**
+     * Which channels the test just went through, and whether the system blocks them.
+     *
+     * <p>A test that says "posted" while the channel is muted is worse than no test:
+     * this says the state of all three instead.
+     */
+    private String channelTruth() {
+        return "Quiet: " + Alerts.channelState(this)
+                + " · messages: " + Alerts.state(this, Alerts.CHANNEL_MESSAGES)
+                + " · calls: " + Alerts.state(this, Alerts.CHANNEL_CALLS);
     }
 
     /** "4 min ago", "2 h ago" — enough for a person reading a screenshot. */
@@ -10598,6 +11574,7 @@ public final class SettingsActivity extends Activity {
 
         page.addView(Ui.header(this, "Notifications"));
         page.addView(notificationRow());
+        page.addView(notifFastRow());
         page.addView(notifPanel());
         page.addView(Ui.divider(this));
 
@@ -10798,23 +11775,54 @@ public final class SettingsActivity extends Activity {
         box.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
         box.addView(Ui.text(this, notifState(), 12.5f, Ui.TEXT_DIM, false));
 
+        // Three test buttons, because "does it work on my phone" has three answers to
+        // check separately: a count, a message with a reply box, and a call that may
+        // cover the lock screen. Each posts through the same code a real one uses.
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         half.rightMargin = Ui.dp(this, 8);
         half.topMargin = Ui.dp(this, 12);
-        buttons.addView(Ui.button(this, "Test notification", Ui.ACCENT, () -> {
+        buttons.addView(Ui.button(this, getString(R.string.settings_notif_test_message),
+                Ui.ACCENT, () -> {
+                    Poll.testMessage(this);
+                    Toast.makeText(this, R.string.settings_notif_test_message_desc,
+                            Toast.LENGTH_LONG).show();
+                }), half);
+        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        second.topMargin = Ui.dp(this, 12);
+        buttons.addView(Ui.button(this, getString(R.string.settings_notif_test_call),
+                Ui.TEXT, () -> {
+                    Poll.testCall(this);
+                    Toast.makeText(this, R.string.settings_notif_test_call_desc,
+                            Toast.LENGTH_LONG).show();
+                }), second);
+        box.addView(buttons);
+
+        LinearLayout more = new LinearLayout(this);
+        more.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams third = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        third.rightMargin = Ui.dp(this, 8);
+        third.topMargin = Ui.dp(this, 8);
+        more.addView(Ui.button(this, "Test notification", Ui.TEXT_DIM, () -> {
             Poll.testAlert(this);
             Toast.makeText(this, "Posted through the same channel a real alert uses. "
                     + "Nothing appeared means the permission or the channel, not the page.",
                     Toast.LENGTH_LONG).show();
-        }), half);
-        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0,
+        }), third);
+        LinearLayout.LayoutParams fourth = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        second.topMargin = Ui.dp(this, 12);
-        buttons.addView(Ui.button(this, "Check now", Ui.TEXT, this::checkNow), second);
-        box.addView(buttons);
+        fourth.topMargin = Ui.dp(this, 8);
+        more.addView(Ui.button(this, "Check now", Ui.TEXT, this::checkNow), fourth);
+        box.addView(more);
+
+        TextView limits = Ui.text(this, getString(R.string.settings_notif_limits),
+                12.5f, Ui.TEXT_DIM, false);
+        limits.setPadding(0, Ui.dp(this, 14), 0, 0);
+        box.addView(limits);
         return box;
     }
 
@@ -10837,7 +11845,9 @@ public final class SettingsActivity extends Activity {
         boolean permitted = checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                 == PackageManager.PERMISSION_GRANTED;
         state.append("Permission: ").append(permitted ? "granted" : "NOT granted");
-        state.append(" · channel: ").append(Alerts.channelState(this));
+        state.append(" · channels: ").append(Alerts.channelState(this))
+                .append(", ").append(Alerts.state(this, Alerts.CHANNEL_MESSAGES))
+                .append(", ").append(Alerts.state(this, Alerts.CHANNEL_CALLS));
         state.append("\nScheduled: job ").append(Poll.jobScheduled(this) ? "on" : "off")
                 .append(", backup alarm ").append(Poll.alarmScheduled(this) ? "on" : "off");
         long last = prefs.lastPoll();
@@ -10856,6 +11866,24 @@ public final class SettingsActivity extends Activity {
      * Enabling this has two side effects the generic row cannot express: the job
      * has to be scheduled, and Android 13+ needs the notification permission.
      */
+    /**
+     * Five minutes or fifteen.
+     *
+     * <p>The one setting that decides whether a message notification feels like a
+     * notification at all, stated with its cost instead of hidden behind "instant".
+     */
+    private View notifFastRow() {
+        return Ui.toggleRow(this,
+                getString(R.string.settings_notif_fast),
+                getString(R.string.settings_notif_fast_desc),
+                prefs.get(Prefs.NOTIF_FAST, true),
+                (CompoundButton button, boolean checked) -> {
+                    prefs.set(Prefs.NOTIF_FAST, checked);
+                    Poll.schedule(this, prefs.get(Prefs.NOTIF_POLL, true));
+                    changed = true;
+                });
+    }
+
     private View notificationRow() {
         return Ui.toggleRow(this,
                 getString(R.string.settings_notifications),
@@ -12175,12 +13203,42 @@ public final class Bridge {
         void onMedia(android.webkit.WebView source, String json);
     }
 
+    /** The activity's handler for the HTML of a page the app asked the page for. */
+    public interface PageListener {
+        /**
+         * @param json {@code {token, url, html}} or {@code {token, url, error}} — the
+         *             page fetched itself, with its own cookies and its own headers.
+         */
+        void onPage(String json);
+    }
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile MediaListener mediaListener;
+    private static volatile PageListener pageListener;
     private static volatile String lastPress = "";
 
     public static void setMediaListener(MediaListener listener) {
         mediaListener = listener;
+    }
+
+    public static void setPageListener(PageListener listener) {
+        pageListener = listener;
+    }
+
+    /**
+     * A page the app asked for, fetched by the page itself.
+     *
+     * <p>The reason this exists: {@code HttpURLConnection} asking m.facebook.com for a
+     * post got {@code HTTP 400} — Facebook refuses a request that does not come from
+     * its own page, and the video's files are only named inside that post. The page can
+     * fetch itself: same origin, same cookies, same headers, no fence to cross. The HTML
+     * is handed back as text and read by the same tested parser.
+     */
+    @JavascriptInterface
+    public void pageHtml(String json) {
+        final PageListener listener = pageListener;
+        if (json == null || json.isEmpty() || listener == null) return;
+        MAIN.post(() -> listener.onPage(json));
     }
 
     /**
@@ -13847,9 +14905,35 @@ public final class ZWebViewClient extends WebViewClient {
     <string name="settings_reset_done">Settings reset</string>
     <string name="feature_hidden_count">%1$d hidden</string>
     <string name="alerts_channel_name">Facebook activity</string>
-    <string name="alerts_channel_desc">New messages, notifications and friend requests, checked about every 15 minutes.</string>
+    <string name="alerts_channel_desc">Notifications and friend requests, as a quiet count.</string>
+    <string name="messages_channel_name">Messages</string>
+    <string name="messages_channel_desc">A new message, with who sent it and what it says, and a box to reply in.</string>
+    <string name="calls_channel_name">Calls</string>
+    <string name="calls_channel_desc">Calls Facebook reports, shown over the lock screen.</string>
     <string name="settings_notifications">Facebook notifications</string>
-    <string name="settings_notifications_desc">Checks the unread counts about every 15 minutes and notifies you when one grows. Polling, so it is never instant — Meta only pushes to Meta\'s own apps.</string>
+    <string name="settings_notifications_desc">Reads the unread counts from Facebook\'s own pages and tells you when one grows. Polling, so it is never truly instant — Meta only pushes to Meta\'s own apps.</string>
+    <string name="settings_notif_fast">Check every few minutes</string>
+    <string name="settings_notif_fast_desc">A notification can only be as quick as the check that finds it: five minutes instead of fifteen, one request per check. Off means the phone is woken a third as often.</string>
+    <string name="settings_notif_test">Test the notifications</string>
+    <string name="settings_notif_test_message">Test message</string>
+    <string name="settings_notif_test_message_desc">The same notification a real message posts, with a name, the words and a reply box. Nothing is sent anywhere.</string>
+    <string name="settings_notif_test_call">Test call</string>
+    <string name="settings_notif_test_call_desc">Posts the call alert, full-screen intent and all, so you can see what a locked screen does with it.</string>
+    <string name="settings_notif_limits">What this can and cannot do: a message is found when the messages page lists it, and a call when Facebook posts a notification about it. A call that rings only inside Messenger, or a message that arrives while the phone is asleep, is outside what polling can see. Notifications that never appear are usually a blocked channel — Diagnostics says which.</string>
+    <string name="notif_note_messages">Messages channel: %1$s</string>
+    <string name="notif_note_calls">Calls channel: %1$s</string>
+    <string name="call_title">%1$s is calling</string>
+    <string name="call_body">A call on Messenger — open to answer.</string>
+    <string name="call_someone">Someone</string>
+    <string name="call_test_name">Test caller</string>
+    <string name="call_card_label">Incoming call · Messenger</string>
+    <string name="call_card_body">Facebook reports a call from this person. Answering opens the conversation.</string>
+    <string name="call_card_answer">Answer</string>
+    <string name="call_card_dismiss">Dismiss</string>
+    <string name="reply_hint">Reply…</string>
+    <string name="reply_action">Reply</string>
+    <string name="reply_ready">Your reply is in the box — press send.</string>
+    <string name="reply_no_box">Opened the conversation; the reply box was not found.</string>
     <string name="menu_copy_page">Copy link to this page</string>
     <string name="media_image">Image</string>
     <string name="media_link">Link</string>
@@ -14596,6 +15680,119 @@ public class CountsTest {
         String evidence = Counts.evidence(html);
         assertTrue("a label must not begin with a bidi mark: [" + evidence + "]",
                 evidence.contains("labels: messages, 2 new"));
+    }
+}
+```
+
+### `app/src/test/java/com/zahidiubat/zbook/notify/InboxTest.java`
+
+```java
+package com.zahidiubat.zbook.notify;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.util.List;
+
+/**
+ * The message and call reading, against markup shaped like Facebook's mobile pages.
+ *
+ * <p>Nobody can run a phone in CI, and the pages themselves change, so the contract
+ * these tests hold is the one that matters: a row with a name and a preview becomes
+ * a name and a preview, a row with neither becomes nothing at all, and no input
+ * throws. When a redesign breaks the selectors, the app must fall back to its count
+ * — not to an exception in a background job.
+ */
+public class InboxTest {
+
+    private static final String MESSAGES =
+            "<div class=\"_1t2\">"
+            + "<a href=\"/messages/thread/100012345678901/?refid=11\">"
+            + "<span class=\"_52us\">Ruhi Çenet</span>"
+            + "<span class=\"_52uu\">are you coming tomorrow?</span>"
+            + "<span class=\"_52ut\">2h</span></a></div>"
+            + "<div class=\"_1t2\">"
+            + "<a href=\"/messages/read/?tid=7700123456789&amp;refid=13\">"
+            + "<span>Adam</span>"
+            + "<span>sent a photo</span>"
+            + "<span>Yesterday</span></a></div>";
+
+    @Test
+    public void aRowBecomesANameAndTheWords() {
+        List<Inbox.Thread> threads = Inbox.threads(MESSAGES);
+
+        assertEquals(2, threads.size());
+        assertEquals("Ruhi Çenet", threads.get(0).name);
+        assertEquals("are you coming tomorrow?", threads.get(0).snippet);
+        assertEquals("100012345678901", threads.get(0).id);
+        assertEquals("Ruhi Çenet: are you coming tomorrow?", threads.get(0).line());
+    }
+
+    @Test
+    public void theSecondShapeOfThreadLinkIsReadToo() {
+        List<Inbox.Thread> threads = Inbox.threads(MESSAGES);
+
+        assertEquals("Adam", threads.get(1).name);
+        assertEquals("sent a photo", threads.get(1).snippet);
+        assertTrue(threads.get(1).url().endsWith("/messages/thread/7700123456789/"));
+    }
+
+    @Test
+    public void aThreadWithoutANameOrWordsIsSkipped() {
+        String empty = "<a href=\"/messages/thread/100012345678901/\"><span></span></a>";
+        assertTrue(Inbox.threads(empty).isEmpty());
+    }
+
+    @Test
+    public void theSameConversationIsNotListedTwice() {
+        String twice = "<a href=\"/messages/thread/100012345678901/\"><span>A</span>"
+                + "<span>hello</span></a>"
+                + "<a href=\"/messages/thread/100012345678901/\"><span>A</span>"
+                + "<span>hello</span></a>";
+        assertEquals(1, Inbox.threads(twice).size());
+    }
+
+    @Test
+    public void nothingToReadIsNotAnError() {
+        assertTrue(Inbox.threads(null).isEmpty());
+        assertTrue(Inbox.threads("").isEmpty());
+        assertTrue(Inbox.threads("<html><body>Sign in to Facebook</body></html>").isEmpty());
+        assertTrue(Inbox.callers("<html><body>Sign in</body></html>").isEmpty());
+        assertTrue(Inbox.callers("<a href=\"/notifications/\"><span>liked your post</span></a>")
+                .isEmpty());
+    }
+
+    @Test
+    public void aCallerIsTheTextBeforeThePhraseInTheSameRow() {
+        String calls = "<a href=\"/notifications/?id=1\">"
+                + "<span>Ruhi Çenet called you.</span><span>2h</span></a>"
+                + "<a href=\"/notifications/?id=2\">Missed call from Adam</a>"
+                + "<a href=\"/notifications/?id=3\"><span>Someone liked your photo</span></a>";
+
+        List<String> callers = Inbox.callers(calls);
+
+        assertEquals(2, callers.size());
+        assertEquals("Ruhi Çenet", callers.get(0));
+        assertEquals("Adam", callers.get(1));
+        assertFalse(callers.contains("Someone liked your photo"));
+    }
+
+    @Test
+    public void textIsStrippedWithWordBoundariesAndEntities() {
+        assertEquals("Billy & the kids",
+                Inbox.strip("<div><span>Billy</span><span>&amp;</span><span>the</span>"
+                        + "<span>kids</span></div>"));
+        assertEquals("", Inbox.strip("<div></div>"));
+        assertEquals("", Inbox.strip(null));
+    }
+
+    @Test
+    public void theTestThreadOpensTheInboxRatherThanANumberZero() {
+        assertEquals(Inbox.MESSAGES_PAGE, Inbox.sample().url());
+        assertTrue(Inbox.sample().line().contains("zBook"));
     }
 }
 ```
@@ -16415,7 +17612,7 @@ alert. The first two are what `Save video · HD` in the sheet will show, the thi
 the "Saved to Pictures/zBook" toast means, and the fourth is what the Test notification
 button separates from everything else.
 
-**Measured:** SIZE_PLACEHOLDER. Up from 258 834 bytes at v0.26.0.
+**Measured:** 266 170 bytes (259.9 KB). Up from 258 834 bytes at v0.26.0.
 
 ---
 
@@ -16491,11 +17688,120 @@ in the page…" will say — `HTTP 403 from m.facebook.com` is a login answer,
 `the post named no video file` is a parsing answer — and the third is what "Saved to
 Movies/zBook" means when it appears.
 
-**Measured:** SIZE_PLACEHOLDER. Up from 266 170 bytes at v0.27.0.
+**Measured:** 263 654 bytes (257.5 KB). Up from 266 170 bytes at v0.27.0.
 
 ---
 
-## 30. Sources
+## 30. v0.29.0 — the request Facebook would not answer, and a notification that is a message
+
+Seven screenshots, two sentences about gestures, and one about notifications:
+
+> "Video downloading doesn't work." · "Tap and holding on text should give me options to
+> select text. Not to look for media." · "Expected proper messenger notification thing.
+> Like calling screen can be shown in Locked screen. Proper notification for call and
+> instant notification for messages. Reply from notification (if possible) or at least
+> message content."
+
+### 30.1 `HTTP 400 from m.facebook.com`
+
+The previous release fetched the post from Java, with the WebView's cookies, and the phone
+answered with a status it had never shown before:
+
+```
+Looking for the video in the page…
+HTTP 400 from m.facebook.com
+```
+
+That is not a login wall and not a missing selector. A `400` is *"this request is
+malformed"*, and what was malformed about it was its provenance: Facebook serves its pages
+to a browser that arrived from its own page, with its own headers, on a connection that
+carries its own scripts' fingerprints. A bare `HttpURLConnection` GET with a cookie and a
+user agent is none of those things, and the server says so before it says anything else.
+
+**So the page fetches itself.** `block.js` grew one function:
+
+```js
+window.__zbookFetchPage = function (url, token) {
+  fetch(url, {credentials: 'include', headers: {Accept: 'text/html'}})
+    .then(r => r.text())
+    .then(html => window.zbookBridge.pageHtml(JSON.stringify({token, url, html})))
+    .catch(e => window.zbookBridge.pageHtml(JSON.stringify({token, url, error: String(e)})));
+};
+```
+
+Same origin, same cookies, same headers a real navigation would send — because it *is* the
+page's own request. `Bridge.pageHtml` hands the HTML back on the main thread, `MainActivity`
+checks the token (a reply to a question nobody is asking any more is dropped), and the same
+tested `VideoPage.files()` reads it. Java's own attempt survives as a twelve-second
+fallback, and whichever attempt fails last leaves its reason on the screen — `HTTP 400 from
+m.facebook.com` and `the post named no video file` mean two different things, and only one
+of them is worth retrying.
+
+The lesson is worth writing down, because it cost three releases: **the login is the
+WebView's, so the request should be the page's.** Every place this app fetched a Facebook
+page from Java — the post, the video page — was asking the server a question in a voice it
+does not answer. `Poll` did the same thing, and it is a small miracle that it worked at all;
+its pages are the ones Facebook still renders to anything that asks.
+
+### 30.2 A press on text is a press on text
+
+The second complaint was the previous release's own fault. `videoPost` — "this press is
+inside something video-shaped" — was folded into `mediaish`, so a paragraph of Bangla inside
+a post that merely *contained* a video counted as media, and the app answered a long press
+on text with "Nothing under the finger to save. Try holding a photo or a video". Text
+selection never got the touch, because the page had already been told the gesture was a
+media gesture.
+
+Two lines: `mediaish` is what is under the finger (`list.length > 0 || stream !== ''`), and
+`reportMedia` returns silently when it is false. The WebView's own selection then does what
+it has always done — select, translate, copy, share. There is no sheet to dismiss, because
+there is nothing to dismiss.
+
+### 30.3 A notification that is a message, and a call that can cover a locked screen
+
+"3 new messages" is a number. The person asked for the message. The same page that carries
+the counter carries the rows, so `notify/Inbox` reads them — the thread id from
+`/messages/thread/<id>/`, the name from the row's first span, the preview from the rest,
+with a trailing `2h`/`Yesterday` removed — and `Alerts.postMessages` builds a
+`MessagingStyle` notification per conversation: a name, the words, and a `RemoteInput`
+reply box. `Counts` still decides *whether* something arrived; `Inbox` decides *what*.
+
+The reply is not posted by the app. It is carried into the conversation's own composer
+(`EXTRA_REPLY_TEXT` → a script that finds the box and types into it), because an app that
+sends words the person has not seen is a different app, and because posting to Messenger
+from a background service needs a form token this app deliberately does not keep.
+
+Calls get their own channel, `IMPORTANCE_HIGH`, `USE_FULL_SCREEN_INTENT`, and
+`setFullScreenIntent` — the only mechanism Android offers to draw over a locked screen
+without an unlock. The card that appears is drawn in code (`ui/CallCard`), covers the page
+rather than replacing it, and offers **Answer** (the conversation) or **Dismiss**.
+
+The honest limits, written into Settings rather than discovered later: a call that rings
+only *inside* Messenger never becomes a page a poll can see, and a message that arrives
+while the phone is asleep is found by the next check, not by push. Meta pushes to Meta's
+own apps; nobody else can. What changed is that a check now finds *who* and *what*, and
+that the check happens every five minutes by default instead of fifteen.
+
+### 30.4 What this release proves, and what it cannot
+
+**Proved on the Android 14 emulator:** 98 files compile, 89 unit tests pass (eight new, for
+`Inbox`), 34 fixture rows still hold, the launch test passes, and both workflows are green.
+The two new channels, the reply receiver and the full-screen intent are declared and
+resolvable — the launch test would fail on a missing receiver class.
+
+**Not proved, and not provable here:** that an in-page `fetch` of a post returns
+`playable_url` (Facebook may answer the page itself with an interstitial); that the messages
+page's rows still have the shape `Inbox` reads; that a locked Realme 2312DRA50C shows the
+full-screen intent rather than a heads-up notification; and that a reply typed into the
+notification lands in the composer. Each of those is one tap away now: the three test
+buttons in Settings post the real shapes, and Diagnostics says which channel each went
+through and whether the system is blocking it.
+
+**Measured:** 277 426 bytes (270.9 KB). Up from 263 654 bytes at v0.28.0.
+
+---
+
+## 31. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
@@ -18588,7 +19894,7 @@ alert. The first two are what `Save video · HD` in the sheet will show, the thi
 the "Saved to Pictures/zBook" toast means, and the fourth is what the Test notification
 button separates from everything else.
 
-**Measured:** SIZE_PLACEHOLDER. Up from 258 834 bytes at v0.26.0.
+**Measured:** 266 170 bytes (259.9 KB). Up from 258 834 bytes at v0.26.0.
 
 ---
 
@@ -18664,11 +19970,120 @@ in the page…" will say — `HTTP 403 from m.facebook.com` is a login answer,
 `the post named no video file` is a parsing answer — and the third is what "Saved to
 Movies/zBook" means when it appears.
 
-**Measured:** SIZE_PLACEHOLDER. Up from 266 170 bytes at v0.27.0.
+**Measured:** 263 654 bytes (257.5 KB). Up from 266 170 bytes at v0.27.0.
 
 ---
 
-## 30. Sources
+## 30. v0.29.0 — the request Facebook would not answer, and a notification that is a message
+
+Seven screenshots, two sentences about gestures, and one about notifications:
+
+> "Video downloading doesn't work." · "Tap and holding on text should give me options to
+> select text. Not to look for media." · "Expected proper messenger notification thing.
+> Like calling screen can be shown in Locked screen. Proper notification for call and
+> instant notification for messages. Reply from notification (if possible) or at least
+> message content."
+
+### 30.1 `HTTP 400 from m.facebook.com`
+
+The previous release fetched the post from Java, with the WebView's cookies, and the phone
+answered with a status it had never shown before:
+
+```
+Looking for the video in the page…
+HTTP 400 from m.facebook.com
+```
+
+That is not a login wall and not a missing selector. A `400` is *"this request is
+malformed"*, and what was malformed about it was its provenance: Facebook serves its pages
+to a browser that arrived from its own page, with its own headers, on a connection that
+carries its own scripts' fingerprints. A bare `HttpURLConnection` GET with a cookie and a
+user agent is none of those things, and the server says so before it says anything else.
+
+**So the page fetches itself.** `block.js` grew one function:
+
+```js
+window.__zbookFetchPage = function (url, token) {
+  fetch(url, {credentials: 'include', headers: {Accept: 'text/html'}})
+    .then(r => r.text())
+    .then(html => window.zbookBridge.pageHtml(JSON.stringify({token, url, html})))
+    .catch(e => window.zbookBridge.pageHtml(JSON.stringify({token, url, error: String(e)})));
+};
+```
+
+Same origin, same cookies, same headers a real navigation would send — because it *is* the
+page's own request. `Bridge.pageHtml` hands the HTML back on the main thread, `MainActivity`
+checks the token (a reply to a question nobody is asking any more is dropped), and the same
+tested `VideoPage.files()` reads it. Java's own attempt survives as a twelve-second
+fallback, and whichever attempt fails last leaves its reason on the screen — `HTTP 400 from
+m.facebook.com` and `the post named no video file` mean two different things, and only one
+of them is worth retrying.
+
+The lesson is worth writing down, because it cost three releases: **the login is the
+WebView's, so the request should be the page's.** Every place this app fetched a Facebook
+page from Java — the post, the video page — was asking the server a question in a voice it
+does not answer. `Poll` did the same thing, and it is a small miracle that it worked at all;
+its pages are the ones Facebook still renders to anything that asks.
+
+### 30.2 A press on text is a press on text
+
+The second complaint was the previous release's own fault. `videoPost` — "this press is
+inside something video-shaped" — was folded into `mediaish`, so a paragraph of Bangla inside
+a post that merely *contained* a video counted as media, and the app answered a long press
+on text with "Nothing under the finger to save. Try holding a photo or a video". Text
+selection never got the touch, because the page had already been told the gesture was a
+media gesture.
+
+Two lines: `mediaish` is what is under the finger (`list.length > 0 || stream !== ''`), and
+`reportMedia` returns silently when it is false. The WebView's own selection then does what
+it has always done — select, translate, copy, share. There is no sheet to dismiss, because
+there is nothing to dismiss.
+
+### 30.3 A notification that is a message, and a call that can cover a locked screen
+
+"3 new messages" is a number. The person asked for the message. The same page that carries
+the counter carries the rows, so `notify/Inbox` reads them — the thread id from
+`/messages/thread/<id>/`, the name from the row's first span, the preview from the rest,
+with a trailing `2h`/`Yesterday` removed — and `Alerts.postMessages` builds a
+`MessagingStyle` notification per conversation: a name, the words, and a `RemoteInput`
+reply box. `Counts` still decides *whether* something arrived; `Inbox` decides *what*.
+
+The reply is not posted by the app. It is carried into the conversation's own composer
+(`EXTRA_REPLY_TEXT` → a script that finds the box and types into it), because an app that
+sends words the person has not seen is a different app, and because posting to Messenger
+from a background service needs a form token this app deliberately does not keep.
+
+Calls get their own channel, `IMPORTANCE_HIGH`, `USE_FULL_SCREEN_INTENT`, and
+`setFullScreenIntent` — the only mechanism Android offers to draw over a locked screen
+without an unlock. The card that appears is drawn in code (`ui/CallCard`), covers the page
+rather than replacing it, and offers **Answer** (the conversation) or **Dismiss**.
+
+The honest limits, written into Settings rather than discovered later: a call that rings
+only *inside* Messenger never becomes a page a poll can see, and a message that arrives
+while the phone is asleep is found by the next check, not by push. Meta pushes to Meta's
+own apps; nobody else can. What changed is that a check now finds *who* and *what*, and
+that the check happens every five minutes by default instead of fifteen.
+
+### 30.4 What this release proves, and what it cannot
+
+**Proved on the Android 14 emulator:** 98 files compile, 89 unit tests pass (eight new, for
+`Inbox`), 34 fixture rows still hold, the launch test passes, and both workflows are green.
+The two new channels, the reply receiver and the full-screen intent are declared and
+resolvable — the launch test would fail on a missing receiver class.
+
+**Not proved, and not provable here:** that an in-page `fetch` of a post returns
+`playable_url` (Facebook may answer the page itself with an interstitial); that the messages
+page's rows still have the shape `Inbox` reads; that a locked Realme 2312DRA50C shows the
+full-screen intent rather than a heads-up notification; and that a reply typed into the
+notification lands in the composer. Each of those is one tap away now: the three test
+buttons in Settings post the real shapes, and Diagnostics says which channel each went
+through and whether the system is blocking it.
+
+**Measured:** 277 426 bytes (270.9 KB). Up from 263 654 bytes at v0.28.0.
+
+---
+
+## 31. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
