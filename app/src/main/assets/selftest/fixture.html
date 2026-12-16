@@ -271,6 +271,20 @@
         </video>
     </div>
 
+    <!-- The 16 December shape for a video too: a player whose only file is a blob:,
+         with the real addresses in the wrapper's data-store, exactly as the mobile
+         site does it. The long press used to say "nothing under the finger" here. -->
+    <div id="media-video-mse" role="article" aria-posinset="13" data-tracking-duration-id="p13">
+        <div><a href="/mse.author"><span>MSE Author</span></a></div>
+        <div id="media-video-mse-box"
+             data-store="{&quot;playable_url_quality_hd&quot;:&quot;https:\/\/video.xx.fbcdn.net\/v\/mse-hd.mp4?oh=1&quot;,&quot;sd_src&quot;:&quot;https:\/\/video.xx.fbcdn.net\/v\/mse-sd.mp4?oh=2&quot;}">
+            <video id="media-video-mse-player" poster="https://scontent.xx.fbcdn.net/v/t15/mse.jpg"
+                   style="height:200px; width:330px;">
+                <source src="blob:https://m.facebook.com/9a7f-2b1c" type="video/mp4">
+            </video>
+        </div>
+    </div>
+
     <!-- The 16 December shape: a sponsored card on a reel page. No role="article",
          no story wrapper, no data-mcomponent on the box — a label, an author, a
          picture and one button that says "Open app". Every rule that looks for a

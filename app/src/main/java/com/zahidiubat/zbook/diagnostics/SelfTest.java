@@ -164,6 +164,14 @@ public final class SelfTest {
         int w = Math.round(1080 * context.getResources().getDisplayMetrics().density / 3f);
         int h = Math.round(1920 * context.getResources().getDisplayMetrics().density / 3f);
         web.setLayoutParams(new android.view.ViewGroup.LayoutParams(w, h));
+        // Attached to the window, on purpose.
+        //
+        // A WebView that is not attached runs no renderer on some providers — and
+        // the self-test on the phone that reported it answered nothing at all, twice,
+        // with two different WebViews, while the same WebView on the same page works
+        // fine as soon as it is part of a window. It is invisible and removed the
+        // moment the test has its answer.
+        attached(web, context, w, h);
         web.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
                 android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY));
         web.layout(0, 0, w, h);
@@ -355,6 +363,19 @@ public final class SelfTest {
                             pass:!!(video&&video.video&&videoUrls.length>=2),
                             detail:videoEl?(videoUrls.length+' file(s), video: '+(video&&video.video))
                               :'the fixture has no video'});
+                  // A blob: player, whose real addresses are in the wrapper's
+                  // data-store — the shape that reported "nothing under the finger".
+                  var mseEl=document.getElementById('media-video-mse-player');
+                  var mse=mseEl?media(mseEl):null;
+                  var mseUrls=((mse&&mse.media)||[]).filter(function(item){
+                    return /mse-(hd|sd)\.mp4/.test(item.u);
+                  });
+                  var hd=mseUrls.filter(function(item){ return /mse-hd/.test(item.u); });
+                  out.push({title:'A blob video is found through the page markup',
+                            pass:mseUrls.length>=2&&hd.length>0,
+                            detail:mseEl?(mseUrls.length+' file(s) in the wrapper'
+                              +(hd.length?', HD first':'')+(mse&&mse.page?', page '+String(mse.page).slice(0,40):''))
+                              :'the fixture has no blob video'});
                 }
                 """;
     }
@@ -425,6 +446,26 @@ public final class SelfTest {
         return "(function(){try{return " + checkBody() + ";}"
                 + "catch(e){return JSON.stringify([{title:'The self-test script threw',"
                 + "pass:false,detail:String(e&&e.message||e)}]);}})()";
+    }
+
+    /**
+     * Puts the WebView in the activity's window, invisibly.
+     *
+     * <p>Only an activity has a window to put it in; anything else keeps the old
+     * detached behaviour rather than failing.
+     */
+    private static void attached(WebView web, Context context, int w, int h) {
+        if (!(context instanceof android.app.Activity)) return;
+        try {
+            android.app.Activity activity = (android.app.Activity) context;
+            android.view.ViewGroup root =
+                    activity.findViewById(android.R.id.content);
+            if (root == null) return;
+            web.setAlpha(0f);
+            root.addView(web, new android.view.ViewGroup.LayoutParams(w, h));
+        } catch (RuntimeException error) {
+            Log.w(TAG, "could not attach the self-test WebView", error);
+        }
     }
 
     private static String checkBody() {

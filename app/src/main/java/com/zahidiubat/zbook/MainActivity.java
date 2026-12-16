@@ -49,6 +49,8 @@ import com.zahidiubat.zbook.media.BackgroundAudio;
 import com.zahidiubat.zbook.media.MediaChoices;
 import com.zahidiubat.zbook.media.MediaName;
 import com.zahidiubat.zbook.media.MediaSaver;
+import com.zahidiubat.zbook.media.Page;
+import com.zahidiubat.zbook.media.VideoPage;
 import com.zahidiubat.zbook.media.MediaUrl;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.update.Updater;
@@ -71,6 +73,7 @@ import com.zahidiubat.zbook.web.ZChromeClient;
 import com.zahidiubat.zbook.web.ZWebView;
 import com.zahidiubat.zbook.web.ZWebViewClient;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -1160,38 +1163,66 @@ public final class MainActivity extends Activity implements Host {
     // --------------------------------------------------------------- media
 
     /**
-     * The page reported a long press: here is what can be done with it.
+     * What the press was, once it has been checked.
+     *
+     * <p>A small record rather than six locals, because the answer sometimes needs a
+     * second step — a video whose files are only named inside the page — and the
+     * second step has to remember everything the first one knew.
+     */
+    private static final class Press {
+        final List<MediaChoices.Raw> raws = new ArrayList<>();
+        String link;
+        String stream;
+        String page;
+        String who;
+        String path;
+        boolean video;
+        boolean ask;
+        String firstFile;
+        /** Files the page named, filled in by {@link #lookUpThePage}. */
+        List<VideoPage.File> files = new ArrayList<>();
+        /** Why the lookup found nothing, when it did. */
+        String why;
+    }
+
+    /** The files the page named, once it has been fetched and read. */
+    private List<VideoPage.File> pageFiles = new ArrayList<>();
+    /** The page whose files are in {@link #pageFiles}, so it is fetched once. */
+    private String pageFilesFor;
+
+    /**
+     * The page reported a press: here is what can be done with it.
      *
      * <p>Nothing in the message is trusted. Every URL is re-checked here, the ones
-     * that cannot become a file are kept only as an address to copy, and the sheet
-     * is built from {@link MediaChoices} — the tested part that decides the order
-     * and the labels, largest first.
+     * that cannot become a file are dropped, and the sheet is built from
+     * {@link MediaChoices} — the tested part that decides what is best.
+     *
+     * <p>The menu is the user's own list: save at the best size, hide this post, and
+     * copy the address. One tap on the save row saves; the menu was the question. The
+     * only place that still asks twice is the button in a video's corner, whose whole
+     * job is downloading one thing — a stray tap on a video should not pull half a
+     * gigabyte over mobile data.
      */
     private void showMediaSheet(android.webkit.WebView source, String json) {
         // Only the feed's own long-press opens a sheet. A press inside the Messages
         // layer used to open one too, and every action in it ran against the feed.
         if (source != null && source != web) return;
 
-        final List<MediaChoices.Raw> raws = new ArrayList<>();
-        String link = null;
-        String stream = null;
-        String who = null;
-        String path = null;
-        boolean video = false;
-        boolean ask = false;
-        String firstFile = null;
+        final Press press = new Press();
         try {
-            JSONObject payload = new JSONObject(json);
-            link = safeLink(payload.optString("link", ""));
-            stream = safeMedia(payload.optString("stream", ""));
-            String name = payload.optString("name", "");
-            who = name.trim().isEmpty() ? null : name.trim();
+            JSONObject payload = new JSONObject(json == null ? "{}" : json);
+            press.link = safeLink(payload.optString("link", ""));
+            press.stream = payload.optString("stream", "");
+            if (press.stream != null && press.stream.isEmpty()) press.stream = null;
+            press.page = safeLink(payload.optString("page", ""));
+            press.who = payload.optString("name", "");
+            if (press.who != null && press.who.isEmpty()) press.who = null;
             String profile = payload.optString("profile", "");
-            path = profile.trim().isEmpty() ? null : profile.trim();
-            video = payload.optBoolean("video", false);
+            press.path = profile == null || profile.isEmpty() ? null : profile;
+            press.video = payload.optBoolean("video", false);
             // The corner button on a video does not open the long-press menu: it asks
             // one question, "save this video?", because that is what its icon promised.
-            ask = payload.optBoolean("ask", false);
+            press.ask = payload.optBoolean("ask", false);
             JSONArray media = payload.optJSONArray("media");
             for (int i = 0; media != null && i < media.length(); i++) {
                 JSONObject item = media.optJSONObject(i);
@@ -1199,9 +1230,9 @@ public final class MainActivity extends Activity implements Host {
                 String url = safeMedia(item.optString("u", ""));
                 if (url == null) continue;
                 boolean isVideo = item.optInt("v", 0) == 1;
-                raws.add(new MediaChoices.Raw(url, isVideo,
+                press.raws.add(new MediaChoices.Raw(url, isVideo,
                         item.optInt("w", 0), item.optInt("h", 0), false));
-                if (firstFile == null) firstFile = url;
+                if (press.firstFile == null) press.firstFile = url;
                 // The same picture asked for at the largest size Facebook serves.
                 // Only for images: a video URL has no size token to raise, and
                 // rewriting one would produce a 404 that looks like a broken app.
@@ -1209,113 +1240,177 @@ public final class MainActivity extends Activity implements Host {
                     String full = MediaUrl.fullSize(url);
                     if (full == null || full.equals(url)) continue;
                     if (!MediaSaver.isAllowedMediaUrl(full)) continue;
-                    raws.add(new MediaChoices.Raw(full, false, 0, 0, true));
+                    press.raws.add(new MediaChoices.Raw(full, false, 0, 0, true));
                 }
             }
         } catch (JSONException | RuntimeException broken) {
-            Log.w(TAG, "the long press did not parse", broken);
+            Log.w(TAG, "the press did not parse", broken);
         }
 
-        // Lambdas in the sheet capture these; a variable assigned inside the try
-        // block above is not effectively final.
-        final String streamUrl = stream;
-        final String postLink = link;
-        final String profilePath = path;
-        final boolean wasVideo = video;
+        List<MediaChoices.Choice> choices = MediaChoices.build(press.raws);
+        openSheet(press, choices);
+    }
 
-        List<MediaChoices.Choice> choices = MediaChoices.build(raws);
+    /**
+     * The sheet itself, from whatever is known.
+     *
+     * <p>Called twice in the video case: once with what the DOM had, and once more
+     * with what the page named. A video played through Media Source Extensions has no
+     * file in the DOM at all, so the second call is the one that matters.
+     */
+    private void openSheet(Press press, List<MediaChoices.Choice> choices) {
         lastChoices = choices;
+        pressFiles = press;
 
-        // The button's whole job is to ask before saving, so it opens with the files it
-        // found and one way out — no hide-post rows, no link rows, nothing to read.
-        if (ask) {
-            List<Sheet.Row> askRows = new ArrayList<>();
+        if (press.ask) {
+            List<Sheet.Row> rows = new ArrayList<>();
             for (MediaChoices.Choice choice : choices) {
-                // Already a question with two answers: saving now is the answer.
-                askRows.add(new Sheet.Row(choice.label, () -> saveChoice(choice)));
+                rows.add(new Sheet.Row(choice.label, () -> saveChoice(choice)));
             }
-            if (askRows.isEmpty() && firstFile != null) {
-                String url = firstFile;
-                askRows.add(new Sheet.Row(getString(wasVideo ? R.string.media_save_video
+            for (VideoPage.File file : press.files) {
+                rows.add(new Sheet.Row(saveVideoLabel(file), () -> saveMedia(file.url, null)));
+            }
+            if (rows.isEmpty() && press.firstFile != null) {
+                String url = press.firstFile;
+                rows.add(new Sheet.Row(getString(press.video ? R.string.media_save_video
                         : R.string.media_save_image), () -> saveMedia(url, new String[]{url})));
             }
-            if (askRows.isEmpty()) {
+            if (rows.isEmpty()) {
+                // A video with no file in the DOM: the page is where it is named.
+                if (press.video && lookUpThePage(press)) return;
                 Toast.makeText(this, R.string.media_nothing_found, Toast.LENGTH_LONG).show();
                 return;
             }
-            askRows.add(new Sheet.Row(getString(R.string.media_cancel), () -> { }));
-            Sheet.show(this, getString(wasVideo ? R.string.media_save_video_question
-                    : R.string.media_save_image_question), askRows);
+            rows.add(new Sheet.Row(getString(R.string.media_cancel), () -> { }));
+            Sheet.show(this, getString(press.video ? R.string.media_save_video_question
+                    : R.string.media_save_image_question), rows);
             return;
         }
 
         List<Sheet.Row> rows = new ArrayList<>();
 
-        // Saving comes first: it is what the press was for.
-        for (MediaChoices.Choice choice : choices) {
-            rows.add(new Sheet.Row(choice.label, () -> saveMedia(choice)));
-        }
-        if (choices.isEmpty() && firstFile != null) {
-            // Savable by the page's judgement, not by ours (an odd host): one row,
-            // and the downloader's own allow-list is the final word.
-            String url = firstFile;
-            rows.add(new Sheet.Row(getString(video ? R.string.media_save_video
+        // One save row, the best file, named with the size it is. One tap saves: the
+        // menu was the question, and asking again was a second tap for nothing.
+        if (!choices.isEmpty()) {
+            MediaChoices.Choice best = choices.get(0);
+            String label = saveRowLabel(choices, best);
+            rows.add(new Sheet.Row(label, () -> saveChoice(best)));
+        } else if (!press.files.isEmpty()) {
+            VideoPage.File best = press.files.get(0);
+            rows.add(new Sheet.Row(saveVideoLabel(best), () -> saveMedia(best.url, null)));
+        } else if (press.firstFile != null) {
+            String url = press.firstFile;
+            rows.add(new Sheet.Row(getString(press.video ? R.string.media_save_video
                     : R.string.media_save_image), () -> saveMedia(url, new String[]{url})));
         }
 
-        // The user's own choices next: they are the ones that cannot be wrong about
-        // Facebook's markup.
-        if (profilePath != null) {
-            rows.add(new Sheet.Row(who == null
-                    ? getString(R.string.menu_hide_profile_generic)
-                    : getString(R.string.menu_hide_profile, who),
-                    () -> hideProfile(profilePath)));
-        }
         rows.add(new Sheet.Row(getString(R.string.menu_hide_post), this::hideLastPost));
+        if (press.path != null) {
+            rows.add(new Sheet.Row(press.who == null
+                    ? getString(R.string.menu_hide_profile_generic)
+                    : getString(R.string.menu_hide_profile, press.who),
+                    () -> hideProfile(press.path)));
+        }
 
-        String firstSaved = choices.isEmpty() ? firstFile : choices.get(0).url;
-        if (firstSaved != null) {
+        String address = choices.isEmpty() ? press.firstFile : choices.get(0).url;
+        if (address == null && !press.files.isEmpty()) address = press.files.get(0).url;
+        if (address != null) {
+            String url = address;
             rows.add(new Sheet.Row(getString(R.string.media_copy_address),
-                    () -> MediaSaver.copy(this, firstSaved)));
+                    () -> MediaSaver.copy(this, url)));
         }
-        if (streamUrl != null) {
-            // A manifest or a blob cannot be saved as one file, but the address is
-            // still the thing a person can hand to something that can.
-            rows.add(new Sheet.Row(getString(R.string.media_copy_stream),
-                    () -> MediaSaver.copy(this, streamUrl)));
-        }
-        if (postLink != null) {
-            rows.add(new Sheet.Row(getString(R.string.media_copy_link),
-                    () -> MediaSaver.copy(this, postLink)));
-            rows.add(new Sheet.Row(getString(R.string.media_share_link),
-                    () -> shareLink(postLink)));
-            rows.add(new Sheet.Row(getString(R.string.media_open_browser),
-                    () -> openExternal(postLink)));
-        }
-        if (rows.isEmpty()) {
+
+        boolean nothingToSave = choices.isEmpty() && press.files.isEmpty()
+                && press.firstFile == null;
+        if (nothingToSave && press.video && lookUpThePage(press)) return;
+        if (nothingToSave) {
             // Silence is the worst answer a long press can give: say so, and say
             // where the evidence is (Diagnostics keeps the payload verbatim).
-            Toast.makeText(this, R.string.media_nothing_found, Toast.LENGTH_LONG).show();
+            Toast.makeText(this, press.why == null
+                    ? getString(R.string.media_nothing_found) : press.why,
+                    Toast.LENGTH_LONG).show();
             return;
         }
-        String title = who != null ? who : getString(video ? R.string.media_video : R.string.media_image);
+
+        String title = press.who != null ? press.who
+                : getString(press.video ? R.string.media_video : R.string.media_image);
         Sheet.show(this, title, rows);
     }
 
+    /** The press being shown, so the second half of a video lookup can finish it. */
+    private Press pressFiles;
+
     /**
-     * Asks, then saves one choice, with the rest of the menu as fallbacks behind it.
+     * Fetches the page and reads the video files out of it.
      *
-     * <p>"Ask before saving" is the user's rule, and it applies to the long-press menu
-     * as much as to the corner button: a tap on a row that downloads a file is a tap
-     * that should be able to say no in the next second.
+     * <p>Returns true when it will come back with an answer. False when there is
+     * nothing to fetch — no page address, or one already read — in which case the
+     * caller says "nothing found" instead.
      */
-    private void saveMedia(MediaChoices.Choice choice) {
-        confirmSave(choice.video ? R.string.media_save_video_question
-                        : R.string.media_save_image_question,
-                choice.label, () -> saveChoice(choice));
+    private boolean lookUpThePage(Press press) {
+        String page = press.page != null ? press.page : press.link;
+        if (page == null || page.equals(pageFilesFor)) return false;
+        pageFilesFor = page;
+        press.files = new ArrayList<>();
+        final String agent = web != null ? web.getSettings().getUserAgentString() : null;
+        Toast.makeText(this, R.string.media_looking_up, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            List<VideoPage.File> found = new ArrayList<>();
+            String problem = null;
+            try {
+                String html = Page.fetch(this, page, agent);
+                found.addAll(VideoPage.files(html));
+                if (found.isEmpty()) problem = "the page named no video file";
+            } catch (IOException error) {
+                problem = error.getMessage();
+            }
+            final List<VideoPage.File> files = found;
+            final String why = problem;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Press now = pressFiles;
+                if (now == null) return;
+                now.files = files;
+                now.why = why;
+                openSheet(now, MediaChoices.build(now.raws));
+            });
+        }, "zbook-video-lookup").start();
+        return true;
     }
 
-    /** One choice, with the rest of the menu as fallbacks behind it, no question. */
+    /** "Save video · HD", or just the file's own name when the page did not say. */
+    private String saveVideoLabel(VideoPage.File file) {
+        String quality = file.quality == null ? "Video" : file.quality;
+        if ("Video".equals(quality)) return getString(R.string.media_save_video);
+        return getString(R.string.media_save_video) + " · " + quality;
+    }
+
+    /**
+     * "Save photo · 1220 × 1497" — the size the page actually showed, on the row that
+     * saves the biggest file the CDN will give.
+     *
+     * <p>The largest file cannot be measured before it is fetched, so the row is
+     * labelled with the measured rendering and saves the larger request first, with
+     * the measured file as the fallback. The label never promises a number the file
+     * may not meet.
+     */
+    private String saveRowLabel(List<MediaChoices.Choice> choices, MediaChoices.Choice best) {
+        String kind = getString(best.video ? R.string.media_save_video : R.string.media_save_image);
+        int width = 0;
+        int height = 0;
+        for (MediaChoices.Choice choice : choices) {
+            if (choice.video != best.video) continue;
+            int[] size = MediaUrl.size(choice.url);
+            if ((long) size[0] * size[1] > (long) width * height) {
+                width = size[0];
+                height = size[1];
+            }
+        }
+        if (width <= 0 || height <= 0) return kind;
+        return getString(R.string.media_save_row, kind, width + " × " + height);
+    }
+
+    /** One choice, with the rest of the menu as fallbacks behind it. */
     private void saveChoice(MediaChoices.Choice choice) {
         List<String> chain = new ArrayList<>();
         chain.add(choice.url);
@@ -1323,26 +1418,6 @@ public final class MainActivity extends Activity implements Host {
             if (!other.url.equals(choice.url) && other.video == choice.video) chain.add(other.url);
         }
         saveMedia(choice.url, chain.toArray(new String[0]));
-    }
-
-    /** One question, one way back, then the download. */
-    private void confirmSave(int question, String detail, Runnable save) {
-        List<Sheet.Row> rows = new ArrayList<>();
-        rows.add(new Sheet.Row(detail == null ? getString(R.string.media_save_confirm)
-                : detail, save));
-        rows.add(new Sheet.Row(getString(R.string.media_cancel), () -> { }));
-        Sheet.show(this, getString(question), rows);
-    }
-
-    /** The system share sheet: the post is sometimes the thing worth keeping. */
-    private void shareLink(String url) {
-        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, url);
-        try {
-            startActivity(Intent.createChooser(share, getString(R.string.media_share_link)));
-        } catch (ActivityNotFoundException missing) {
-            MediaSaver.copy(this, url);
-        }
     }
 
     /** Hides the post under the finger, here and now. */

@@ -341,16 +341,21 @@ public final class Poll {
                 int code = connection.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String location = connection.getHeaderField("Location");
-                    if (location == null) return "";
+                    if (location == null) {
+                        throw new IOException("HTTP " + code + " with no Location header");
+                    }
                     URL next = new URL(url, location);
                     if (!isFacebookHttps(next)) {
-                        Log.w(TAG, "refusing to follow a redirect off Facebook: " + next.getHost());
-                        return "";
+                        throw new IOException("a redirect off Facebook, to " + next.getHost());
                     }
                     url = next;
                     continue;
                 }
-                if (code != 200) return "";
+                if (code != 200) {
+                    // The number is the answer: 403 is a login or a block, 429 is a
+                    // rate limit, 500 is Facebook. "0 bytes" said none of that.
+                    throw new IOException("HTTP " + code + " from " + url.getHost());
+                }
 
                 StringBuilder body = new StringBuilder();
                 try (BufferedReader reader = new BufferedReader(
@@ -368,7 +373,7 @@ public final class Poll {
                 connection.disconnect();
             }
         }
-        return "";
+        throw new IOException("too many redirects");
     }
 
     static boolean isFacebookHttps(URL url) {

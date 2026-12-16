@@ -1447,6 +1447,74 @@
       }
     }
 
+    /**
+     * Video addresses that live in attributes rather than in `src`.
+     *
+     * <p>The mobile site plays video through Media Source Extensions: the element's
+     * `src` is a `blob:` that means nothing outside the page, and the real files are
+     * in a `data-store` JSON blob on the element or on a wrapper. The page's own
+     * "download" link is a `video_redirect/?src=…` anchor. None of that is reachable
+     * from `currentSrc`, which is why a long press on a perfectly ordinary video
+     * reported "nothing under the finger".
+     */
+    function storedVideoUrls(node) {
+      var out = [];
+      var raw = '';
+      try { raw = node.getAttribute('data-store') || ''; } catch (e) { raw = ''; }
+      if (!raw) return out;
+      // JSON escapes the slashes; unescape before looking for a URL.
+      raw = raw.replace(/\\\//g, '/');
+      var pattern = /https:\/\/[^"'\\\s]+/g;
+      var match;
+      while ((match = pattern.exec(raw)) !== null) {
+        var url = match[0].replace(/\\\//g, '/');
+        if (/\.(mp4|m4v|webm)(\?|$)/i.test(url)) out.push(url);
+      }
+      return out;
+    }
+
+    /** The `src` inside a `video_redirect` link: Facebook's own way to the file. */
+    function redirectVideoUrls(node) {
+      var out = [];
+      var anchors = [];
+      try {
+        anchors = node.querySelectorAll('a[href*="video_redirect"], a[href*="video_download"]');
+      } catch (e) { return out; }
+      for (var i = 0; i < anchors.length && i < 3; i++) {
+        var href = anchors[i].getAttribute('href') || '';
+        var match = /[?&]src=([^&]+)/.exec(href);
+        if (!match) continue;
+        try {
+          var url = decodeURIComponent(match[1]);
+          if (url.indexOf('http') === 0) out.push(url);
+        } catch (e) { /* a malformed parameter is not a crash */ }
+      }
+      return out;
+    }
+
+    /** Everything a player can tell us about its files, in one call. */
+    function addPlayer(node) {
+      add(node.currentSrc || node.getAttribute('src'), true, 0, 0);
+      var sources = node.querySelectorAll ? node.querySelectorAll('source') : [];
+      for (var i = 0; i < sources.length; i++) {
+        add(sources[i].getAttribute('src') || sources[i].src, true, 0, 0);
+      }
+      var poster = node.getAttribute && node.getAttribute('poster');
+      if (poster) add(poster, false, 0, 0);
+      var stored = storedVideoUrls(node);
+      for (var a = 0; a < stored.length; a++) add(stored[a], true, 0, 0);
+      // The wrapper: data-store and the download link are usually one or two levels
+      // up from the element.
+      var up = node.parentElement;
+      for (var step = 0; step < 3 && up; step++) {
+        var moreStored = storedVideoUrls(up);
+        for (var b = 0; b < moreStored.length; b++) add(moreStored[b], true, 0, 0);
+        var redirected = redirectVideoUrls(up);
+        for (var c = 0; c < redirected.length; c++) add(redirected[c], true, 0, 0);
+        up = up.parentElement;
+      }
+    }
+
     /** Every url() in a computed background, quotes and layered gradients included. */
     function backgroundUrls(node) {
       var value = '';
@@ -1476,11 +1544,7 @@
               child.naturalWidth || 0, child.naturalHeight || 0);
           addSrcset(child);
         } else if (child.tagName === 'VIDEO') {
-          add(child.currentSrc || child.getAttribute('src'), true, 0, 0);
-          var childSources = child.querySelectorAll('source');
-          for (var c = 0; c < childSources.length; c++) {
-            add(childSources[c].getAttribute('src') || childSources[c].src, true, 0, 0);
-          }
+          addPlayer(child);
         }
         var childLayers = backgroundUrls(child);
         for (var d = 0; d < childLayers.length; d++) add(childLayers[d], false, 0, 0);
@@ -1499,13 +1563,7 @@
         addSrcset(node);
       }
       if (node.tagName === 'VIDEO') {
-        add(node.currentSrc || node.getAttribute('src'), true, 0, 0);
-        var sources = node.querySelectorAll ? node.querySelectorAll('source') : [];
-        for (var i = 0; i < sources.length; i++) {
-          add(sources[i].getAttribute('src') || sources[i].src, true, 0, 0);
-        }
-        var poster = node.getAttribute('poster');
-        if (poster) add(poster, false, 0, 0);
+        addPlayer(node);
         videoNearby = node;
       }
       var layers = backgroundUrls(node);
@@ -1518,13 +1576,7 @@
 
     // A video the press only touched the poster of: the player was somewhere in
     // the same post, and its file is the thing the person wanted.
-    if (videoNearby && videoNearby.tagName === 'VIDEO') {
-      add(videoNearby.currentSrc || videoNearby.getAttribute('src'), true, 0, 0);
-      var inner = videoNearby.querySelectorAll ? videoNearby.querySelectorAll('source') : [];
-      for (var k = 0; k < inner.length; k++) {
-        add(inner[k].getAttribute('src') || inner[k].src, true, 0, 0);
-      }
-    }
+    if (videoNearby && videoNearby.tagName === 'VIDEO') addPlayer(videoNearby);
 
     var files = [];
     var streams = [];
@@ -1660,6 +1712,13 @@
       payload: {
         mediaish: mediaish,
         video: video,
+        // Where this press happened. A video played through Media Source
+        // Extensions has no file in the DOM at all, so the app's only way to the
+        // file is the page Facebook rendered it from.
+        page: (function () {
+          try { return window.location && window.location.href ? window.location.href : ''; }
+          catch (e) { return ''; }
+        })(),
         link: link || '',
         profile: ctx.profile || '',
         name: ctx.name || '',
