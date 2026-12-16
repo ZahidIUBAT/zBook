@@ -1699,7 +1699,10 @@
       mediaish = !!(el.closest && el.closest(
           'img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]'));
     } catch (e) { /* no closest: fall back to what was found */ }
-    if (!mediaish) mediaish = list.length > 0 || stream !== '' || videoPost;
+    // Deliberately *not* videoPost: a press on a paragraph of text in a post that
+    // happens to contain a video is still a press on text, and the person wants to
+    // select it, not to be offered a download.
+    if (!mediaish) mediaish = list.length > 0 || stream !== '';
 
     return {
       unit: ctx.unit,
@@ -1724,13 +1727,48 @@
     };
   }
 
+  /**
+   * Fetch a Facebook page from inside the page, and hand the text back.
+   *
+   * <p>Java cannot read the WebView, and Facebook answers a request from Java with
+   * HTTP 400 — a request that does not come from its own page is not a request it
+   * serves. The page can fetch itself: same origin, same cookies, same headers. The
+   * app asks for one address, gets text, and reads the video files out of it with the
+   * parser it already has.
+   *
+   * <p>One address, and only one: the caller has already decided the address is a
+   * Facebook page or a post on one.
+   */
+  window.__zbookFetchPage = function (url, token) {
+    function back(object) {
+      try {
+        if (window.zbookBridge && window.zbookBridge.pageHtml) {
+          window.zbookBridge.pageHtml(JSON.stringify(object));
+        }
+      } catch (e) { /* no bridge: the app falls back to its own request */ }
+    }
+    try {
+      if (typeof fetch !== 'function') { back({ token: token, url: url, error: 'no fetch' }); return 'no fetch'; }
+      fetch(url, { credentials: 'include', headers: { 'Accept': 'text/html' } })
+        .then(function (response) { return response.text(); })
+        .then(function (text) { back({ token: token, url: url, html: text }); })
+        .catch(function (error) { back({ token: token, url: url, error: String(error) }); });
+      return 'started';
+    } catch (e) {
+      back({ token: token, url: url, error: String(e) });
+      return 'failed';
+    }
+  };
+
   function reportMedia(el) {
     var built = mediaPayload(el);
     lastUnit = built.unit;
     var payload = built.payload;
     // A press on media always gets an answer, even when the answer is "this one
-    // cannot be saved". A press on text stays silent, so selection still works.
-    if (!payload.mediaish && !payload.profile && !payload.link) return;
+    // cannot be saved". A press on text says nothing at all — no sheet, no toast —
+    // so the WebView's own text selection is left alone: "tap and hold on text should
+    // give me options to select text, not to look for media".
+    if (!payload.mediaish) return;
     // The last thing the page found, for the Diagnostics screen: a phone whose
     // sheet offers nothing can say what it saw instead of only that it failed.
     window.__zbookLastMedia = payload;

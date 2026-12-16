@@ -213,6 +213,7 @@ public final class MainActivity extends Activity implements Host {
         Updater.checkIfStale(this);
 
         Bridge.setMediaListener(this::showMediaSheet);
+        Bridge.setPageListener(this::onPageHtml);
         pinchSnapshot = prefs.get(Prefs.PINCH_ZOOM, false);
         // Playback changes arrive from the page; both consumers are UI.
         Playback.setListener(playing -> {
@@ -1283,7 +1284,7 @@ public final class MainActivity extends Activity implements Host {
                 break;
             }
         }
-        if (press.video && !anyVideoFile && press.files.isEmpty() && lookUpThePage(press)) {
+        if (press.video && !anyVideoFile && press.files.isEmpty() && askThePage(press)) {
             return;
         }
 
@@ -1306,7 +1307,7 @@ public final class MainActivity extends Activity implements Host {
         if (rows.isEmpty()) {
             // Nothing in the DOM. For a video that is the normal case, not a failure:
             // the files are named in the page, so fetch it and try again.
-            if (lookUpThePage(press)) return;
+            if (askThePage(press)) return;
             Toast.makeText(this, press.why == null
                     ? getString(R.string.media_nothing_found) : press.why,
                     Toast.LENGTH_LONG).show();
@@ -1336,17 +1337,25 @@ public final class MainActivity extends Activity implements Host {
 
     /** The press being shown, so the second half of a video lookup can finish it. */
     private Press pressFiles;
+    /** The press a lookup is running for, and the token that cancels an old one. */
+    private Press lookupPress;
+    private long lookupToken;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     /**
-     * Fetches the post and reads the video files out of it.
+     * Asks the page itself for the post, and reads the video files out of it.
      *
-     * <p>Returns true when it will come back with an answer. The addresses are tried
-     * most specific first: the post the press was in, then the video's own id, then
-     * the link under the finger. The feed's own address is deliberately last and
-     * skipped when it is just the homepage — a feed lists many videos, and picking the
-     * first one would save someone else's post.
+     * <p>Not a request from Java. Facebook answered {@code HTTP 400} to every one of
+     * those — a request that does not come from its own page is not a request it
+     * serves — and the files are only named inside that post. So the page fetches
+     * itself, from its own origin with its own cookies, and hands back text
+     * ({@code window.__zbookFetchPage} → {@link Bridge#pageHtml}). Java's own request
+     * is the fallback for when the page has no bridge or no fetch, and the toast says
+     * which one failed and why.
+     *
+     * <p>Returns true when it will come back with an answer.
      */
-    private boolean lookUpThePage(Press press) {
+    private boolean askThePage(Press press) {
         List<String> candidates = new ArrayList<>();
         if (press.post != null) candidates.add(press.post);
         if (press.videoId != null) {
@@ -1368,17 +1377,36 @@ public final class MainActivity extends Activity implements Host {
         pageFilesFor = key;
         press.files = new ArrayList<>();
 
+        final String url = candidates.get(0);
+        lookupPress = press;
+        final long token = ++lookupToken;
+        Toast.makeText(this, R.string.media_looking_up, Toast.LENGTH_SHORT).show();
+
+        if (web != null) {
+            String call = "window.__zbookFetchPage&&window.__zbookFetchPage("
+                    + JSONObject.quote(url) + "," + token + ")";
+            web.evaluateJavascript(call, null);
+        }
+        // If the page cannot fetch it — no bridge, no fetch, a refused request — Java
+        // tries, and whichever fails last leaves the reason on the screen.
+        handler.postDelayed(() -> {
+            if (token != lookupToken || lookupPress == null) return;
+            fallbackFetch(token, candidates);
+        }, 12000);
+        return true;
+    }
+
+    /** Java's own attempt, for when the page could not fetch the post itself. */
+    private void fallbackFetch(long token, List<String> candidates) {
         final List<String> urls = new ArrayList<>(candidates.subList(0, Math.min(3, candidates.size())));
         final String agent = web != null ? web.getSettings().getUserAgentString() : null;
-        Toast.makeText(this, R.string.media_looking_up, Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             List<VideoPage.File> found = new ArrayList<>();
             String problem = null;
             for (String candidate : urls) {
                 if (!found.isEmpty()) break;
                 try {
-                    String html = Page.fetch(this, candidate, agent);
-                    found.addAll(VideoPage.files(html));
+                    found.addAll(VideoPage.files(Page.fetch(this, candidate, agent)));
                     if (found.isEmpty()) problem = "the post named no video file";
                 } catch (IOException error) {
                     problem = error.getMessage();
@@ -1386,17 +1414,38 @@ public final class MainActivity extends Activity implements Host {
             }
             final List<VideoPage.File> files = found;
             final String why = problem;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                Press now = pressFiles;
-                if (now == null) return;
-                now.files = files;
-                now.why = why;
-                if (files.isEmpty()) now.video = false;   // a photo fallback is still a photo
-                openSheet(now, MediaChoices.build(now.raws));
-            });
+            runOnUiThread(() -> finishLookup(token, files, why));
         }, "zbook-video-lookup").start();
-        return true;
+    }
+
+    /** The page's answer, from {@link Bridge#pageHtml}. */
+    private void onPageHtml(String json) {
+        try {
+            JSONObject answer = new JSONObject(json);
+            if (answer.optLong("token", -1) != lookupToken) return;   // an old request
+            String html = answer.optString("html", "");
+            if (html.isEmpty()) {
+                String error = answer.optString("error", "the page said nothing");
+                finishLookup(lookupToken, new ArrayList<>(), error);
+                return;
+            }
+            finishLookup(lookupToken, VideoPage.files(html), "the post named no video file");
+        } catch (JSONException broken) {
+            Log.w(TAG, "the page's answer did not parse", broken);
+        }
+    }
+
+    /** One place that finishes a lookup: the sheet, or the reason it is empty. */
+    private void finishLookup(long token, List<VideoPage.File> files, String why) {
+        if (token != lookupToken) return;
+        lookupToken++;                       // cancels whatever is still waiting
+        Press press = lookupPress;
+        lookupPress = null;
+        if (press == null) return;
+        press.files = files;
+        press.why = why;
+        if (files.isEmpty()) press.video = false;   // a poster fallback is still a photo
+        openSheet(press, MediaChoices.build(press.raws));
     }
 
     /** "Save video · HD", or just the file's own name when the page did not say. */

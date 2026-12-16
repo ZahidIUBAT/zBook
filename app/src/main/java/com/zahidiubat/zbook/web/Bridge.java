@@ -35,12 +35,42 @@ public final class Bridge {
         void onMedia(android.webkit.WebView source, String json);
     }
 
+    /** The activity's handler for the HTML of a page the app asked the page for. */
+    public interface PageListener {
+        /**
+         * @param json {@code {token, url, html}} or {@code {token, url, error}} — the
+         *             page fetched itself, with its own cookies and its own headers.
+         */
+        void onPage(String json);
+    }
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile MediaListener mediaListener;
+    private static volatile PageListener pageListener;
     private static volatile String lastPress = "";
 
     public static void setMediaListener(MediaListener listener) {
         mediaListener = listener;
+    }
+
+    public static void setPageListener(PageListener listener) {
+        pageListener = listener;
+    }
+
+    /**
+     * A page the app asked for, fetched by the page itself.
+     *
+     * <p>The reason this exists: {@code HttpURLConnection} asking m.facebook.com for a
+     * post got {@code HTTP 400} — Facebook refuses a request that does not come from
+     * its own page, and the video's files are only named inside that post. The page can
+     * fetch itself: same origin, same cookies, same headers, no fence to cross. The HTML
+     * is handed back as text and read by the same tested parser.
+     */
+    @JavascriptInterface
+    public void pageHtml(String json) {
+        final PageListener listener = pageListener;
+        if (json == null || json.isEmpty() || listener == null) return;
+        MAIN.post(() -> listener.onPage(json));
     }
 
     /**
