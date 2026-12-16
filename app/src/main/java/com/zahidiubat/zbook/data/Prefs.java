@@ -30,6 +30,8 @@ public final class Prefs {
     public static final String HIDDEN_TOTAL = "stats_hidden";
     public static final String HIDDEN_PROFILES = "hidden_profiles";
     public static final String NOTIF_POLL = "notif_poll";
+    /** Check every five minutes instead of fifteen, for messages that feel instant. */
+    public static final String NOTIF_FAST = "notif_fast";
     public static final String AMOLED = "theme_amoled";
     public static final String USER_AGENT = "webview_user_agent";
     public static final String LAST_POLL = "notif_last_poll";

@@ -116,6 +116,20 @@ public final class DiagnosticsActivity extends Activity {
             Toast.makeText(this, "Posted. Nothing on screen means the permission or the channel.",
                     Toast.LENGTH_LONG).show();
         }));
+        // The message and the call, through exactly the code a real one uses. Two more
+        // buttons because they are two more things that can fail on their own: a
+        // message can arrive without a name, and a call can arrive without the right
+        // to cover the lock screen.
+        page.addView(Ui.button(this, getString(R.string.settings_notif_test_message), Ui.ACCENT,
+                () -> {
+                    Poll.testMessage(this);
+                    Toast.makeText(this, channelTruth(), Toast.LENGTH_LONG).show();
+                }));
+        page.addView(Ui.button(this, getString(R.string.settings_notif_test_call), Ui.TEXT,
+                () -> {
+                    Poll.testCall(this);
+                    Toast.makeText(this, channelTruth(), Toast.LENGTH_LONG).show();
+                }));
         // The scheduling facts, not the counters: when the job is missing or the
         // last check is hours old, that is the answer to "why was I not told?".
         page.addView(Ui.text(this, pollingState(), 12.5f, Ui.TEXT_DIM, false));
@@ -227,6 +241,18 @@ public final class DiagnosticsActivity extends Activity {
     }
 
     /** "4 min ago", "2 h ago" — enough for a person reading a screenshot. */
+    /**
+     * Which channels the test just went through, and whether the system blocks them.
+     *
+     * <p>A test that says "posted" while the channel is muted is worse than no test:
+     * this says the state of all three instead.
+     */
+    private String channelTruth() {
+        return "Quiet: " + Alerts.channelState(this)
+                + " · messages: " + Alerts.state(this, Alerts.CHANNEL_MESSAGES)
+                + " · calls: " + Alerts.state(this, Alerts.CHANNEL_CALLS);
+    }
+
     private static String ago(long when) {
         if (when <= 0) return "never";
         long seconds = (System.currentTimeMillis() - when) / 1000L;

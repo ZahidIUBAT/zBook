@@ -58,6 +58,7 @@ import com.zahidiubat.zbook.update.Updater;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import com.zahidiubat.zbook.ui.CallCard;
 import com.zahidiubat.zbook.ui.SettingsActivity;
 import com.zahidiubat.zbook.ui.Sheet;
 import com.zahidiubat.zbook.ui.Ui;
@@ -110,6 +111,18 @@ public final class MainActivity extends Activity implements Host {
 
     /** Extra a poll's notification uses to say which page to open. */
     public static final String EXTRA_OPEN_URL = "zbook_open_url";
+
+    /**
+     * Extra a notification's reply box uses to carry the typed words in.
+     *
+     * <p>The reply is not posted by the app: it is put in the conversation's own
+     * composer, where the person can see it before it goes. An app that sends words
+     * nobody has read is a different app.
+     */
+    public static final String EXTRA_REPLY_TEXT = "zbook_reply_text";
+
+    /** Extra a call notification uses: who Facebook says is calling. */
+    public static final String EXTRA_CALL_FROM = "zbook_call_from";
 
     /**
      * Extra the launch smoke test uses to open with an empty page.
@@ -223,7 +236,8 @@ public final class MainActivity extends Activity implements Host {
 
         Intent intent = getIntent();
         if (intent != null && (intent.getData() != null
-                || intent.getStringExtra(EXTRA_OPEN_URL) != null)) {
+                || intent.getStringExtra(EXTRA_OPEN_URL) != null
+                || intent.getStringExtra(EXTRA_CALL_FROM) != null)) {
             loadIntent(intent);
         }
     }
@@ -256,6 +270,11 @@ public final class MainActivity extends Activity implements Host {
      * install Messenger, so tapping it did nothing useful.
      */
     private void loadIntent(Intent intent) {
+        String reply = intent.getStringExtra(EXTRA_REPLY_TEXT);
+        if (reply != null && !reply.isEmpty()) pendingReply = reply;
+        String callFrom = intent.getStringExtra(EXTRA_CALL_FROM);
+        if (callFrom != null) showCallCard(callFrom);
+
         String target = intent.getStringExtra(EXTRA_OPEN_URL);
         if (target == null && intent.getData() != null) {
             String raw = intent.getData().toString();
@@ -267,6 +286,7 @@ public final class MainActivity extends Activity implements Host {
 
         if (target.toLowerCase(Locale.ROOT).contains("/messages")) {
             openMessages();
+            deliverReply();
             return;
         }
         // This activity is exported: any installed app can hand us a URL, and the
@@ -278,6 +298,56 @@ public final class MainActivity extends Activity implements Host {
             return;
         }
         if (web != null) web.loadUrl(target);
+    }
+
+    /**
+     * Shows the call card and lets it cover a locked screen.
+     *
+     * <p>Only reachable from the app's own notification: a full-screen intent starts
+     * this activity, and the extras it carries are the app's. Nothing else can make a
+     * call card appear.
+     */
+    private void showCallCard(String who) {
+        try {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        } catch (RuntimeException refused) {
+            // Not fatal: the notification is still there and the app still opens.
+            Log.i(TAG, "the system refused the lock-screen flags", refused);
+        }
+        CallCard.show(this, who, () -> {
+            openMessages();
+            deliverReply();
+        });
+    }
+
+    /**
+     * Types a reply from the notification into the conversation.
+     *
+     * <p>The messages page renders its composer late — after a script has replaced the
+     * skeleton — so this waits for the page instead of racing it, and says whether the
+     * box was there. Nothing is pressed: sending is the person's.
+     */
+    private void deliverReply() {
+        final String text = pendingReply;
+        if (text == null || text.isEmpty()) return;
+        pendingReply = null;
+        handler.postDelayed(() -> {
+            if (web == null) return;
+            String script = "(function(t){try{"
+                    + "var b=document.querySelector('textarea,[contenteditable],[role=textbox]');"
+                    + "if(!b)return 'no box';b.focus();"
+                    + "if(b.tagName==='TEXTAREA'){b.value=t;}"
+                    + "else{b.textContent=t;}"
+                    + "b.dispatchEvent(new Event('input',{bubbles:true}));"
+                    + "return 'ok';}catch(e){return 'failed';}})(" + JSONObject.quote(text) + ")";
+            web.evaluateJavascript(script, result -> {
+                boolean filled = result != null && result.contains("ok");
+                Toast.makeText(this,
+                        filled ? R.string.reply_ready : R.string.reply_no_box,
+                        Toast.LENGTH_LONG).show();
+            });
+        }, 3500);
     }
 
     @Override
@@ -1340,6 +1410,8 @@ public final class MainActivity extends Activity implements Host {
     /** The press a lookup is running for, and the token that cancels an old one. */
     private Press lookupPress;
     private long lookupToken;
+    /** A reply from a notification, waiting for the messages page to render. */
+    private String pendingReply;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     /**

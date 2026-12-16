@@ -19,6 +19,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A call alert is allowed to cover the locked screen. The permission is
+         declared, the channel decides, and the person can still turn the channel's
+         full-screen behaviour off; Diagnostics shows which state it is in. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- setPersisted(true) on the polling job is refused without this, and the
          refusal is an IllegalArgumentException that would leave notifications
          silently dead. Android also needs it to restore the job after a reboot. -->
@@ -131,6 +135,16 @@
         <receiver
             android:name=".notify.PollReceiver"
             android:exported="false" />
+
+        <!-- The reply box on a message notification. The words are carried into the
+             conversation's own composer; nothing is sent from here. -->
+        <receiver
+            android:name=".notify.ReplyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.zahidiubat.zbook.notify.REPLY" />
+            </intent-filter>
+        </receiver>
 
         <!-- Re-arms the alarm after a reboot: the job is persisted, the alarm is not. -->
         <receiver

@@ -52,14 +52,26 @@ public final class Poll {
     private static final String NOTIFICATIONS_PAGE = HOME + "notifications/";
     private static final int JOB_ID = 4301;
     private static final int ALARM_ID = 4302;
-    /** How often the alarm asks for a check. Same 15 minutes the job asks for. */
-    private static final long ALARM_PERIOD = 15 * 60 * 1000L;
+    /**
+     * How often the alarm asks for a check.
+     *
+     * <p>Fifteen minutes is the job's floor and it is what a quiet app should ask for.
+     * A message, though, is not a number that can wait a quarter of an hour — the
+     * whole point of a notification is that it arrives near the moment it happened —
+     * so when the person has messages switched on, the alarm asks every five minutes
+     * and the tick decides whether the last check is old enough to be worth an HTTPS
+     * GET. The web page is a few hundred kilobytes and the poll is one request; that
+     * is the battery cost of "instant", stated plainly rather than hidden.
+     */
+    private static final long ALARM_PERIOD_FAST = 5 * 60 * 1000L;
+    private static final long ALARM_PERIOD_SLOW = 15 * 60 * 1000L;
     /** A tick only polls when the last real check is at least this old. */
     public static final String ACTION_TICK = "com.zahidiubat.zbook.notify.TICK";
     private static final String STORE = "zbook_notif";
     private static final int MAX_REDIRECTS = 4;
     /** A catch-up check runs if the job has not managed one in this long. */
     private static final long CATCH_UP_AFTER = 30 * 60 * 1000L;
+    private static final String MESSAGES_PAGE = "https://m.facebook.com/messages/";
     private static final String FALLBACK_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
                     + "Chrome/140.0.0.0 Mobile Safari/537.36";
@@ -120,6 +132,12 @@ public final class Poll {
         alarm(context, true);
     }
 
+    /** Five minutes when messages are on, fifteen when only the quiet counter is. */
+    private static long period(Context context) {
+        return new Prefs(context).get(Prefs.NOTIF_FAST, true)
+                ? ALARM_PERIOD_FAST : ALARM_PERIOD_SLOW;
+    }
+
     /**
      * The second, cruder timer: an inexact repeating alarm.
      *
@@ -142,8 +160,9 @@ public final class Poll {
             return;
         }
         try {
+            long period = period(context);
             manager.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    SystemClock.elapsedRealtime() + ALARM_PERIOD, ALARM_PERIOD, pending);
+                    SystemClock.elapsedRealtime() + period, period, pending);
         } catch (RuntimeException error) {
             Log.w(TAG, "the system refused the polling alarm", error);
         }
@@ -167,7 +186,8 @@ public final class Poll {
         Prefs prefs = new Prefs(app);
         if (!prefs.get(Prefs.NOTIF_POLL, true)) return;
         alarm(app, true);       // re-arm: a reboot or a settings reset clears alarms
-        if (System.currentTimeMillis() - prefs.lastPoll() < 10 * 60 * 1000L) return;
+        long quiet = prefs.get(Prefs.NOTIF_FAST, true) ? 4 * 60 * 1000L : 10 * 60 * 1000L;
+        if (System.currentTimeMillis() - prefs.lastPoll() < quiet) return;
         try {
             check(app, true);
         } catch (RuntimeException error) {
@@ -184,8 +204,29 @@ public final class Poll {
      * appears, the reason is a permission or a channel, not a selector in a parser.
      */
     public static void testAlert(Context context) {
-        Alerts.ensureChannel(context);
+        Alerts.ensureChannels(context);
         Alerts.post(context, Counts.Kind.MESSAGES, 1);
+    }
+
+    /**
+     * A message notification, shaped exactly like a real one, with a made-up
+     * conversation.
+     *
+     * <p>"Does the reply box work on my phone?" is a question only the phone can
+     * answer, and the honest way to ask it is to post the same notification the poll
+     * posts. Nothing is sent anywhere: the reply opens the real messages page.
+     */
+    public static void testMessage(Context context) {
+        Alerts.ensureChannels(context);
+        java.util.List<Inbox.Thread> sample = new java.util.ArrayList<>();
+        sample.add(Inbox.sample());
+        Alerts.postMessages(context, sample, 1);
+    }
+
+    /** The call alert, full-screen intent and all, without waiting for a call. */
+    public static void testCall(Context context) {
+        Alerts.ensureChannels(context);
+        Alerts.postCall(context, context.getString(R.string.call_test_name));
     }
 
     /** True when the system currently holds the periodic job. */
@@ -259,7 +300,7 @@ public final class Poll {
                 continue;
             }
 
-            if (alert) apply(context, now, present);
+            if (alert) apply(context, now, present, cookies, userAgent(context));
             return new Report(true, true, now, "ok");
         }
         return new Report(true, false, Collections.emptyMap(),
@@ -267,7 +308,7 @@ public final class Poll {
     }
 
     private static void apply(Context context, Map<Counts.Kind, Integer> now,
-                              java.util.Set<Counts.Kind> present) {
+                              java.util.Set<Counts.Kind> present, String cookies, String agent) {
         SharedPreferences store = context.getSharedPreferences(STORE, Context.MODE_PRIVATE);
         boolean primed = store.getBoolean("primed", false);
 
@@ -295,7 +336,7 @@ public final class Poll {
             Counts.Kind kind = entry.getKey();
             switch (entry.getValue()) {
                 case NOTIFY:
-                    if (!appVisible) Alerts.post(context, kind, complete.get(kind));
+                    if (!appVisible) raise(context, kind, complete.get(kind), cookies, agent);
                     break;
                 case CLEAR:
                     Alerts.cancel(context, kind);
@@ -318,6 +359,41 @@ public final class Poll {
         // Only a real check counts as "we know the state of the inbox"; the
         // diagnostics screen deliberately does not move this.
         new Prefs(context).setLastPoll(System.currentTimeMillis());
+    }
+
+    /**
+     * The alert itself: a name and the words when the page will give them, a count
+     * when it will not.
+     *
+     * <p>Two extra requests at most, and only when something actually arrived. A
+     * message posts one notification per conversation, with a reply action; a
+     * notification that mentions a call posts the call alert, which is the one alert
+     * allowed to cover the locked screen. Everything else stays a count.
+     */
+    private static void raise(Context context, Counts.Kind kind, int count,
+                              String cookies, String agent) {
+        if (kind == Counts.Kind.MESSAGES) {
+            try {
+                java.util.List<Inbox.Thread> threads =
+                        Inbox.threads(fetch(MESSAGES_PAGE, cookies, agent));
+                if (!threads.isEmpty()) {
+                    Alerts.postMessages(context, threads, count);
+                    return;
+                }
+            } catch (IOException quiet) {
+                // The count is still true; it is just not the name.
+                Log.i(TAG, "the messages page did not load: " + quiet.getMessage());
+            }
+        } else if (kind == Counts.Kind.NOTIFICATIONS) {
+            try {
+                java.util.List<String> callers =
+                        Inbox.callers(fetch(NOTIFICATIONS_PAGE, cookies, agent));
+                if (!callers.isEmpty()) Alerts.postCall(context, callers.get(0));
+            } catch (IOException quiet) {
+                Log.i(TAG, "the notifications page did not load: " + quiet.getMessage());
+            }
+        }
+        Alerts.post(context, kind, count);
     }
 
     /**
