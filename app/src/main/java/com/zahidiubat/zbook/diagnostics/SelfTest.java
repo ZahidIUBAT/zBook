@@ -212,12 +212,19 @@ public final class SelfTest {
     private static void evaluate(WebView web, Results callback) {
         try {
             web.evaluateJavascript(checkScript(), value -> {
-                List<Result> results = parse(value);
-                if (results.isEmpty()) {
-                    results = Collections.singletonList(
-                            new Result("Self-test", false, "the page returned nothing"));
+                final List<Result> results = new ArrayList<>(parse(value, "the selectors"));
+                try {
+                    web.evaluateJavascript(saveButtonScript(),
+                            extra -> {
+                                results.addAll(parse(extra, "the download button"));
+                                callback.got(results);
+                            });
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "the download-button check could not run", error);
+                    results.add(new Result("The download-button check", false,
+                            "could not run: " + error));
+                    callback.got(results);
                 }
-                callback.got(results);
             });
         } catch (RuntimeException error) {
             Log.w(TAG, "evaluateJavascript failed", error);
@@ -309,6 +316,24 @@ public final class SelfTest {
                 """;
     }
 
+    /**
+     * The download-button check, as its own script.
+     *
+     * <p>Two reasons it is not appended to the other thirty-two rows. It tests this
+     * app's own JavaScript rather than Facebook's markup, so a nil there should not
+     * read as "every selector rotted". And a script that cannot run costs exactly one
+     * row: when it was appended to the big one, an unanswerable script took the whole
+     * self-test down to "the page answered nothing (null)" — a message that named no
+     * cause at all.
+     */
+    private static String saveButtonScript() {
+        return "(function(){try{var out=[];"
+                + saveButtonChecks()
+                + "return JSON.stringify(out);}"
+                + "catch(e){return JSON.stringify([{title:'The download-button check threw',"
+                + "pass:false,detail:String(e&&e.message||e)}]);}})()";
+    }
+
     private static String checkScript() {
         // Wrapped in try/catch on purpose. A script that throws makes
         // evaluateJavascript answer "null", which arrives as zero rows and reads as
@@ -362,16 +387,15 @@ public final class SelfTest {
                 // build — which is exactly what happened once.
                 + mediaChecks()
                 + heartbeatChecks()
-                + saveButtonChecks()
                 + "return JSON.stringify(out);"
                 + "})()";
     }
 
-    private static List<Result> parse(String evaluated) {
+    private static List<Result> parse(String evaluated, String what) {
         List<Result> results = new ArrayList<>();
         if (evaluated == null || evaluated.isEmpty() || evaluated.equals("null")) {
-            results.add(new Result("Self-test", false,
-                    "the page answered nothing (" + (evaluated == null ? "null" : evaluated) + ")"));
+            results.add(new Result(what, false,
+                    "the page answered nothing (the script did not run)"));
             return results;
         }
         try {
