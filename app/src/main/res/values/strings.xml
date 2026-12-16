@@ -48,10 +48,6 @@
     <string name="media_link">Link</string>
     <string name="media_save_image">Save image</string>
     <string name="media_save_video">Save video</string>
-    <string name="media_save_video_question">Save this video?</string>
-    <string name="media_save_image_question">Save this picture?</string>
-    <string name="media_save_confirm">Save to the gallery</string>
-    <string name="media_cancel">Cancel</string>
     <string name="media_save_row">%1$s · %2$s</string>
     <string name="media_looking_up">Looking for the video in the page…</string>
     <string name="media_video">Video</string>

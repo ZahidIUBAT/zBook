@@ -60,15 +60,6 @@
     'html.zbook-zoom *{-webkit-user-select:text;}\n' +
     // The save button. 44 px is the smallest square a finger reliably hits and it
     // sits in the one corner of a video that never carries Facebook's own controls.
-    '.zbook-save{position:absolute !important;top:10px !important;right:10px !important;' +
-    'width:40px !important;height:40px !important;padding:0 !important;margin:0 !important;' +
-    'border:0 !important;border-radius:20px !important;background:rgba(12,14,16,.62) !important;' +
-    'box-shadow:0 1px 4px rgba(0,0,0,.45) !important;display:flex !important;' +
-    'align-items:center !important;justify-content:center !important;' +
-    'z-index:2147483000 !important;cursor:pointer !important;' +
-    '-webkit-tap-highlight-color:transparent !important;}\n' +
-    '.zbook-save:active{background:rgba(12,14,16,.9) !important;}\n' +
-    '.zbook-save svg{pointer-events:none;}\n';
   (document.head || ROOT).appendChild(style);
 
   // AMOLED: the WebView's algorithmic darkening handles the page's colours; this makes
@@ -1300,7 +1291,6 @@
 
   // Structural lookups: a handful of selectors, no text.
   var CHEAP = [
-    ['save_button', installSaveButtons],
     ['hide_stories', hideStories],
     ['hide_marketplace', hideMarketplace],
     ['hide_watch', hideWatchTab],
@@ -1611,110 +1601,6 @@
 
   var lastUnit = null;
 
-  /**
-   * A download button in the corner of a video.
-   *
-   * <p>A long press is a gesture you have to know about; a video you want to keep is
-   * the one place where the action should be visible. The button is a real <button>
-   * with an aria-label, it is put inside whatever box already holds the player (so
-   * it scrolls with it), that box is made `position:relative` when it is `static`,
-   * and tapping it never reaches Facebook's own player.
-   *
-   * <p>It asks before saving: the payload carries {@code ask:true}, and the app
-   * answers with one question — save or cancel — instead of the long-press menu.
-   */
-  function askToSave(el) {
-    var payload = mediaPayload(el);
-    payload.ask = true;
-    payload.video = true;
-    try {
-      if (window.zbookBridge && window.zbookBridge.mediaCandidates) {
-        window.zbookBridge.mediaCandidates(JSON.stringify(payload));
-      }
-    } catch (e) { /* the bridge is optional; the long press still works */ }
-  }
-
-  function attachSaveButton(media, isVideo) {
-    var host = media.parentElement;
-    if (!host || !host.appendChild) return;
-    if (host.querySelector && host.querySelector('.zbook-save')) return;
-    var button = document.createElement('button');
-    button.className = 'zbook-save';
-    button.setAttribute('type', 'button');
-    var what = isVideo ? 'video' : 'picture';
-    button.setAttribute('aria-label', 'Save this ' + what);
-    button.setAttribute('title', 'Save this ' + what);
-    // A literal, not a value from the page: no URL, no text, nothing to inject.
-    button.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" ' +
-        'stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path d="M12 3v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4 20h16"/></svg>';
-    try {
-      var hostPosition = window.getComputedStyle(host).position;
-      if (!hostPosition || hostPosition === 'static') host.style.position = 'relative';
-    } catch (e) { /* leave the box alone; the button still lands in its corner */ }
-    button.addEventListener('click', function (event) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (isVideo) {
-        askToSave(media);
-      } else {
-        // A picture is one tap: the button's whole promise is "this photo, saved",
-        // and a question between the tap and the file is a question nobody asked.
-        quickSave(media);
-      }
-    }, true);
-    host.appendChild(button);
-  }
-
-  /** A photo's button: save it now, no sheet. */
-  function quickSave(el) {
-    var payload = mediaPayload(el);
-    payload.quick = true;
-    payload.video = false;
-    try {
-      if (window.zbookBridge && window.zbookBridge.mediaCandidates) {
-        window.zbookBridge.mediaCandidates(JSON.stringify(payload));
-      }
-    } catch (e) { /* the long press still works without the bridge */ }
-  }
-
-  /** Big enough to be a photo rather than an icon, an emoji or an avatar. */
-  function looksLikeAPhoto(node) {
-    if (!node || node.tagName !== 'IMG') {
-      // <div data-mcomponent="Image">: no natural size, so measure it.
-      var box = null;
-      try { box = node.getBoundingClientRect(); } catch (e) { return false; }
-      return !!box && box.width >= 140 && box.height >= 140;
-    }
-    if (node.naturalWidth && node.naturalWidth < 240) return false;
-    var rect = null;
-    try { rect = node.getBoundingClientRect(); } catch (e) { return false; }
-    return !!rect && rect.width >= 140 && rect.height >= 140;
-  }
-
-  /** Every video on the page gets one, and a re-render gets it back on the sweep. */
-  function installSaveButtons() {
-    var videos = document.querySelectorAll('video');
-    for (var i = 0; i < videos.length && i < 40; i++) {
-      try { attachSaveButton(videos[i], true); } catch (e) { /* one video is not the feature */ }
-    }
-    // The same button on a photo, because "one click photo save" is a photo you can
-    // see the button on. Avatars, emoji and icons are small on purpose and skipped.
-    var photos = document.querySelectorAll('img, [data-mcomponent="Image"]');
-    var placed = 0;
-    for (var p = 0; p < photos.length && placed < 40; p++) {
-      var node = photos[p];
-      // An Image box holds a real <img>; the wrapper would get a second button.
-      if (node.querySelector && node.querySelector('img')) continue;
-      if (node.parentElement && node.parentElement.closest &&
-          node.parentElement.closest('.zbook-save')) continue;
-      try {
-        if (!looksLikeAPhoto(node)) continue;
-        attachSaveButton(node, false);
-        placed++;
-      } catch (e) { /* one photo is not the feature */ }
-    }
-  }
 
   /**
    * What a long press found, as one object: the files, the stream addresses that are
@@ -1746,6 +1632,65 @@
     var stream = '';
     for (var j = 0; j < streams.length && !stream; j++) stream = streams[j].url;
 
+    // A post's own address, and the video's id when the page gives one.
+    //
+    // These are the two things the app can fetch when the DOM has no file at all —
+    // which is the normal case for video, because the player only gets a real source
+    // once it is playing. A press on a video post has to carry enough to look the post
+    // up, or "nothing under the finger" is the only possible answer.
+    var postLink = '';
+    var videoId = '';
+    var unit = ctx.unit;
+    var POST_LINK = /\/(story\.php|permalink|videos?\/|reel\/|watch)/;
+    try {
+      // The unit first, then the press's own ancestors: the mobile site does not
+      // always wrap a post in something unitOf() recognises, and a press on a video
+      // still has to be able to name the post it was in.
+      var scope = unit;
+      for (var climb = 0; climb < 12 && scope; climb++) {
+        var anchors = scope.querySelectorAll ? scope.querySelectorAll('a[href]') : [];
+        for (var a = 0; a < anchors.length && a < 20; a++) {
+          var href = anchors[a].getAttribute('href') || '';
+          if (POST_LINK.test(href)) { postLink = href; break; }
+        }
+        if (postLink) break;
+        scope = scope.parentElement;
+      }
+      if (unit && unit.querySelector) {
+        var idNode = unit.querySelector('[data-video-id]');
+        if (idNode) videoId = idNode.getAttribute('data-video-id') || '';
+      }
+      if (!videoId && el && el.closest) {
+        var holder = el.closest('[data-video-id]');
+        if (holder) videoId = holder.getAttribute('data-video-id') || '';
+      }
+      if (!videoId && postLink) {
+        var match = /\/videos\/(?:[^\/]+\/)?(\d+)/.exec(postLink);
+        if (match) videoId = match[1];
+      }
+      if (!postLink && videoId) postLink = '/watch/?v=' + videoId;
+    } catch (e) { /* no unit: the page address is still worth having */ }
+
+    // A video the press found no element for — a poster drawn by a div, a player that
+    // only exists once tapped — is still a video post, and the app has to know that to
+    // look it up instead of answering "nothing here".
+    var VIDEO_ISH = 'video, [data-video-id], [data-mcomponent="Video"],' +
+        ' [data-store*="playable_url"], [data-store*="video"],' +
+        ' a[href*="/videos/"], a[href*="/reel/"], a[href*="/watch"]';
+    var videoPost = false;
+    if (!video) {
+      // The press itself and everything above it, then the post: a press on a poster
+      // is a press inside [data-mcomponent="Video"], which is as much as the page says
+      // until the player is created.
+      try { videoPost = !!(el && el.closest && el.closest(VIDEO_ISH)); } catch (e) { videoPost = false; }
+      if (!videoPost) {
+        var root = unit || el;
+        try { videoPost = !!(root && root.querySelector && root.querySelector(VIDEO_ISH)); }
+        catch (e) { videoPost = false; }
+      }
+      if (videoPost) video = true;
+    }
+
     // Was the finger on media at all? A press inside a picture or a player that
     // found nothing savable still deserves an answer ("no file here"), and a press
     // on a paragraph of text does not deserve a menu.
@@ -1754,7 +1699,7 @@
       mediaish = !!(el.closest && el.closest(
           'img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]'));
     } catch (e) { /* no closest: fall back to what was found */ }
-    if (!mediaish) mediaish = list.length > 0 || stream !== '';
+    if (!mediaish) mediaish = list.length > 0 || stream !== '' || videoPost;
 
     return {
       unit: ctx.unit,
@@ -1769,6 +1714,8 @@
           catch (e) { return ''; }
         })(),
         link: link || '',
+        post: postLink || '',
+        videoId: videoId || '',
         profile: ctx.profile || '',
         name: ctx.name || '',
         stream: stream,

@@ -1174,12 +1174,13 @@ public final class MainActivity extends Activity implements Host {
         String link;
         String stream;
         String page;
+        /** The post's own address, which is where a video's files are named. */
+        String post;
+        /** The video's id, from the markup, when the page gives one. */
+        String videoId;
         String who;
         String path;
         boolean video;
-        boolean ask;
-        /** The photo button: save now, no sheet. */
-        boolean quick;
         String firstFile;
         /** Files the page named, filled in by {@link #lookUpThePage}. */
         List<VideoPage.File> files = new ArrayList<>();
@@ -1222,12 +1223,12 @@ public final class MainActivity extends Activity implements Host {
             String profile = payload.optString("profile", "");
             press.path = profile == null || profile.isEmpty() ? null : profile;
             press.video = payload.optBoolean("video", false);
-            // The corner button on a video does not open the long-press menu: it asks
-            // one question, "save this video?", because that is what its icon promised.
-            press.ask = payload.optBoolean("ask", false);
-            // The button on a picture: one tap, one file, no sheet. Its whole promise
-            // is "this photo, saved", and the long press is still there for the menu.
-            press.quick = payload.optBoolean("quick", false);
+            press.post = safeLink(payload.optString("post", ""));
+            if (press.post != null && press.post.startsWith("/")) {
+                press.post = "https://m.facebook.com" + press.post;
+            }
+            press.videoId = payload.optString("videoId", "");
+            if (press.videoId != null && press.videoId.isEmpty()) press.videoId = null;
             JSONArray media = payload.optJSONArray("media");
             for (int i = 0; media != null && i < media.length(); i++) {
                 JSONObject item = media.optJSONObject(i);
@@ -1259,70 +1260,57 @@ public final class MainActivity extends Activity implements Host {
     /**
      * The sheet itself, from whatever is known.
      *
+     * <p>Two shapes, because two things were asked for. A photo gets one save row, the
+     * best file there is. A video gets one row per quality, highest first — HD, SD —
+     * because a video's size is a choice the person is making, and a single "save"
+     * would have to guess.
+     *
      * <p>Called twice in the video case: once with what the DOM had, and once more
-     * with what the page named. A video played through Media Source Extensions has no
-     * file in the DOM at all, so the second call is the one that matters.
+     * with what the page named. A player using Media Source Extensions has no file in
+     * the DOM at all, so the second call is usually the only one that matters.
      */
     private void openSheet(Press press, List<MediaChoices.Choice> choices) {
         lastChoices = choices;
         pressFiles = press;
 
-        if (press.quick) {
-            // One tap on a photo's button: the best file, the rendered one behind it.
-            MediaChoices.Choice best = choices.isEmpty() ? null : choices.get(0);
-            if (best != null) {
-                saveChoice(best);
-                return;
+        // A video post whose only "file" in the DOM is its poster: the poster is not
+        // what the press was for, and a menu that offers it is the menu that made the
+        // user say "it doesn't work on video". Look the post up first, once.
+        boolean anyVideoFile = false;
+        for (MediaChoices.Choice choice : choices) {
+            if (choice.video) {
+                anyVideoFile = true;
+                break;
             }
-            if (press.firstFile != null) {
-                saveMedia(press.firstFile, new String[]{press.firstFile});
-                return;
-            }
-            if (press.video && lookUpThePage(press)) return;
-            Toast.makeText(this, R.string.media_nothing_found, Toast.LENGTH_LONG).show();
-            return;
         }
-
-        if (press.ask) {
-            List<Sheet.Row> rows = new ArrayList<>();
-            for (MediaChoices.Choice choice : choices) {
-                rows.add(new Sheet.Row(choice.label, () -> saveChoice(choice)));
-            }
-            for (VideoPage.File file : press.files) {
-                rows.add(new Sheet.Row(saveVideoLabel(file), () -> saveMedia(file.url, new String[]{file.url})));
-            }
-            if (rows.isEmpty() && press.firstFile != null) {
-                String url = press.firstFile;
-                rows.add(new Sheet.Row(getString(press.video ? R.string.media_save_video
-                        : R.string.media_save_image), () -> saveMedia(url, new String[]{url})));
-            }
-            if (rows.isEmpty()) {
-                // A video with no file in the DOM: the page is where it is named.
-                if (press.video && lookUpThePage(press)) return;
-                Toast.makeText(this, R.string.media_nothing_found, Toast.LENGTH_LONG).show();
-                return;
-            }
-            rows.add(new Sheet.Row(getString(R.string.media_cancel), () -> { }));
-            Sheet.show(this, getString(press.video ? R.string.media_save_video_question
-                    : R.string.media_save_image_question), rows);
+        if (press.video && !anyVideoFile && press.files.isEmpty() && lookUpThePage(press)) {
             return;
         }
 
         List<Sheet.Row> rows = new ArrayList<>();
 
-        // One save row, the best file, named with the size it is. One tap saves: the
-        // menu was the question, and asking again was a second tap for nothing.
-        if (!choices.isEmpty()) {
+        if (press.video && !press.files.isEmpty()) {
+            for (VideoPage.File file : press.files) {
+                rows.add(new Sheet.Row(saveVideoLabel(file),
+                        () -> saveMedia(file.url, new String[]{file.url})));
+            }
+        } else if (!choices.isEmpty()) {
             MediaChoices.Choice best = choices.get(0);
-            String label = saveRowLabel(choices, best);
-            rows.add(new Sheet.Row(label, () -> saveChoice(best)));
-        } else if (!press.files.isEmpty()) {
-            VideoPage.File best = press.files.get(0);
-            rows.add(new Sheet.Row(saveVideoLabel(best), () -> saveMedia(best.url, new String[]{best.url})));
+            rows.add(new Sheet.Row(saveRowLabel(choices, best), () -> saveChoice(best)));
         } else if (press.firstFile != null) {
             String url = press.firstFile;
             rows.add(new Sheet.Row(getString(press.video ? R.string.media_save_video
                     : R.string.media_save_image), () -> saveMedia(url, new String[]{url})));
+        }
+
+        if (rows.isEmpty()) {
+            // Nothing in the DOM. For a video that is the normal case, not a failure:
+            // the files are named in the page, so fetch it and try again.
+            if (lookUpThePage(press)) return;
+            Toast.makeText(this, press.why == null
+                    ? getString(R.string.media_nothing_found) : press.why,
+                    Toast.LENGTH_LONG).show();
+            return;
         }
 
         rows.add(new Sheet.Row(getString(R.string.menu_hide_post), this::hideLastPost));
@@ -1333,24 +1321,12 @@ public final class MainActivity extends Activity implements Host {
                     () -> hideProfile(press.path)));
         }
 
-        String address = choices.isEmpty() ? press.firstFile : choices.get(0).url;
-        if (address == null && !press.files.isEmpty()) address = press.files.get(0).url;
+        String address = !press.files.isEmpty() ? press.files.get(0).url
+                : choices.isEmpty() ? press.firstFile : choices.get(0).url;
         if (address != null) {
             String url = address;
             rows.add(new Sheet.Row(getString(R.string.media_copy_address),
                     () -> MediaSaver.copy(this, url)));
-        }
-
-        boolean nothingToSave = choices.isEmpty() && press.files.isEmpty()
-                && press.firstFile == null;
-        if (nothingToSave && press.video && lookUpThePage(press)) return;
-        if (nothingToSave) {
-            // Silence is the worst answer a long press can give: say so, and say
-            // where the evidence is (Diagnostics keeps the payload verbatim).
-            Toast.makeText(this, press.why == null
-                    ? getString(R.string.media_nothing_found) : press.why,
-                    Toast.LENGTH_LONG).show();
-            return;
         }
 
         String title = press.who != null ? press.who
@@ -1362,28 +1338,46 @@ public final class MainActivity extends Activity implements Host {
     private Press pressFiles;
 
     /**
-     * Fetches the page and reads the video files out of it.
+     * Fetches the post and reads the video files out of it.
      *
-     * <p>Returns true when it will come back with an answer. False when there is
-     * nothing to fetch — no page address, or one already read — in which case the
-     * caller says "nothing found" instead.
+     * <p>Returns true when it will come back with an answer. The addresses are tried
+     * most specific first: the post the press was in, then the video's own id, then
+     * the link under the finger. The feed's own address is deliberately last and
+     * skipped when it is just the homepage — a feed lists many videos, and picking the
+     * first one would save someone else's post.
      */
     private boolean lookUpThePage(Press press) {
-        String page = press.page != null ? press.page : press.link;
-        if (page == null || page.equals(pageFilesFor)) return false;
-        pageFilesFor = page;
+        List<String> candidates = new ArrayList<>();
+        if (press.post != null) candidates.add(press.post);
+        if (press.videoId != null) {
+            candidates.add("https://m.facebook.com/watch/?v=" + press.videoId);
+        }
+        if (press.link != null && !press.link.contains("/photo")) candidates.add(press.link);
+        if (press.page != null && !press.page.matches("https://[^/]+/?$")) {
+            candidates.add(press.page);
+        }
+        if (candidates.isEmpty()) return false;
+
+        String key = String.join("|", candidates);
+        if (key.equals(pageFilesFor)) return false;   // this exact set was tried
+        pageFilesFor = key;
         press.files = new ArrayList<>();
+
+        final List<String> urls = new ArrayList<>(candidates.subList(0, Math.min(3, candidates.size())));
         final String agent = web != null ? web.getSettings().getUserAgentString() : null;
         Toast.makeText(this, R.string.media_looking_up, Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             List<VideoPage.File> found = new ArrayList<>();
             String problem = null;
-            try {
-                String html = Page.fetch(this, page, agent);
-                found.addAll(VideoPage.files(html));
-                if (found.isEmpty()) problem = "the page named no video file";
-            } catch (IOException error) {
-                problem = error.getMessage();
+            for (String candidate : urls) {
+                if (!found.isEmpty()) break;
+                try {
+                    String html = Page.fetch(this, candidate, agent);
+                    found.addAll(VideoPage.files(html));
+                    if (found.isEmpty()) problem = "the post named no video file";
+                } catch (IOException error) {
+                    problem = error.getMessage();
+                }
             }
             final List<VideoPage.File> files = found;
             final String why = problem;
@@ -1393,6 +1387,7 @@ public final class MainActivity extends Activity implements Host {
                 if (now == null) return;
                 now.files = files;
                 now.why = why;
+                if (files.isEmpty()) now.video = false;   // a photo fallback is still a photo
                 openSheet(now, MediaChoices.build(now.raws));
             });
         }, "zbook-video-lookup").start();

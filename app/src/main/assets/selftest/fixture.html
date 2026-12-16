@@ -285,6 +285,20 @@
         </div>
     </div>
 
+    <!-- A video post whose player has not been created yet: a poster, a play badge,
+         and the post's own link. There is no file anywhere in this box — which is what
+         the 16 December screenshots showed — so the payload has to say "a video" and
+         name the post, and the app fetches the rest. -->
+    <div id="media-video-nofile" role="article" aria-posinset="14">
+        <div><a href="/pusab.page"><span>PUSAB</span></a></div>
+        <a href="/PrivateUSAB/videos/1536262061715355/">
+            <div id="media-video-nofile-poster" data-mcomponent="Video"
+                 style="height:220px; width:330px;
+                        background-image: url('https://scontent.xx.fbcdn.net/v/t15/poster_nofile.jpg?oh=1');">
+            </div>
+        </a>
+    </div>
+
     <!-- The 16 December shape: a sponsored card on a reel page. No role="article",
          no story wrapper, no data-mcomponent on the box — a label, an author, a
          picture and one button that says "Open app". Every rule that looks for a

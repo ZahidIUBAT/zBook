@@ -298,23 +298,7 @@ public final class SelfTest {
     private static void evaluate(WebView web, Results callback) {
         try {
             web.evaluateJavascript(checkScript(), value -> {
-                final List<Result> results = new ArrayList<>(parse(value, "the selectors"));
-                // Posted rather than called here: a script evaluated from inside
-                // another one's callback is one more thing that can go wrong for no
-                // reason, and this call has nothing to do with the one before it.
-                web.post(() -> {
-                    try {
-                        web.evaluateJavascript(saveButtonScript(), extra -> {
-                            results.addAll(parse(extra, "the download button"));
-                            callback.got(results);
-                        });
-                    } catch (RuntimeException error) {
-                        Log.w(TAG, "the download-button check could not run", error);
-                        results.add(new Result("The download-button check", false,
-                                "could not run: " + error));
-                        callback.got(results);
-                    }
-                });
+                callback.got(parse(value, "the selectors"));
             });
         } catch (RuntimeException error) {
             Log.w(TAG, "evaluateJavascript failed", error);
@@ -374,6 +358,14 @@ public final class SelfTest {
                       || String(item.u).indexOf('mse-sd')!==-1;
                   });
                   var hd=mseUrls.filter(function(item){ return String(item.u).indexOf('mse-hd')!==-1; });
+                  // No file at all: the payload still has to say "video" and name the
+                  // post, because that is what makes the app fetch the page.
+                  var nfEl=document.getElementById('media-video-nofile-poster');
+                  var nf=nfEl?media(nfEl):null;
+                  out.push({title:'A video with no file still names its post',
+                            pass:!!(nf&&nf.video&&String(nf.post||'').indexOf('/videos/')!==-1),
+                            detail:nfEl?(('video: '+(nf&&nf.video))+' post: '+String(nf&&nf.post||'none').slice(0,40))
+                              :'the fixture has no video post'});
                   out.push({title:'A blob video is found through the page markup',
                             pass:mseUrls.length>=2&&hd.length>0,
                             detail:mseEl?(mseUrls.length+' file(s) in the wrapper'
@@ -408,46 +400,6 @@ public final class SelfTest {
      * concerned, and it is created by JavaScript against a real <video> element — which
      * the fixture has. A count is enough: no button means the click never had a target.
      */
-    private static String saveButtonChecks() {
-        // Plain literals, and no apostrophe: a text block turns \' into ', so the
-        // JavaScript read 'inside the player's box' and the whole script failed to
-        // parse. evaluateJavascript answers null for that, which is indistinguishable
-        // from "the page answered nothing" — three CI runs of guessing.
-        return "var videos=document.querySelectorAll('video');"
-                + "var buttons=document.querySelectorAll('.zbook-save');"
-                // A picture gets one too, and its tap saves without a question.
-                + "var photo=document.getElementById('media-photo-image');"
-                + "var photoButton=photo&&photo.parentElement"
-                + "  ?photo.parentElement.querySelector('.zbook-save'):null;"
-                + "out.push({title:'A photo gets a download button of its own',"
-                + "  pass:!!photoButton,"
-                + "  detail:photoButton?'the picture has one'"
-                + "    :(photo?'the picture has none':'the fixture has no picture')});"
-                + "var inCorner=videos.length>0&&buttons.length>0&&videos[0].parentElement"
-                + "  &&videos[0].parentElement.querySelector('.zbook-save')!==null;"
-                + "out.push({title:'A video gets a download button in its corner',"
-                + "  pass:videos.length>0&&buttons.length>0&&inCorner,"
-                + "  detail:videos.length+' video(s), '+buttons.length+' button(s), '"
-                + "    +(inCorner?'inside the box':'not attached to the player')});";
-    }
-
-    /**
-     * The download-button check, as its own script.
-     *
-     * <p>Two reasons it is not appended to the other thirty-two rows. It tests this
-     * app's own JavaScript rather than Facebook's markup, so a nil there should not
-     * read as "every selector rotted". And a script that cannot run costs exactly one
-     * row: when it was appended to the big one, an unanswerable script took the whole
-     * self-test down to "the page answered nothing (null)" — a message that named no
-     * cause at all.
-     */
-    private static String saveButtonScript() {
-        return "(function(){try{var out=[];"
-                + saveButtonChecks()
-                + "return JSON.stringify(out);}"
-                + "catch(e){return JSON.stringify([{title:'The download-button check threw',"
-                + "pass:false,detail:String(e&&e.message||e)}]);}})()";
-    }
 
     private static String checkScript() {
         // Wrapped in try/catch on purpose. A script that throws makes
