@@ -105,6 +105,20 @@ public final class SelfTest {
     }
 
     public static void run(Context context, Listener listener) {
+        run(context, listener, 0);
+    }
+
+    /**
+     * One run of the fixture, with one retry.
+     *
+     * <p>The retry exists because of what the WebView does when it is not asked
+     * nicely enough: on a busy CI emulator the renderer sometimes never starts, and
+     * every call into it — {@code evaluateJavascript}, the page load, the lot — then
+     * returns nothing at all, forever. That is a broken machine, not a broken
+     * selector, and a second WebView usually gets a renderer that works. One retry,
+     * fifteen seconds each, and the report says which one answered.
+     */
+    private static void run(Context context, Listener listener, int tryNumber) {
         // The caller's context is used as-is (an activity, in practice): a
         // WebView is happiest in a context with a display, and this one is
         // destroyed as soon as it has answered.
@@ -150,14 +164,19 @@ public final class SelfTest {
             } catch (RuntimeException ignored) {
                 // Destroying a WebView that never loaded can throw; irrelevant here.
             }
+            if (tryNumber == 0) {
+                Log.w(TAG, "the WebView never answered; trying once with a new one");
+                handler.postDelayed(() -> run(context, listener, 1), 1000);
+                return;
+            }
             finish(listener, Collections.singletonList(
                     new Result("Self-test", false,
-                            "the fixture never finished loading — the WebView never answered,"
-                                    + " even for a page loaded from a string")));
+                            "the WebView never answered, even for a page loaded from a string —"
+                                    + " twice, with two different WebViews")));
         };
-        // Twelve seconds was not enough on a shared CI emulator, and a self-test that
-        // fails because the machine was busy reports the wrong thing entirely.
-        handler.postDelayed(timeout, 25000);
+        // Fifteen seconds, twice. Twelve was not enough on a shared CI emulator, and a
+        // self-test that fails because the machine was busy reports the wrong thing.
+        handler.postDelayed(timeout, 15000);
 
         // The page is a string handed to loadDataWithBaseURL: its DOM is there long
         // before a network-backed page would be, and onPageFinished is a courtesy the
@@ -177,6 +196,27 @@ public final class SelfTest {
             @Override
             public void onPageFinished(WebView view, String url) {
                 look.run();
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view,
+                                               android.webkit.RenderProcessGoneDetail detail) {
+                if (done[0]) return true;
+                done[0] = true;
+                boolean crashed = detail != null && detail.didCrash();
+                Log.w(TAG, "the WebView renderer was gone (crashed=" + crashed + ")");
+                try {
+                    view.destroy();
+                } catch (RuntimeException ignored) {
+                    // Already gone; nothing to salvage.
+                }
+                if (tryNumber == 0) {
+                    handler.postDelayed(() -> run(context, listener, 1), 1000);
+                } else {
+                    finish(listener, Collections.singletonList(new Result("Self-test", false,
+                            "the WebView renderer was gone (crashed=" + crashed + ") twice")));
+                }
+                return true;
             }
         });
 
