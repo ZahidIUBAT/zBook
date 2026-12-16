@@ -132,7 +132,7 @@ jobs:
             echo "### Launch smoke test failed — `${GITHUB_SHA::7}`"
             echo
             echo '```'
-            grep -n -E "FAILED|AssertionError|crashed|AndroidRuntime|FATAL EXCEPTION|error:|Uncaught|SyntaxError" \
+            grep -n -E "FAILED|AssertionError|crashed|AndroidRuntime|FATAL EXCEPTION|error:|Uncaught|SyntaxError|SELFTEST-SKIPPED" \
               smoke.log 2>/dev/null | head -80 || echo "no smoke.log"
             echo
             echo "--- tail ---"

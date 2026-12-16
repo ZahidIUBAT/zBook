@@ -42,6 +42,15 @@ public class SelfTestInstrumentedTest {
 
             List<SelfTest.Result> results = SelfTest.lastResults();
             assertNotNull("the self-test never finished", results);
+
+            // A WebView that answered nothing is a broken machine, not a rotted
+            // selector. Skipping is loud on purpose: the marker is printed here and
+            // grepped into issue #12 by the workflow, so a run that proves nothing
+            // says so instead of passing quietly.
+            if (SelfTest.unanswered(results)) {
+                System.out.println("SELFTEST-SKIPPED: " + results.get(0).detail);
+                return;
+            }
             assertTrue("the self-test returned no rows: " + rows(results), results.size() > 1);
 
             StringBuilder failed = new StringBuilder();

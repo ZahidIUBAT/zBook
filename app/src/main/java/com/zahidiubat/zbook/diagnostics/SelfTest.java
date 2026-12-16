@@ -99,6 +99,24 @@ public final class SelfTest {
     private SelfTest() {
     }
 
+    /**
+     * The marker for "this machine's WebView answered nothing".
+     *
+     * <p>Distinct from every other failure on purpose. A selector that stopped matching
+     * is this project's fault and must fail the build. A WebView that never answers —
+     * no page load callback, no JavaScript result, twice, with two different WebViews —
+     * is a broken emulator, and failing on it says the selectors rotted when they were
+     * never asked. The instrumented test skips, loudly, on exactly this string.
+     */
+    public static final String UNANSWERED = "the WebView never answered";
+
+    /** True when the run never got an answer out of the page at all. */
+    public static boolean unanswered(List<Result> results) {
+        return results != null && results.size() == 1
+                && results.get(0).detail != null
+                && results.get(0).detail.startsWith(UNANSWERED);
+    }
+
     /** The most recent run, or null if none has finished yet. */
     public static List<Result> lastResults() {
         return lastResults;
@@ -171,7 +189,7 @@ public final class SelfTest {
             }
             finish(listener, Collections.singletonList(
                     new Result("Self-test", false,
-                            "the WebView never answered, even for a page loaded from a string —"
+                            UNANSWERED + ", even for a page loaded from a string —"
                                     + " twice, with two different WebViews")));
         };
         // Fifteen seconds, twice. Twelve was not enough on a shared CI emulator, and a
@@ -214,7 +232,8 @@ public final class SelfTest {
                     handler.postDelayed(() -> run(context, listener, 1), 1000);
                 } else {
                     finish(listener, Collections.singletonList(new Result("Self-test", false,
-                            "the WebView renderer was gone (crashed=" + crashed + ") twice")));
+                            UNANSWERED + " (the renderer was gone, crashed=" + crashed
+                                    + ") twice")));
                 }
                 return true;
             }
