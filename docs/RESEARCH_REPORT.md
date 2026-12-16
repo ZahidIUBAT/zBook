@@ -1664,7 +1664,93 @@ through and whether the system is blocking it.
 
 ---
 
-## 31. Sources
+## 31. v0.30.0 — the long press that was suppressed twice, and the file the phone had already downloaded
+
+One sentence, no screenshots: *"nothing worked."* Three things had shipped in v0.29.0 —
+the page fetching itself, the text-press rule, the message notifications — and the report
+was that none of them changed anything.
+
+The first two are now explained, and both explanations are embarrassing in the useful way:
+each fix was correct and each was blocked by something else.
+
+### 31.1 A long press on text was prevented, unconditionally
+
+`block.js` listened for `contextmenu` — Android's long press — and called
+`event.preventDefault()` before asking what was under the finger:
+
+```js
+document.addEventListener('contextmenu', function (event) {
+  event.preventDefault();     // ← before any decision
+  pressed(event.target);
+}, {capture: true});
+```
+
+`preventDefault()` on `contextmenu` is exactly what stops the selection handle and the
+"copy / share / translate" bar. So even after v0.29.0 taught `reportMedia` to return
+silently for text, the browser's own menu had already been cancelled — the app did
+nothing, and so did Android. The gesture was suppressed by the first line of its own
+handler.
+
+It is conditional now: the event is prevented **only when the press is on a picture or a
+player**, and the payload that decides that is computed before the decision. A press on
+text is not touched at all.
+
+The other half of the same bug was the rule that answered "is this media". v0.29.0 had
+already removed `videoPost` from it, but kept `list.length > 0` — the files found in the
+whole post — so a paragraph in a post that contained a video still counted as media. The
+rule is now about the pressed element and its own surroundings: the element or its parent
+is a picture/player, or the element *is* one of those boxes, or it has no words and looks
+like a painted, sized box. Words are the one thing that is never media.
+
+### 31.2 The video file was never in the markup, because it had already been downloaded
+
+Three releases tried to work out a video's address from what the page *said*:
+
+* the `<video>` element's `src` — a `blob:` that means nothing outside the page;
+* the wrapper's `data-store` — empty until a player exists;
+* a post fetched by Java — `HTTP 400`, because it did not come from Facebook's own page;
+* a post fetched by the page — the right voice, but the mobile site does not put
+  `playable_url` in the markup of a post the way the desktop site did.
+
+All four are questions about where the file *might* be. Meanwhile the phone had already
+downloaded it: a video that plays has been fetched, and the fetch names the file.
+`WebViewClient.shouldInterceptRequest` sees every request the page makes, so
+`media/VideoTraffic` keeps the last few that are video, and `block.js` hands over the
+page's own `performance.getEntriesByType('resource')` list in the press payload. A long
+press on a video now offers those files **before it fetches anything at all**.
+
+Everything about that class is about not saving the wrong thing: only https, only
+Facebook's own media hosts (the ones `MediaSaver` will actually download), never a
+manifest (`.m3u8`/`.mpd` is a directory of fragments, not a video), nothing older than
+ten minutes (a URL from ten minutes and forty posts ago belongs to somebody else), and
+the URL that contains the pressed video's id comes first when the page gave one.
+
+If nothing has been captured yet — a video that has not started playing — the page now
+tries several addresses in order: the post, the player's own embed page
+(`/video/embed?video_id=`), the watch page, then the link the press was on. The first
+answer that mentions a file wins, and one that mentions none is kept so the app can say
+*"fetched, named no file"* rather than only that it failed.
+
+### 31.3 What this release proves, and what it cannot
+
+**Proved on the Android 14 emulator:** 98 unit tests (nine new, for `VideoTraffic`),
+the fixture rows, the launch test, and both workflows. The one thing a fixture *cannot*
+prove is the thing this release is about — a real finger on a real page — which is why
+the Diagnostics screen now reports both halves separately: what the press carried, and
+`Video requests seen: 3 seen, newest 4 s ago`.
+
+**Not proved, and not provable here:** that Facebook's feed keeps a reel's mp4 request
+in the WebView's interception path on a Realme 2312DRA50C; that the embed page still
+names the file; that the CDN serves it. If a video press still offers nothing, the two
+lines that decide the next step are in Diagnostics, and they are different lines: no
+video request seen means the page never played it; one seen and no row means the guest
+list, the press payload, is where the break is.
+
+**Measured:** 281 886 bytes (275.3 KB). Up from 277 426 bytes at v0.29.0.
+
+---
+
+## 32. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

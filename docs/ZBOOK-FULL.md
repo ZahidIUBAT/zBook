@@ -1,13 +1,13 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.29.0 · **APK:** 270.9 KB (277 426 bytes) (`zBook-0.29.0.apk`) ·
+**Version:** 0.30.0 · **APK:** 275.3 KB (281 886 bytes) (`zBook-0.30.0.apk`) ·
 **Repository:** `ZahidiIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
 dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
 
 This single file contains (a) what the app is, (b) how it got here, release by release,
 (c) how it is built, (d) every trap that cost a release, and (e) the complete source of all
-98 text files. It is written to be pasted into another AI as the whole working context of
+100 text files. It is written to be pasted into another AI as the whole working context of
 the project.
 
 > **If you are an AI reading this to continue the work:** read §2.10 (the honest state) and §4
@@ -676,6 +676,35 @@ wrapper, and a press with `<source>` files still finds them). Both CI jobs green
   screen. Proper notification for call and instant notification for messages. Reply from
   notification (if possible) or at least message content." — v0.29.0.
 
+### 2.27 v0.30.0 — the long press that was suppressed twice, and the file the phone had already downloaded
+
+One sentence, no screenshots: *"nothing worked."* Three things had shipped in v0.29.0 and
+the report was that none of them changed anything. Two of them had a second fault behind
+the first, and the second fault in each case made the first fix invisible.
+
+**The gesture was cancelled by the first line of its own handler.** `contextmenu` — the
+long press — was `preventDefault()`ed unconditionally, and that call is exactly what
+suppresses the selection handle, *copy*, *translate* and *share*. So a press on text was
+already dead before the app decided anything, and v0.29.0's silence looked like the same
+old failure. The event is now prevented only when the press is on a picture or a player.
+The "is this media" rule got the same treatment from the other side: it is about the
+pressed element and its own surroundings, never about what the post contains — words are
+the one thing that is never media.
+
+**The video was never missing; it had been downloaded.** Every earlier attempt asked the
+markup where a file *might* be: a `blob:` src, an empty `data-store`, a post that Java
+cannot fetch and the page would not name. But a video that plays has been fetched, and the
+fetch names the file — `shouldInterceptRequest` sees every request the page makes, so
+`media/VideoTraffic` keeps the recent video ones and `block.js` hands over the page's own
+resource list. A press on a video offers those files before fetching anything: evidence,
+not a guess. Only https, only hosts `MediaSaver` will download, never a manifest, nothing
+older than ten minutes, and the URL naming the pressed video first.
+
+If nothing has been captured yet, the page tries several addresses in order — the post, the
+player's own embed page, the watch page — and answers with the first that mentions a file.
+
+**Measured:** 275.3 KB (281 886 bytes). Up from 277 426 bytes at v0.29.0.
+
 ### 2.26 v0.29.0 — the request Facebook would not answer, and a notification that is a message
 
 Seven screenshots and three sentences. The screenshots showed a reel, the words *Looking for
@@ -841,7 +870,7 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 
 ## 6. The source, file by file
 
-98 text files, exactly as they are in the repository at v0.29.0, in repository order.
+100 text files, exactly as they are in the repository at v0.30.0, in repository order.
 Binary files (the reference APK archives kept for research, the cover image, the Gradle
 wrapper jar and the signing keystore) are named by their absence — no release needs them and
 one of them is a secret.
@@ -4706,18 +4735,57 @@ public class SelfTestInstrumentedTest {
       if (videoPost) video = true;
     }
 
-    // Was the finger on media at all? A press inside a picture or a player that
-    // found nothing savable still deserves an answer ("no file here"), and a press
-    // on a paragraph of text does not deserve a menu.
+    // Was the finger on media at all, or on words?
+    //
+    // This is the one rule that decides whether a long press selects text or opens a
+    // menu, so it is about the pressed element and its own surroundings — never about
+    // what the whole post happens to contain. The previous version counted the post,
+    // so a paragraph in a post that had a video counted as media, and holding a finger
+    // on your own words answered "nothing under the finger to save" instead of giving
+    // you the selection handle.
+    var MEDIA_SEL = 'img, video, picture, [data-mcomponent="Image"],' +
+        ' [data-mcomponent="Video"], [data-video-id]';
     var mediaish = false;
-    try {
-      mediaish = !!(el.closest && el.closest(
-          'img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]'));
-    } catch (e) { /* no closest: fall back to what was found */ }
-    // Deliberately *not* videoPost: a press on a paragraph of text in a post that
-    // happens to contain a video is still a press on text, and the person wants to
-    // select it, not to be offered a download.
-    if (!mediaish) mediaish = list.length > 0 || stream !== '';
+    var pressWords = '';
+    try { pressWords = (el.textContent || '').trim(); } catch (e) { pressWords = ''; }
+
+    function sized(node) {
+      try {
+        var box = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
+        return !!box && box.width >= 120 && box.height >= 120;
+      } catch (e) { return false; }
+    }
+    function painted(node) {
+      try {
+        var style = window.getComputedStyle ? window.getComputedStyle(node) : null;
+        var bg = style ? (style.backgroundImage || '') : '';
+        return bg.indexOf('url(') !== -1;
+      } catch (e) { return false; }
+    }
+    if (pressWords.length === 0) {
+      // Nothing written under the finger: an icon, a poster, an overlay, a picture
+      // the page paints with a background image. Climb until something looks like a
+      // picture or a player, because the element under a thumb is usually an inner
+      // box of the thing the person thinks they are touching.
+      var node = el;
+      for (var up = 0; node && up < 4 && !mediaish; up++, node = node.parentElement) {
+        try { if (node.matches && node.matches(MEDIA_SEL)) { mediaish = true; break; } } catch (e) { /* keep going */ }
+        if (painted(node) && sized(node)) { mediaish = true; break; }
+        if (up < 2) {
+          try {
+            if (node.querySelector && node.querySelector(MEDIA_SEL)) { mediaish = true; break; }
+          } catch (e) { /* keep going */ }
+        }
+      }
+    } else {
+      // There are words under the finger. It is a picture only when the finger is on
+      // the picture itself or on a player — never because the post around the words
+      // has one.
+      try {
+        mediaish = !!(el.closest && el.closest(MEDIA_SEL));
+      } catch (e) { mediaish = false; }
+      if (!mediaish) mediaish = painted(el) && sized(el) && pressWords.length <= 24;
+    }
 
     return {
       unit: ctx.unit,
@@ -4737,6 +4805,27 @@ public class SelfTestInstrumentedTest {
         profile: ctx.profile || '',
         name: ctx.name || '',
         stream: stream,
+        // What this page has actually downloaded, newest first.
+        //
+        // A playing video has been fetched, and the fetch names the file — which no
+        // element in the document does, because the element's src is a blob:. This is
+        // not a guess about where the video is; it is the request the phone already
+        // made. Cross-origin entries still carry their name, which is all this needs.
+        traffic: (function () {
+          var out = [];
+          try {
+            if (!window.performance || !window.performance.getEntriesByType) return out;
+            var entries = window.performance.getEntriesByType('resource') || [];
+            for (var t = entries.length - 1; t >= 0 && out.length < 4; t--) {
+              var name = (entries[t] && entries[t].name) || '';
+              if (name.indexOf('https://') !== 0) continue;
+              if (/\.m3u8|\.mpd/i.test(name)) continue;
+              if (!/\.mp4|\.m4v|\/v\/t42\.|\/o1\/v\//i.test(name)) continue;
+              out.push(name);
+            }
+          } catch (e) { /* no performance: the app's own capture still works */ }
+          return out;
+        })(),
         media: list
       }
     };
@@ -4754,7 +4843,7 @@ public class SelfTestInstrumentedTest {
    * <p>One address, and only one: the caller has already decided the address is a
    * Facebook page or a post on one.
    */
-  window.__zbookFetchPage = function (url, token) {
+  window.__zbookFetchPage = function (urls, token) {
     function back(object) {
       try {
         if (window.zbookBridge && window.zbookBridge.pageHtml) {
@@ -4762,15 +4851,50 @@ public class SelfTestInstrumentedTest {
         }
       } catch (e) { /* no bridge: the app falls back to its own request */ }
     }
-    try {
-      if (typeof fetch !== 'function') { back({ token: token, url: url, error: 'no fetch' }); return 'no fetch'; }
-      fetch(url, { credentials: 'include', headers: { 'Accept': 'text/html' } })
+    var list = [];
+    if (Object.prototype.toString.call(urls) === '[object Array]') list = urls.slice(0, 4);
+    else if (urls) list = [urls];
+    if (!list.length) { back({ token: token, url: '', error: 'no address to try' }); return 'failed'; }
+    if (typeof fetch !== 'function') { back({ token: token, url: list[0], error: 'no fetch' }); return 'no fetch'; }
+
+    // Several addresses, tried in order, because the app can name more than one place
+    // the files might be: the post, the player's own embed page, the watch page. The
+    // first answer that actually mentions a file wins; a page that mentions none is
+    // kept and tried no further, because the app has to be able to say "fetched,
+    // named no file" instead of only that it failed.
+    var fallbackHtml = '';
+    var fallbackUrl = '';
+    function attempt(index) {
+      if (index >= list.length) {
+        back(fallbackHtml
+          ? { token: token, url: fallbackUrl, html: fallbackHtml }
+          : { token: token, url: list[0], error: 'the page could not be fetched' });
+        return;
+      }
+      var address = list[index];
+      fetch(address, { credentials: 'include', headers: { 'Accept': 'text/html' } })
         .then(function (response) { return response.text(); })
-        .then(function (text) { back({ token: token, url: url, html: text }); })
-        .catch(function (error) { back({ token: token, url: url, error: String(error) }); });
+        .then(function (text) {
+          // No regular expressions with slashes here: this file is executed against a
+          // stub DOM in CI, and a literal that splits a fence is a build failure.
+          if (text.indexOf('playable_url') !== -1 || text.indexOf('browser_native') !== -1
+              || text.indexOf('.mp4') !== -1) {
+            back({ token: token, url: address, html: text });
+            return;
+          }
+          if (!fallbackHtml && text.length > 200) { fallbackHtml = text; fallbackUrl = address; }
+          attempt(index + 1);
+        })
+        .catch(function (error) {
+          if (!fallbackHtml && error) { fallbackUrl = address; }
+          attempt(index + 1);
+        });
+    }
+    try {
+      attempt(0);
       return 'started';
     } catch (e) {
-      back({ token: token, url: url, error: String(e) });
+      back({ token: token, url: list[0], error: String(e) });
       return 'failed';
     }
   };
@@ -4892,10 +5016,19 @@ public class SelfTestInstrumentedTest {
     document.addEventListener(name, cancelPress, { passive: true, capture: true });
   });
 
-  // Chromium's own long press. Preventing the default is what stops the text
-  // selection handle and the "copy / share" bar from covering the sheet.
+  // Chromium's own long press.
+  //
+  // <p>The default is suppressed **only when there is something to suppress it
+  // for**: a press on a picture or a player opens our sheet instead of the browser's
+  // image menu. A press on text leaves the event completely alone, which is what
+  // makes "select text, copy, translate, share" work again — suppressing it
+  // unconditionally was the reason a long press on a paragraph did nothing at all,
+  // whatever the sheet decided afterwards.
   document.addEventListener('contextmenu', function (event) {
     if (!event.target) return;
+    var built = null;
+    try { built = mediaPayload(event.target); } catch (e) { built = null; }
+    if (!built || !built.payload || !built.payload.mediaish) return;   // the page keeps it
     event.preventDefault();
     pressed(event.target);
   }, { capture: true });
@@ -5430,6 +5563,7 @@ import com.zahidiubat.zbook.media.MediaName;
 import com.zahidiubat.zbook.media.MediaSaver;
 import com.zahidiubat.zbook.media.Page;
 import com.zahidiubat.zbook.media.VideoPage;
+import com.zahidiubat.zbook.media.VideoTraffic;
 import com.zahidiubat.zbook.media.MediaUrl;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.update.Updater;
@@ -5456,7 +5590,9 @@ import com.zahidiubat.zbook.web.ZWebViewClient;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 
@@ -6632,8 +6768,10 @@ public final class MainActivity extends Activity implements Host {
         String path;
         boolean video;
         String firstFile;
-        /** Files the page named, filled in by {@link #lookUpThePage}. */
+        /** Files the page named, filled in by {@link #askThePage}. */
         List<VideoPage.File> files = new ArrayList<>();
+        /** Video files the page itself fetched, from the press's own payload. */
+        final List<String> traffic = new ArrayList<>();
         /** Why the lookup found nothing, when it did. */
         String why;
     }
@@ -6679,6 +6817,11 @@ public final class MainActivity extends Activity implements Host {
             }
             press.videoId = payload.optString("videoId", "");
             if (press.videoId != null && press.videoId.isEmpty()) press.videoId = null;
+            JSONArray traffic = payload.optJSONArray("traffic");
+            for (int i = 0; traffic != null && i < traffic.length(); i++) {
+                String url = safeMedia(traffic.optString(i, ""));
+                if (url != null) press.traffic.add(url);
+            }
             JSONArray media = payload.optJSONArray("media");
             for (int i = 0; media != null && i < media.length(); i++) {
                 JSONObject item = media.optJSONObject(i);
@@ -6732,6 +6875,14 @@ public final class MainActivity extends Activity implements Host {
                 anyVideoFile = true;
                 break;
             }
+        }
+        // A video that has played has been downloaded, and the download names the file.
+        // That is not a guess about the page's markup — it is the request this phone
+        // already made — so it comes before any fetching, and it is the answer when the
+        // DOM has nothing (MSE players never put a URL in an element).
+        if (press.video && press.files.isEmpty() && !anyVideoFile) {
+            List<VideoPage.File> known = knownVideoFiles(press);
+            if (!known.isEmpty()) press.files = known;
         }
         if (press.video && !anyVideoFile && press.files.isEmpty() && askThePage(press)) {
             return;
@@ -6794,6 +6945,27 @@ public final class MainActivity extends Activity implements Host {
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     /**
+     * The video files this phone has already been told about.
+     *
+     * <p>Two sources, both of them evidence rather than markup: the URLs the page
+     * listed as resources it fetched, and the ones {@link VideoTraffic} saw go past in
+     * {@code shouldInterceptRequest}. Recent only — a URL from ten minutes ago is a
+     * different video, and saving the wrong video is worse than saving nothing.
+     */
+    private List<VideoPage.File> knownVideoFiles(Press press) {
+        List<VideoPage.File> out = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (VideoPage.File file : VideoTraffic.fromUrls(press.traffic)) {
+            if (seen.add(file.url)) out.add(file);
+        }
+        for (VideoPage.File file : VideoTraffic.asFiles(3 * 60 * 1000L, press.videoId)) {
+            if (seen.add(file.url)) out.add(file);
+        }
+        if (out.size() > 3) return new ArrayList<>(out.subList(0, 3));
+        return out;
+    }
+
+    /**
      * Asks the page itself for the post, and reads the video files out of it.
      *
      * <p>Not a request from Java. Facebook answered {@code HTTP 400} to every one of
@@ -6810,6 +6982,11 @@ public final class MainActivity extends Activity implements Host {
         List<String> candidates = new ArrayList<>();
         if (press.post != null) candidates.add(press.post);
         if (press.videoId != null) {
+            // The player's own embed page is the one Facebook builds to be embedded
+            // elsewhere, so it is the page most likely to carry the file in its
+            // markup rather than behind a script.
+            candidates.add("https://www.facebook.com/video/embed?video_id=" + press.videoId);
+            candidates.add("https://m.facebook.com/video/embed?video_id=" + press.videoId);
             candidates.add("https://m.facebook.com/watch/?v=" + press.videoId);
         }
         // Only a link that is a post or a player. An author's profile also contains
@@ -6834,8 +7011,17 @@ public final class MainActivity extends Activity implements Host {
         Toast.makeText(this, R.string.media_looking_up, Toast.LENGTH_SHORT).show();
 
         if (web != null) {
+            // The page tries each address in turn and answers as soon as one mentions a
+            // file: a fetch that comes back with the post's comments is no better than
+            // no fetch at all, and only the page can tell the difference cheaply.
+            StringBuilder list = new StringBuilder("[");
+            for (int i = 0; i < candidates.size() && i < 4; i++) {
+                if (i > 0) list.append(',');
+                list.append(JSONObject.quote(candidates.get(i)));
+            }
+            list.append(']');
             String call = "window.__zbookFetchPage&&window.__zbookFetchPage("
-                    + JSONObject.quote(url) + "," + token + ")";
+                    + list + "," + token + ")";
             web.evaluateJavascript(call, null);
         }
         // If the page cannot fetch it — no bridge, no fetch, a refused request — Java
@@ -9444,6 +9630,183 @@ public final class VideoPage {
 }
 ```
 
+### `app/src/main/java/com/zahidiubat/zbook/media/VideoTraffic.java`
+
+```java
+package com.zahidiubat.zbook.media;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The video files the page has actually asked for.
+ *
+ * <p>Every attempt so far tried to work out a video's address from the document — from
+ * a {@code <video src>} that is a {@code blob:}, from a {@code data-store} that is
+ * empty until the player exists, from a post fetched by Java that Facebook answers with
+ * {@code HTTP 400}. All three are guesses about a file the phone has already
+ * downloaded. This is not a guess: a video that plays has been fetched, and the fetch
+ * names the file.
+ *
+ * <p>{@link com.zahidiubat.zbook.web.ZWebViewClient} sees every request the WebView
+ * makes, so it notes the ones that are video and this keeps the last few. That is the
+ * difference between "the page might name a file" and "this is the file the page just
+ * played".
+ *
+ * <p>The buffer is deliberately small and old entries expire: a URL that was good ten
+ * minutes and forty posts ago belongs to somebody else's video, and offering it would
+ * save the wrong thing — which is worse than offering nothing.
+ */
+public final class VideoTraffic {
+
+    /** Enough for the video on screen plus a reel or two of scroll history. */
+    private static final int MAX = 8;
+
+    /** Older than this is somebody else's video. */
+    private static final long KEEP_MS = 10 * 60 * 1000L;
+
+    private static final Deque<Entry> SEEN = new ArrayDeque<>();
+
+    private static final class Entry {
+        final String url;
+        final long at;
+
+        Entry(String url, long at) {
+            this.url = url;
+            this.at = at;
+        }
+    }
+
+    private VideoTraffic() {
+    }
+
+    /**
+     * True when a URL is a playable video file rather than a page, an image or a
+     * manifest.
+     *
+     * <p>Manifests are excluded on purpose: saving a {@code .m3u8} writes a few
+     * kilobytes of text into the gallery and calls it a video.
+     */
+    public static boolean looksPlayable(String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (!lower.startsWith("https://")) return false;
+        if (lower.contains(".m3u8") || lower.endsWith(".mpd")) return false;
+        if (lower.contains(".mp4") || lower.contains(".m4v") || lower.contains(".webm")) return true;
+        // Facebook's own video CDN shapes, which carry no extension in the path.
+        if (lower.contains("/v/t42.") || lower.contains("/o1/v/")) {
+            return lower.contains("fbcdn.net");
+        }
+        return false;
+    }
+
+    /** Records a request the page made, if it is a video this app may save. Cheap. */
+    public static void note(String url) {
+        if (!looksPlayable(url)) return;
+        // A file this app is not allowed to download is not a file: offering it would
+        // be a row that fails with a policy message instead of saving anything.
+        if (!MediaSaver.isAllowedMediaUrl(url)) return;
+        synchronized (SEEN) {
+            SEEN.removeIf(entry -> entry.url.equals(url));
+            SEEN.addFirst(new Entry(url, System.currentTimeMillis()));
+            while (SEEN.size() > MAX) SEEN.removeLast();
+        }
+    }
+
+    /**
+     * The files worth offering, best first: newest, and first anything that names the
+     * video the press was about.
+     */
+    public static List<VideoPage.File> asFiles(long withinMs, String preferId) {
+        List<VideoPage.File> out = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        List<String> urls = new ArrayList<>();
+        synchronized (SEEN) {
+            for (Entry entry : SEEN) {
+                if (now - entry.at > Math.min(withinMs, KEEP_MS)) continue;
+                urls.add(entry.url);
+            }
+        }
+        if (preferId != null && !preferId.isEmpty()) {
+            List<String> matching = new ArrayList<>();
+            List<String> rest = new ArrayList<>();
+            for (String url : urls) {
+                (url.contains(preferId) ? matching : rest).add(url);
+            }
+            matching.addAll(rest);
+            urls = matching;
+        }
+        for (String url : urls) {
+            out.add(new VideoPage.File(url, qualityOf(url)));
+        }
+        return out;
+    }
+
+    /**
+     * The files among a list of URLs the page handed over, best first.
+     *
+     * <p>The page can list what it fetched ({@code performance.getEntriesByType
+     * ("resource")}), which is the same evidence this class collects from Java and
+     * needs no interception. Both are filtered here, and the order is HD, then
+     * anything, then SD: an HD file offered second is an HD file nobody picks.
+     */
+    public static List<VideoPage.File> fromUrls(List<String> urls) {
+        List<VideoPage.File> out = new ArrayList<>();
+        if (urls == null) return out;
+        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+        for (String url : urls) {
+            if (!looksPlayable(url)) continue;
+            if (!MediaSaver.isAllowedMediaUrl(url)) continue;
+            if (!seen.add(url)) continue;
+            out.add(new VideoPage.File(url, qualityOf(url)));
+        }
+        out.sort((a, b) -> rank(a.quality) - rank(b.quality));
+        return out;
+    }
+
+    private static int rank(String quality) {
+        if ("HD".equals(quality)) return 0;
+        if ("Video".equals(quality)) return 1;
+        return 2;
+    }
+
+    /** "HD", "SD" or "Video", from whatever the URL says about itself. */
+    public static String qualityOf(String url) {
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.contains("_hd") || lower.contains("hd.mp4") || lower.contains("quality=hd")
+                || lower.contains("_1080") || lower.contains("_720")) {
+            return "HD";
+        }
+        if (lower.contains("_sd") || lower.contains("sd.mp4") || lower.contains("quality=sd")
+                || lower.contains("_480") || lower.contains("_360")) {
+            return "SD";
+        }
+        return "Video";
+    }
+
+    /** How many recent URLs are held, and whether any of them is fresh. Diagnostics. */
+    public static String evidence() {
+        synchronized (SEEN) {
+            if (SEEN.isEmpty()) return "no video request seen yet";
+            Entry newest = SEEN.peekFirst();
+            long seconds = Math.max(0, (System.currentTimeMillis() - newest.at) / 1000L);
+            return SEEN.size() + " seen, newest " + (seconds < 90 ? seconds + " s" : (seconds / 60) + " min")
+                    + " ago";
+        }
+    }
+
+    /** For the tests, and for Settings' "clear" if it ever needs one. */
+    public static void clear() {
+        synchronized (SEEN) {
+            SEEN.clear();
+        }
+    }
+}
+```
+
 ### `app/src/main/java/com/zahidiubat/zbook/notify/Alerts.java`
 
 ```java
@@ -11162,6 +11525,13 @@ public final class DiagnosticsActivity extends Activity {
                 11.5f, Ui.TEXT, false);
         pressBox.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         page.addView(pressBox);
+        // The other half of a video press: what this phone has already downloaded.
+        // A DOM with no file is normal; a DOM with no file *and* no captured request
+        // is a page that has not played anything yet, and those two need different
+        // words in the next report.
+        page.addView(Ui.text(this, "Video requests seen: "
+                + com.zahidiubat.zbook.media.VideoTraffic.evidence(),
+                12, Ui.TEXT_DIM, false));
         page.addView(Ui.button(this, "Copy the last long press", Ui.TEXT, () -> {
             String json = com.zahidiubat.zbook.web.Bridge.lastPress();
             if (json.isEmpty()) return;
@@ -14511,6 +14881,7 @@ public final class ZWebView extends WebView {
 ```java
 package com.zahidiubat.zbook.web;
 
+import com.zahidiubat.zbook.media.VideoTraffic;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.webkit.RenderProcessGoneDetail;
@@ -14619,6 +14990,14 @@ public final class ZWebViewClient extends WebViewClient {
 
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        // Every request the page makes passes here, including the video it is
+        // playing. That is the only place a video's real address appears: the
+        // element's src is a blob: and the page's markup names nothing.
+        try {
+            VideoTraffic.note(request.getUrl().toString());
+        } catch (RuntimeException ignore) {
+            // A stored URL is never worth a page load.
+        }
         if (Net.shouldBlock(request.getUrl(), request.isForMainFrame())) {
             return new WebResourceResponse(BLOCKED_MIME, BLOCKED_ENCODING,
                     new ByteArrayInputStream(new byte[0]));
@@ -15521,6 +15900,123 @@ public class VideoPageTest {
         String html = "{\"playable_url\":\"javascript:alert(1)\"}";
         assertTrue(VideoPage.files(html).isEmpty());
         assertFalse(html.isEmpty());
+    }
+}
+```
+
+### `app/src/test/java/com/zahidiubat/zbook/media/VideoTrafficTest.java`
+
+```java
+package com.zahidiubat.zbook.media;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.After;
+import org.junit.Test;
+
+import java.util.List;
+
+/**
+ * The one class that answers "which file is the video".
+ *
+ * <p>Its whole job is to be right about which URLs are a playable file: a false
+ * positive saves the wrong video, and a false negative puts the app back to "nothing
+ * under the finger". So both directions are tested, plus the ordering that decides
+ * which file a person gets when they tap HD.
+ */
+public class VideoTrafficTest {
+
+    private static final String HD =
+            "https://video.ord7-1.fna.fbcdn.net/o1/v/t2/f2/m69/AQ123_hd.mp4?_nc_cat=1&oe=1";
+    private static final String SD =
+            "https://video.ord7-1.fna.fbcdn.net/o1/v/t2/f2/m69/AQ123_sd.mp4?_nc_cat=1&oe=2";
+
+    @After
+    public void clear() {
+        VideoTraffic.clear();
+    }
+
+    @Test
+    public void aVideoFileIsRecognised() {
+        assertTrue(VideoTraffic.looksPlayable(HD));
+        assertTrue(VideoTraffic.looksPlayable(SD));
+        assertTrue(VideoTraffic.looksPlayable("https://scontent.fdac1-1.fna.fbcdn.net/v/t42.1790-2/abc.mp4?_nc_cat=104"));
+    }
+
+    @Test
+    public void aManifestIsNotAFile() {
+        assertFalse(VideoTraffic.looksPlayable("https://video.fbcdn.net/v/t39/index.m3u8"));
+        assertFalse(VideoTraffic.looksPlayable("https://video.fbcdn.net/v/t39/index.mpd"));
+    }
+
+    @Test
+    public void pagesImagesAndJunkAreNotFiles() {
+        assertFalse(VideoTraffic.looksPlayable("https://www.facebook.com/watch/?v=123"));
+        assertFalse(VideoTraffic.looksPlayable("https://scontent.fdac1-1.fna.fbcdn.net/v/t1.6435/s600x0/p123_n.jpg"));
+        assertFalse(VideoTraffic.looksPlayable("blob:https://www.facebook.com/4b8f"));
+        assertFalse(VideoTraffic.looksPlayable("http://insecure.example/a.mp4"));
+        assertFalse(VideoTraffic.looksPlayable(null));
+        assertFalse(VideoTraffic.looksPlayable(""));
+    }
+
+    @Test
+    public void theNewestFileComesFirstAndDuplicatesCollapse() {
+        VideoTraffic.note(SD);
+        VideoTraffic.note(HD);
+        VideoTraffic.note(SD);
+
+        List<VideoPage.File> files = VideoTraffic.asFiles(60_000L, null);
+
+        assertEquals(2, files.size());
+        assertEquals(SD, files.get(0).url);
+        assertEquals(HD, files.get(1).url);
+    }
+
+    @Test
+    public void thePressedVideoWinsWhenItsIdIsInTheUrl() {
+        VideoTraffic.note("https://video.fbcdn.net/o1/v/t2/f2/m69/other.mp4?x=1");
+        VideoTraffic.note("https://video.fbcdn.net/o1/v/t2/f2/m69/1536262061715355.mp4?x=2");
+
+        List<VideoPage.File> files = VideoTraffic.asFiles(60_000L, "1536262061715355");
+
+        assertTrue(files.get(0).url.contains("1536262061715355"));
+    }
+
+    @Test
+    public void qualityIsReadFromTheUrlAndNeverGuessedUpwards() {
+        assertEquals("HD", VideoTraffic.qualityOf(HD));
+        assertEquals("SD", VideoTraffic.qualityOf(SD));
+        // An URL that says nothing must not be sold as HD.
+        assertEquals("Video", VideoTraffic.qualityOf(
+                "https://video.fbcdn.net/o1/v/t2/f2/m69/AQ123.mp4?_nc_cat=1"));
+    }
+
+    @Test
+    public void aStaleUrlIsNotOffered() {
+        VideoTraffic.note(HD);
+        // A window that ends before now: everything is older than it.
+        assertTrue(VideoTraffic.asFiles(-1L, null).isEmpty());
+    }
+
+    @Test
+    public void aFileThisAppCannotSaveIsNeverOffered() {
+        // A .mp4 on somebody else's host: a real video, and one MediaSaver refuses, so
+        // offering it would be a row that fails after the tap.
+        String elsewhere = "https://cdn.example.com/clip.mp4";
+        assertTrue(VideoTraffic.looksPlayable(elsewhere));
+
+        VideoTraffic.note(elsewhere);
+        assertTrue(VideoTraffic.asFiles(60_000L, null).isEmpty());
+        assertTrue(VideoTraffic.fromUrls(java.util.Arrays.asList(elsewhere, HD)).size() == 1);
+    }
+
+    @Test
+    public void evidenceSaysWhatWasSeen() {
+        assertTrue(VideoTraffic.evidence().contains("no video request"));
+        VideoTraffic.note(HD);
+        assertTrue(VideoTraffic.evidence().contains("1 seen"));
     }
 }
 ```
@@ -17811,7 +18307,93 @@ through and whether the system is blocking it.
 
 ---
 
-## 31. Sources
+## 31. v0.30.0 — the long press that was suppressed twice, and the file the phone had already downloaded
+
+One sentence, no screenshots: *"nothing worked."* Three things had shipped in v0.29.0 —
+the page fetching itself, the text-press rule, the message notifications — and the report
+was that none of them changed anything.
+
+The first two are now explained, and both explanations are embarrassing in the useful way:
+each fix was correct and each was blocked by something else.
+
+### 31.1 A long press on text was prevented, unconditionally
+
+`block.js` listened for `contextmenu` — Android's long press — and called
+`event.preventDefault()` before asking what was under the finger:
+
+```js
+document.addEventListener('contextmenu', function (event) {
+  event.preventDefault();     // ← before any decision
+  pressed(event.target);
+}, {capture: true});
+```
+
+`preventDefault()` on `contextmenu` is exactly what stops the selection handle and the
+"copy / share / translate" bar. So even after v0.29.0 taught `reportMedia` to return
+silently for text, the browser's own menu had already been cancelled — the app did
+nothing, and so did Android. The gesture was suppressed by the first line of its own
+handler.
+
+It is conditional now: the event is prevented **only when the press is on a picture or a
+player**, and the payload that decides that is computed before the decision. A press on
+text is not touched at all.
+
+The other half of the same bug was the rule that answered "is this media". v0.29.0 had
+already removed `videoPost` from it, but kept `list.length > 0` — the files found in the
+whole post — so a paragraph in a post that contained a video still counted as media. The
+rule is now about the pressed element and its own surroundings: the element or its parent
+is a picture/player, or the element *is* one of those boxes, or it has no words and looks
+like a painted, sized box. Words are the one thing that is never media.
+
+### 31.2 The video file was never in the markup, because it had already been downloaded
+
+Three releases tried to work out a video's address from what the page *said*:
+
+* the `<video>` element's `src` — a `blob:` that means nothing outside the page;
+* the wrapper's `data-store` — empty until a player exists;
+* a post fetched by Java — `HTTP 400`, because it did not come from Facebook's own page;
+* a post fetched by the page — the right voice, but the mobile site does not put
+  `playable_url` in the markup of a post the way the desktop site did.
+
+All four are questions about where the file *might* be. Meanwhile the phone had already
+downloaded it: a video that plays has been fetched, and the fetch names the file.
+`WebViewClient.shouldInterceptRequest` sees every request the page makes, so
+`media/VideoTraffic` keeps the last few that are video, and `block.js` hands over the
+page's own `performance.getEntriesByType('resource')` list in the press payload. A long
+press on a video now offers those files **before it fetches anything at all**.
+
+Everything about that class is about not saving the wrong thing: only https, only
+Facebook's own media hosts (the ones `MediaSaver` will actually download), never a
+manifest (`.m3u8`/`.mpd` is a directory of fragments, not a video), nothing older than
+ten minutes (a URL from ten minutes and forty posts ago belongs to somebody else), and
+the URL that contains the pressed video's id comes first when the page gave one.
+
+If nothing has been captured yet — a video that has not started playing — the page now
+tries several addresses in order: the post, the player's own embed page
+(`/video/embed?video_id=`), the watch page, then the link the press was on. The first
+answer that mentions a file wins, and one that mentions none is kept so the app can say
+*"fetched, named no file"* rather than only that it failed.
+
+### 31.3 What this release proves, and what it cannot
+
+**Proved on the Android 14 emulator:** 98 unit tests (nine new, for `VideoTraffic`),
+the fixture rows, the launch test, and both workflows. The one thing a fixture *cannot*
+prove is the thing this release is about — a real finger on a real page — which is why
+the Diagnostics screen now reports both halves separately: what the press carried, and
+`Video requests seen: 3 seen, newest 4 s ago`.
+
+**Not proved, and not provable here:** that Facebook's feed keeps a reel's mp4 request
+in the WebView's interception path on a Realme 2312DRA50C; that the embed page still
+names the file; that the CDN serves it. If a video press still offers nothing, the two
+lines that decide the next step are in Diagnostics, and they are different lines: no
+video request seen means the page never played it; one seen and no row means the guest
+list, the press payload, is where the break is.
+
+**Measured:** 281 886 bytes (275.3 KB). Up from 277 426 bytes at v0.29.0.
+
+---
+
+## 32. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
@@ -20093,7 +20675,93 @@ through and whether the system is blocking it.
 
 ---
 
-## 31. Sources
+## 31. v0.30.0 — the long press that was suppressed twice, and the file the phone had already downloaded
+
+One sentence, no screenshots: *"nothing worked."* Three things had shipped in v0.29.0 —
+the page fetching itself, the text-press rule, the message notifications — and the report
+was that none of them changed anything.
+
+The first two are now explained, and both explanations are embarrassing in the useful way:
+each fix was correct and each was blocked by something else.
+
+### 31.1 A long press on text was prevented, unconditionally
+
+`block.js` listened for `contextmenu` — Android's long press — and called
+`event.preventDefault()` before asking what was under the finger:
+
+```js
+document.addEventListener('contextmenu', function (event) {
+  event.preventDefault();     // ← before any decision
+  pressed(event.target);
+}, {capture: true});
+```
+
+`preventDefault()` on `contextmenu` is exactly what stops the selection handle and the
+"copy / share / translate" bar. So even after v0.29.0 taught `reportMedia` to return
+silently for text, the browser's own menu had already been cancelled — the app did
+nothing, and so did Android. The gesture was suppressed by the first line of its own
+handler.
+
+It is conditional now: the event is prevented **only when the press is on a picture or a
+player**, and the payload that decides that is computed before the decision. A press on
+text is not touched at all.
+
+The other half of the same bug was the rule that answered "is this media". v0.29.0 had
+already removed `videoPost` from it, but kept `list.length > 0` — the files found in the
+whole post — so a paragraph in a post that contained a video still counted as media. The
+rule is now about the pressed element and its own surroundings: the element or its parent
+is a picture/player, or the element *is* one of those boxes, or it has no words and looks
+like a painted, sized box. Words are the one thing that is never media.
+
+### 31.2 The video file was never in the markup, because it had already been downloaded
+
+Three releases tried to work out a video's address from what the page *said*:
+
+* the `<video>` element's `src` — a `blob:` that means nothing outside the page;
+* the wrapper's `data-store` — empty until a player exists;
+* a post fetched by Java — `HTTP 400`, because it did not come from Facebook's own page;
+* a post fetched by the page — the right voice, but the mobile site does not put
+  `playable_url` in the markup of a post the way the desktop site did.
+
+All four are questions about where the file *might* be. Meanwhile the phone had already
+downloaded it: a video that plays has been fetched, and the fetch names the file.
+`WebViewClient.shouldInterceptRequest` sees every request the page makes, so
+`media/VideoTraffic` keeps the last few that are video, and `block.js` hands over the
+page's own `performance.getEntriesByType('resource')` list in the press payload. A long
+press on a video now offers those files **before it fetches anything at all**.
+
+Everything about that class is about not saving the wrong thing: only https, only
+Facebook's own media hosts (the ones `MediaSaver` will actually download), never a
+manifest (`.m3u8`/`.mpd` is a directory of fragments, not a video), nothing older than
+ten minutes (a URL from ten minutes and forty posts ago belongs to somebody else), and
+the URL that contains the pressed video's id comes first when the page gave one.
+
+If nothing has been captured yet — a video that has not started playing — the page now
+tries several addresses in order: the post, the player's own embed page
+(`/video/embed?video_id=`), the watch page, then the link the press was on. The first
+answer that mentions a file wins, and one that mentions none is kept so the app can say
+*"fetched, named no file"* rather than only that it failed.
+
+### 31.3 What this release proves, and what it cannot
+
+**Proved on the Android 14 emulator:** 98 unit tests (nine new, for `VideoTraffic`),
+the fixture rows, the launch test, and both workflows. The one thing a fixture *cannot*
+prove is the thing this release is about — a real finger on a real page — which is why
+the Diagnostics screen now reports both halves separately: what the press carried, and
+`Video requests seen: 3 seen, newest 4 s ago`.
+
+**Not proved, and not provable here:** that Facebook's feed keeps a reel's mp4 request
+in the WebView's interception path on a Realme 2312DRA50C; that the embed page still
+names the file; that the CDN serves it. If a video press still offers nothing, the two
+lines that decide the next step are in Diagnostics, and they are different lines: no
+video request seen means the page never played it; one seen and no row means the guest
+list, the press payload, is where the break is.
+
+**Measured:** 281 886 bytes (275.3 KB). Up from 277 426 bytes at v0.29.0.
+
+---
+
+## 32. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
