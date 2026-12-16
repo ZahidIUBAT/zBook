@@ -310,6 +310,16 @@ public final class SelfTest {
     }
 
     private static String checkScript() {
+        // Wrapped in try/catch on purpose. A script that throws makes
+        // evaluateJavascript answer "null", which arrives as zero rows and reads as
+        // "the self-test returned no rows" — the least useful possible message. An
+        // exception turned into a row names itself.
+        return "(function(){try{return " + checkBody() + ";}"
+                + "catch(e){return JSON.stringify([{title:'The self-test script threw',"
+                + "pass:false,detail:String(e&&e.message||e)}]);}})()";
+    }
+
+    private static String checkBody() {
         StringBuilder ids = new StringBuilder("[");
         for (int i = 0; i < EXPECTATIONS.length; i++) {
             if (i > 0) ids.append(',');
@@ -359,7 +369,11 @@ public final class SelfTest {
 
     private static List<Result> parse(String evaluated) {
         List<Result> results = new ArrayList<>();
-        if (evaluated == null || evaluated.equals("null")) return results;
+        if (evaluated == null || evaluated.isEmpty() || evaluated.equals("null")) {
+            results.add(new Result("Self-test", false,
+                    "the page answered nothing (" + (evaluated == null ? "null" : evaluated) + ")"));
+            return results;
+        }
         try {
             // evaluateJavascript hands back a JSON-encoded value: a JSON string
             // holding the JSON array.

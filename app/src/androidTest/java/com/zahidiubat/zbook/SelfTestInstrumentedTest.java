@@ -40,7 +40,7 @@ public class SelfTestInstrumentedTest {
 
             List<SelfTest.Result> results = SelfTest.lastResults();
             assertNotNull("the self-test never finished", results);
-            assertTrue("the self-test returned no rows", results.size() > 1);
+            assertTrue("the self-test returned no rows: " + rows(results), results.size() > 1);
 
             StringBuilder failed = new StringBuilder();
             for (SelfTest.Result result : results) {
@@ -53,5 +53,14 @@ public class SelfTestInstrumentedTest {
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
+    }
+
+    /** Every row, as one line, for a failure message that explains itself. */
+    private static String rows(List<SelfTest.Result> results) {
+        StringBuilder text = new StringBuilder();
+        for (SelfTest.Result result : results) {
+            text.append("\n  ").append(result.title).append(" — ").append(result.detail);
+        }
+        return text.length() == 0 ? "(none)" : text.toString();
     }
 }
