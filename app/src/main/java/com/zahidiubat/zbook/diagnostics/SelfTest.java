@@ -415,6 +415,14 @@ public final class SelfTest {
         // from "the page answered nothing" — three CI runs of guessing.
         return "var videos=document.querySelectorAll('video');"
                 + "var buttons=document.querySelectorAll('.zbook-save');"
+                // A picture gets one too, and its tap saves without a question.
+                + "var photo=document.getElementById('media-photo-image');"
+                + "var photoButton=photo&&photo.parentElement"
+                + "  ?photo.parentElement.querySelector('.zbook-save'):null;"
+                + "out.push({title:'A photo gets a download button of its own',"
+                + "  pass:!!photoButton,"
+                + "  detail:photoButton?'the picture has one'"
+                + "    :(photo?'the picture has none':'the fixture has no picture')});"
                 + "var inCorner=videos.length>0&&buttons.length>0&&videos[0].parentElement"
                 + "  &&videos[0].parentElement.querySelector('.zbook-save')!==null;"
                 + "out.push({title:'A video gets a download button in its corner',"

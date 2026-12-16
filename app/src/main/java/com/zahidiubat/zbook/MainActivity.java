@@ -1178,6 +1178,8 @@ public final class MainActivity extends Activity implements Host {
         String path;
         boolean video;
         boolean ask;
+        /** The photo button: save now, no sheet. */
+        boolean quick;
         String firstFile;
         /** Files the page named, filled in by {@link #lookUpThePage}. */
         List<VideoPage.File> files = new ArrayList<>();
@@ -1223,6 +1225,9 @@ public final class MainActivity extends Activity implements Host {
             // The corner button on a video does not open the long-press menu: it asks
             // one question, "save this video?", because that is what its icon promised.
             press.ask = payload.optBoolean("ask", false);
+            // The button on a picture: one tap, one file, no sheet. Its whole promise
+            // is "this photo, saved", and the long press is still there for the menu.
+            press.quick = payload.optBoolean("quick", false);
             JSONArray media = payload.optJSONArray("media");
             for (int i = 0; media != null && i < media.length(); i++) {
                 JSONObject item = media.optJSONObject(i);
@@ -1261,6 +1266,22 @@ public final class MainActivity extends Activity implements Host {
     private void openSheet(Press press, List<MediaChoices.Choice> choices) {
         lastChoices = choices;
         pressFiles = press;
+
+        if (press.quick) {
+            // One tap on a photo's button: the best file, the rendered one behind it.
+            MediaChoices.Choice best = choices.isEmpty() ? null : choices.get(0);
+            if (best != null) {
+                saveChoice(best);
+                return;
+            }
+            if (press.firstFile != null) {
+                saveMedia(press.firstFile, new String[]{press.firstFile});
+                return;
+            }
+            if (press.video && lookUpThePage(press)) return;
+            Toast.makeText(this, R.string.media_nothing_found, Toast.LENGTH_LONG).show();
+            return;
+        }
 
         if (press.ask) {
             List<Sheet.Row> rows = new ArrayList<>();

@@ -1634,15 +1634,16 @@
     } catch (e) { /* the bridge is optional; the long press still works */ }
   }
 
-  function attachSaveButton(video) {
-    var host = video.parentElement;
+  function attachSaveButton(media, isVideo) {
+    var host = media.parentElement;
     if (!host || !host.appendChild) return;
     if (host.querySelector && host.querySelector('.zbook-save')) return;
     var button = document.createElement('button');
     button.className = 'zbook-save';
     button.setAttribute('type', 'button');
-    button.setAttribute('aria-label', 'Save this video');
-    button.setAttribute('title', 'Save this video');
+    var what = isVideo ? 'video' : 'picture';
+    button.setAttribute('aria-label', 'Save this ' + what);
+    button.setAttribute('title', 'Save this ' + what);
     // A literal, not a value from the page: no URL, no text, nothing to inject.
     button.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" ' +
         'stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
@@ -1654,16 +1655,64 @@
     button.addEventListener('click', function (event) {
       event.preventDefault();
       event.stopPropagation();
-      askToSave(video);
+      if (isVideo) {
+        askToSave(media);
+      } else {
+        // A picture is one tap: the button's whole promise is "this photo, saved",
+        // and a question between the tap and the file is a question nobody asked.
+        quickSave(media);
+      }
     }, true);
     host.appendChild(button);
+  }
+
+  /** A photo's button: save it now, no sheet. */
+  function quickSave(el) {
+    var payload = mediaPayload(el);
+    payload.quick = true;
+    payload.video = false;
+    try {
+      if (window.zbookBridge && window.zbookBridge.mediaCandidates) {
+        window.zbookBridge.mediaCandidates(JSON.stringify(payload));
+      }
+    } catch (e) { /* the long press still works without the bridge */ }
+  }
+
+  /** Big enough to be a photo rather than an icon, an emoji or an avatar. */
+  function looksLikeAPhoto(node) {
+    if (!node || node.tagName !== 'IMG') {
+      // <div data-mcomponent="Image">: no natural size, so measure it.
+      var box = null;
+      try { box = node.getBoundingClientRect(); } catch (e) { return false; }
+      return !!box && box.width >= 140 && box.height >= 140;
+    }
+    if (node.naturalWidth && node.naturalWidth < 240) return false;
+    var rect = null;
+    try { rect = node.getBoundingClientRect(); } catch (e) { return false; }
+    return !!rect && rect.width >= 140 && rect.height >= 140;
   }
 
   /** Every video on the page gets one, and a re-render gets it back on the sweep. */
   function installSaveButtons() {
     var videos = document.querySelectorAll('video');
     for (var i = 0; i < videos.length && i < 40; i++) {
-      try { attachSaveButton(videos[i]); } catch (e) { /* one video is not the feature */ }
+      try { attachSaveButton(videos[i], true); } catch (e) { /* one video is not the feature */ }
+    }
+    // The same button on a photo, because "one click photo save" is a photo you can
+    // see the button on. Avatars, emoji and icons are small on purpose and skipped.
+    var photos = document.querySelectorAll('img, [data-mcomponent="Image"]');
+    var placed = 0;
+    for (var p = 0; p < photos.length && placed < 40; p++) {
+      var node = photos[p];
+      // An Image box holds a real <img>; the wrapper would get a second button.
+      if (node.querySelector && node.querySelector('img')) continue;
+      if (node.parentElement && node.parentElement.closest &&
+          node.parentElement.closest('.zbook-save')) continue;
+      try {
+        if (!looksLikeAPhoto(node)) continue;
+        attachSaveButton(node, false);
+        placed++;
+      } catch (e) { /* one photo is not the feature */ }
     }
   }
 
