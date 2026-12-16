@@ -1388,7 +1388,98 @@ rows: 29 selector rows plus four measured ones (two media, one heartbeat, one bu
 
 ---
 
-## 28. Sources
+## 28. v0.27.0 — "nothing under the finger", and the file that was in the page all along
+
+The 16 December report was five screenshots and one pause. Restated as claims:
+
+1. *"Expect one click photo save. At highest possible quality."*
+2. A long press on a photo offered a two-row save menu; the same press on a video said
+   **"Nothing under the finger to save."**
+3. The self-test, on the phone, said **"the WebView never answered … twice, with two
+   different WebViews."**
+4. The notification check said **"notifications page: not the mobile site (0 bytes).
+   feed: not the mobile site (0 bytes)"**, with the permission granted and the job
+   scheduled.
+
+### 28.1 The video was never where the finger was
+
+The mobile site plays video through Media Source Extensions. The `<video>` element's `src`
+is a `blob:` — a handle into the page's own memory — and the actual files are named
+elsewhere: in a `data-store` JSON blob on the wrapper, or in a `video_redirect/?src=…`
+link on the page. `mediaUnder()` asked the element and its ancestors for `src`, `<source>`
+and a `poster`, which is exactly the information the element does not have.
+
+So "nothing under the finger to save" was a correct report of a wrong search. There are
+now two answers, in that order:
+
+* **The DOM, properly.** `addPlayer()` reads `currentSrc`, every `<source>`, the poster,
+  `data-store` on the element and three ancestors up, and any `video_redirect` /
+  `video_download` link in that box. The addresses in `data-store` are JSON-in-JSON
+  (`https:\/\/…`), unescaped before they are used, and only `.mp4`/`.m4v`/`.webm` are kept.
+* **The page, as text.** When the DOM still has nothing, the app fetches the page it is
+  looking at with the WebView's own cookies (`media/Page`) and reads the file out of it
+  (`media/VideoPage`): `playable_url_quality_hd`, `browser_native_hd_url`, `hd_src`,
+  `playable_url`, `browser_native_sd_url`, `sd_src`, plus the `video_redirect` parameter.
+  HD is offered before SD because an HD address offered second is an HD address nobody
+  chooses. Manifests (`.mpd`, `.m3u8`) are refused: saving one writes a few kilobytes of
+  text into the gallery and calls it a video.
+
+The fence matters as much as the parser. `Page.allowed()` is Facebook and Messenger over
+https on port 443 and nothing else — the request carries the user's login, so a
+`video_redirect` pointing anywhere else must die before it is followed. Ten unit tests
+cover the parser and the fence, including the two that bit: escaped slashes, and `+` in a
+query string (a space to `URLDecoder`, a plus to the CDN).
+
+### 28.2 One click
+
+The corner button a video has had since v0.26.0 is now on photos too, and its tap saves
+without a question — the largest CDN request first, the rendered file behind it, a toast
+at each end. Small things are skipped (240 px natural, 140 px on screen), so avatars,
+emoji and icons do not sprout buttons, and an `Image` box holding a real `<img>` does not
+get a second button on its wrapper.
+
+The long-press menu is the user's own list — **Save · 1220 × 1497**, **Hide this post**, the
+page, **Copy address** — and its save row saves. The second question sheet is gone from
+that path. It survives in exactly one place: the button on a video, where a stray tap
+would pull half a gigabyte over mobile data. That is the whole rule, and it is worth
+stating: *the menu is a question; the button is a promise.*
+
+### 28.3 Two failures that were the machine, not the app
+
+**"The WebView never answered" on the phone.** A WebView that is not part of a window runs
+no renderer on some providers, and the self-test's WebView was detached — measured and
+laid out by hand, which is what makes the geometric rows work, and which is also what
+made it inert. It is attached to the activity now, invisible, removed with the answer.
+The emulator had the same afternoon: a retry with a fresh WebView, and a named
+`SELFTEST-SKIPPED` when even that answers nothing, so a broken machine is never reported
+as a rotted selector.
+
+**"0 bytes" in the notification check.** `Poll.fetch()` answered `""` for a redirect with
+no `Location`, for a redirect off Facebook, and for every non-200 — so a 403, a rate limit
+and a malformed redirect all read as one empty page. It throws with the status and the
+host now, and the report says `HTTP 403 from m.facebook.com`. That is the difference
+between "the page moved something" and "Facebook is refusing this request", which are the
+two diagnoses the next report has to choose between.
+
+### 28.4 What this release proves, and what it still cannot
+
+**Proved on the Android 14 emulator:** 36 fixture rows — including two new ones, that a
+photo has its own button and that a `blob:` video's files are found in the wrapper's
+`data-store` with HD first — plus 81 unit tests, the launch test and the playback
+declarations. The blocker is executed against a stub DOM in both workflows before Gradle.
+
+**Not proved, and not provable here:** that a real Facebook video page hands over an HD
+`playable_url` for this account; that the CDN serves the 2048-pixel request; that
+MediaStore publishes on a Realme 2312DRA50C; and that a Messenger message produces an
+alert. The first two are what `Save video · HD` in the sheet will show, the third is what
+the "Saved to Pictures/zBook" toast means, and the fourth is what the Test notification
+button separates from everything else.
+
+**Measured:** SIZE_PLACEHOLDER. Up from 258 834 bytes at v0.26.0.
+
+---
+
+## 29. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
