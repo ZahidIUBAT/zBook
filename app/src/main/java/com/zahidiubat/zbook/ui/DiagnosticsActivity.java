@@ -163,6 +163,13 @@ public final class DiagnosticsActivity extends Activity {
                 11.5f, Ui.TEXT, false);
         pressBox.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
         page.addView(pressBox);
+        // The other half of a video press: what this phone has already downloaded.
+        // A DOM with no file is normal; a DOM with no file *and* no captured request
+        // is a page that has not played anything yet, and those two need different
+        // words in the next report.
+        page.addView(Ui.text(this, "Video requests seen: "
+                + com.zahidiubat.zbook.media.VideoTraffic.evidence(),
+                12, Ui.TEXT_DIM, false));
         page.addView(Ui.button(this, "Copy the last long press", Ui.TEXT, () -> {
             String json = com.zahidiubat.zbook.web.Bridge.lastPress();
             if (json.isEmpty()) return;

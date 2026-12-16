@@ -1,5 +1,6 @@
 package com.zahidiubat.zbook.web;
 
+import com.zahidiubat.zbook.media.VideoTraffic;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.webkit.RenderProcessGoneDetail;
@@ -108,6 +109,14 @@ public final class ZWebViewClient extends WebViewClient {
 
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        // Every request the page makes passes here, including the video it is
+        // playing. That is the only place a video's real address appears: the
+        // element's src is a blob: and the page's markup names nothing.
+        try {
+            VideoTraffic.note(request.getUrl().toString());
+        } catch (RuntimeException ignore) {
+            // A stored URL is never worth a page load.
+        }
         if (Net.shouldBlock(request.getUrl(), request.isForMainFrame())) {
             return new WebResourceResponse(BLOCKED_MIME, BLOCKED_ENCODING,
                     new ByteArrayInputStream(new byte[0]));

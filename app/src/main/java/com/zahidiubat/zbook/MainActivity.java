@@ -51,6 +51,7 @@ import com.zahidiubat.zbook.media.MediaName;
 import com.zahidiubat.zbook.media.MediaSaver;
 import com.zahidiubat.zbook.media.Page;
 import com.zahidiubat.zbook.media.VideoPage;
+import com.zahidiubat.zbook.media.VideoTraffic;
 import com.zahidiubat.zbook.media.MediaUrl;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.update.Updater;
@@ -77,7 +78,9 @@ import com.zahidiubat.zbook.web.ZWebViewClient;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 
@@ -1253,8 +1256,10 @@ public final class MainActivity extends Activity implements Host {
         String path;
         boolean video;
         String firstFile;
-        /** Files the page named, filled in by {@link #lookUpThePage}. */
+        /** Files the page named, filled in by {@link #askThePage}. */
         List<VideoPage.File> files = new ArrayList<>();
+        /** Video files the page itself fetched, from the press's own payload. */
+        final List<String> traffic = new ArrayList<>();
         /** Why the lookup found nothing, when it did. */
         String why;
     }
@@ -1300,6 +1305,11 @@ public final class MainActivity extends Activity implements Host {
             }
             press.videoId = payload.optString("videoId", "");
             if (press.videoId != null && press.videoId.isEmpty()) press.videoId = null;
+            JSONArray traffic = payload.optJSONArray("traffic");
+            for (int i = 0; traffic != null && i < traffic.length(); i++) {
+                String url = safeMedia(traffic.optString(i, ""));
+                if (url != null) press.traffic.add(url);
+            }
             JSONArray media = payload.optJSONArray("media");
             for (int i = 0; media != null && i < media.length(); i++) {
                 JSONObject item = media.optJSONObject(i);
@@ -1353,6 +1363,14 @@ public final class MainActivity extends Activity implements Host {
                 anyVideoFile = true;
                 break;
             }
+        }
+        // A video that has played has been downloaded, and the download names the file.
+        // That is not a guess about the page's markup — it is the request this phone
+        // already made — so it comes before any fetching, and it is the answer when the
+        // DOM has nothing (MSE players never put a URL in an element).
+        if (press.video && press.files.isEmpty() && !anyVideoFile) {
+            List<VideoPage.File> known = knownVideoFiles(press);
+            if (!known.isEmpty()) press.files = known;
         }
         if (press.video && !anyVideoFile && press.files.isEmpty() && askThePage(press)) {
             return;
@@ -1415,6 +1433,27 @@ public final class MainActivity extends Activity implements Host {
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     /**
+     * The video files this phone has already been told about.
+     *
+     * <p>Two sources, both of them evidence rather than markup: the URLs the page
+     * listed as resources it fetched, and the ones {@link VideoTraffic} saw go past in
+     * {@code shouldInterceptRequest}. Recent only — a URL from ten minutes ago is a
+     * different video, and saving the wrong video is worse than saving nothing.
+     */
+    private List<VideoPage.File> knownVideoFiles(Press press) {
+        List<VideoPage.File> out = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (VideoPage.File file : VideoTraffic.fromUrls(press.traffic)) {
+            if (seen.add(file.url)) out.add(file);
+        }
+        for (VideoPage.File file : VideoTraffic.asFiles(3 * 60 * 1000L, press.videoId)) {
+            if (seen.add(file.url)) out.add(file);
+        }
+        if (out.size() > 3) return new ArrayList<>(out.subList(0, 3));
+        return out;
+    }
+
+    /**
      * Asks the page itself for the post, and reads the video files out of it.
      *
      * <p>Not a request from Java. Facebook answered {@code HTTP 400} to every one of
@@ -1431,6 +1470,11 @@ public final class MainActivity extends Activity implements Host {
         List<String> candidates = new ArrayList<>();
         if (press.post != null) candidates.add(press.post);
         if (press.videoId != null) {
+            // The player's own embed page is the one Facebook builds to be embedded
+            // elsewhere, so it is the page most likely to carry the file in its
+            // markup rather than behind a script.
+            candidates.add("https://www.facebook.com/video/embed?video_id=" + press.videoId);
+            candidates.add("https://m.facebook.com/video/embed?video_id=" + press.videoId);
             candidates.add("https://m.facebook.com/watch/?v=" + press.videoId);
         }
         // Only a link that is a post or a player. An author's profile also contains
@@ -1455,8 +1499,17 @@ public final class MainActivity extends Activity implements Host {
         Toast.makeText(this, R.string.media_looking_up, Toast.LENGTH_SHORT).show();
 
         if (web != null) {
+            // The page tries each address in turn and answers as soon as one mentions a
+            // file: a fetch that comes back with the post's comments is no better than
+            // no fetch at all, and only the page can tell the difference cheaply.
+            StringBuilder list = new StringBuilder("[");
+            for (int i = 0; i < candidates.size() && i < 4; i++) {
+                if (i > 0) list.append(',');
+                list.append(JSONObject.quote(candidates.get(i)));
+            }
+            list.append(']');
             String call = "window.__zbookFetchPage&&window.__zbookFetchPage("
-                    + JSONObject.quote(url) + "," + token + ")";
+                    + list + "," + token + ")";
             web.evaluateJavascript(call, null);
         }
         // If the page cannot fetch it — no bridge, no fetch, a refused request — Java

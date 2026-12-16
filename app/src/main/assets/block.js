@@ -1691,18 +1691,57 @@
       if (videoPost) video = true;
     }
 
-    // Was the finger on media at all? A press inside a picture or a player that
-    // found nothing savable still deserves an answer ("no file here"), and a press
-    // on a paragraph of text does not deserve a menu.
+    // Was the finger on media at all, or on words?
+    //
+    // This is the one rule that decides whether a long press selects text or opens a
+    // menu, so it is about the pressed element and its own surroundings — never about
+    // what the whole post happens to contain. The previous version counted the post,
+    // so a paragraph in a post that had a video counted as media, and holding a finger
+    // on your own words answered "nothing under the finger to save" instead of giving
+    // you the selection handle.
+    var MEDIA_SEL = 'img, video, picture, [data-mcomponent="Image"],' +
+        ' [data-mcomponent="Video"], [data-video-id]';
     var mediaish = false;
-    try {
-      mediaish = !!(el.closest && el.closest(
-          'img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]'));
-    } catch (e) { /* no closest: fall back to what was found */ }
-    // Deliberately *not* videoPost: a press on a paragraph of text in a post that
-    // happens to contain a video is still a press on text, and the person wants to
-    // select it, not to be offered a download.
-    if (!mediaish) mediaish = list.length > 0 || stream !== '';
+    var pressWords = '';
+    try { pressWords = (el.textContent || '').trim(); } catch (e) { pressWords = ''; }
+
+    function sized(node) {
+      try {
+        var box = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
+        return !!box && box.width >= 120 && box.height >= 120;
+      } catch (e) { return false; }
+    }
+    function painted(node) {
+      try {
+        var style = window.getComputedStyle ? window.getComputedStyle(node) : null;
+        var bg = style ? (style.backgroundImage || '') : '';
+        return bg.indexOf('url(') !== -1;
+      } catch (e) { return false; }
+    }
+    if (pressWords.length === 0) {
+      // Nothing written under the finger: an icon, a poster, an overlay, a picture
+      // the page paints with a background image. Climb until something looks like a
+      // picture or a player, because the element under a thumb is usually an inner
+      // box of the thing the person thinks they are touching.
+      var node = el;
+      for (var up = 0; node && up < 4 && !mediaish; up++, node = node.parentElement) {
+        try { if (node.matches && node.matches(MEDIA_SEL)) { mediaish = true; break; } } catch (e) { /* keep going */ }
+        if (painted(node) && sized(node)) { mediaish = true; break; }
+        if (up < 2) {
+          try {
+            if (node.querySelector && node.querySelector(MEDIA_SEL)) { mediaish = true; break; }
+          } catch (e) { /* keep going */ }
+        }
+      }
+    } else {
+      // There are words under the finger. It is a picture only when the finger is on
+      // the picture itself or on a player — never because the post around the words
+      // has one.
+      try {
+        mediaish = !!(el.closest && el.closest(MEDIA_SEL));
+      } catch (e) { mediaish = false; }
+      if (!mediaish) mediaish = painted(el) && sized(el) && pressWords.length <= 24;
+    }
 
     return {
       unit: ctx.unit,
@@ -1722,6 +1761,27 @@
         profile: ctx.profile || '',
         name: ctx.name || '',
         stream: stream,
+        // What this page has actually downloaded, newest first.
+        //
+        // A playing video has been fetched, and the fetch names the file — which no
+        // element in the document does, because the element's src is a blob:. This is
+        // not a guess about where the video is; it is the request the phone already
+        // made. Cross-origin entries still carry their name, which is all this needs.
+        traffic: (function () {
+          var out = [];
+          try {
+            if (!window.performance || !window.performance.getEntriesByType) return out;
+            var entries = window.performance.getEntriesByType('resource') || [];
+            for (var t = entries.length - 1; t >= 0 && out.length < 4; t--) {
+              var name = (entries[t] && entries[t].name) || '';
+              if (name.indexOf('https://') !== 0) continue;
+              if (/\.m3u8|\.mpd/i.test(name)) continue;
+              if (!/\.mp4|\.m4v|\/v\/t42\.|\/o1\/v\//i.test(name)) continue;
+              out.push(name);
+            }
+          } catch (e) { /* no performance: the app's own capture still works */ }
+          return out;
+        })(),
         media: list
       }
     };
@@ -1739,7 +1799,7 @@
    * <p>One address, and only one: the caller has already decided the address is a
    * Facebook page or a post on one.
    */
-  window.__zbookFetchPage = function (url, token) {
+  window.__zbookFetchPage = function (urls, token) {
     function back(object) {
       try {
         if (window.zbookBridge && window.zbookBridge.pageHtml) {
@@ -1747,15 +1807,50 @@
         }
       } catch (e) { /* no bridge: the app falls back to its own request */ }
     }
-    try {
-      if (typeof fetch !== 'function') { back({ token: token, url: url, error: 'no fetch' }); return 'no fetch'; }
-      fetch(url, { credentials: 'include', headers: { 'Accept': 'text/html' } })
+    var list = [];
+    if (Object.prototype.toString.call(urls) === '[object Array]') list = urls.slice(0, 4);
+    else if (urls) list = [urls];
+    if (!list.length) { back({ token: token, url: '', error: 'no address to try' }); return 'failed'; }
+    if (typeof fetch !== 'function') { back({ token: token, url: list[0], error: 'no fetch' }); return 'no fetch'; }
+
+    // Several addresses, tried in order, because the app can name more than one place
+    // the files might be: the post, the player's own embed page, the watch page. The
+    // first answer that actually mentions a file wins; a page that mentions none is
+    // kept and tried no further, because the app has to be able to say "fetched,
+    // named no file" instead of only that it failed.
+    var fallbackHtml = '';
+    var fallbackUrl = '';
+    function attempt(index) {
+      if (index >= list.length) {
+        back(fallbackHtml
+          ? { token: token, url: fallbackUrl, html: fallbackHtml }
+          : { token: token, url: list[0], error: 'the page could not be fetched' });
+        return;
+      }
+      var address = list[index];
+      fetch(address, { credentials: 'include', headers: { 'Accept': 'text/html' } })
         .then(function (response) { return response.text(); })
-        .then(function (text) { back({ token: token, url: url, html: text }); })
-        .catch(function (error) { back({ token: token, url: url, error: String(error) }); });
+        .then(function (text) {
+          // No regular expressions with slashes here: this file is executed against a
+          // stub DOM in CI, and a literal that splits a fence is a build failure.
+          if (text.indexOf('playable_url') !== -1 || text.indexOf('browser_native') !== -1
+              || text.indexOf('.mp4') !== -1) {
+            back({ token: token, url: address, html: text });
+            return;
+          }
+          if (!fallbackHtml && text.length > 200) { fallbackHtml = text; fallbackUrl = address; }
+          attempt(index + 1);
+        })
+        .catch(function (error) {
+          if (!fallbackHtml && error) { fallbackUrl = address; }
+          attempt(index + 1);
+        });
+    }
+    try {
+      attempt(0);
       return 'started';
     } catch (e) {
-      back({ token: token, url: url, error: String(e) });
+      back({ token: token, url: list[0], error: String(e) });
       return 'failed';
     }
   };
@@ -1877,10 +1972,19 @@
     document.addEventListener(name, cancelPress, { passive: true, capture: true });
   });
 
-  // Chromium's own long press. Preventing the default is what stops the text
-  // selection handle and the "copy / share" bar from covering the sheet.
+  // Chromium's own long press.
+  //
+  // <p>The default is suppressed **only when there is something to suppress it
+  // for**: a press on a picture or a player opens our sheet instead of the browser's
+  // image menu. A press on text leaves the event completely alone, which is what
+  // makes "select text, copy, translate, share" work again — suppressing it
+  // unconditionally was the reason a long press on a paragraph did nothing at all,
+  // whatever the sheet decided afterwards.
   document.addEventListener('contextmenu', function (event) {
     if (!event.target) return;
+    var built = null;
+    try { built = mediaPayload(event.target); } catch (e) { built = null; }
+    if (!built || !built.payload || !built.payload.mediaish) return;   // the page keeps it
     event.preventDefault();
     pressed(event.target);
   }, { capture: true });
