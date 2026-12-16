@@ -144,8 +144,8 @@ public final class SelfTest {
             @Override
             public boolean onConsoleMessage(ConsoleMessage message) {
                 if (message == null) return false;
-                console.add(message.messageLevel() + ": " + message.message()
-                        + " (line " + message.lineNumber() + ")");
+                console.append(message.messageLevel()).append(": ").append(message.message())
+                        .append(" (line ").append(message.lineNumber()).append(')');
                 while (console.length() > 4000) console.delete(0, 1000);
                 return false;
             }
