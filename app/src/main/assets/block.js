@@ -439,12 +439,24 @@
     for (var i = 0; i < 18; i++) {
       var parent = node.parentElement;
       if (!parent || parent === document.body || parent === document.documentElement) break;
+      // A hidden card measures zero, so the climb goes straight through it and the
+      // next box that fits every test is the column of posts around it. That is how
+      // the smoke test caught this rule hiding a whole feed twice: once from a label
+      // whose card was already gone, once from the "Open app" button inside it.
+      if (node.classList && node.classList.contains(HIDDEN)) return null;
       var r = node.getBoundingClientRect();
       var pr = parent.getBoundingClientRect();
       if (r.height >= 150 && r.width >= 150 &&
           r.height <= window.innerHeight * STORY_CEILING &&
           pr.height >= r.height * 2 &&
           cardParts(node) >= 2) {
+        // Never the box that already contains something this script hid: the column
+        // around a hidden card looks exactly like a card, and hiding it hides the
+        // posts that were supposed to survive.
+        if (node.querySelector && node.querySelector('.' + HIDDEN)) {
+          node = parent;
+          continue;
+        }
         return node;
       }
       node = parent;
