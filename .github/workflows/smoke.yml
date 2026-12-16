@@ -57,7 +57,11 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # continue-on-error: the emulator action fails on its own teardown as often as
+      # not (an adb that goes offline while it is still being asked questions), and
+      # none of that says anything about the app. The JUnit XML is the gate, below.
       - name: Run the smoke test on an Android 14 emulator
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -96,6 +100,7 @@ jobs:
           } > /tmp/notes.txt 2>&1
 
       - name: Assert the tests really ran
+        if: always()
         run: |
           tests=0; failures=0; errors=0; files=0
           while IFS= read -r f; do
@@ -107,6 +112,10 @@ jobs:
             tests=$((tests + ${t:-0})); failures=$((failures + ${fa:-0})); errors=$((errors + ${er:-0}))
           done <<< "$(find app/build/outputs/androidTest-results -name '*.xml' || true)"
           echo "result files: $files — tests: $tests, failures: $failures, errors: $errors"
+          if [ "$files" -eq 0 ]; then
+            echo "No JUnit XML at all: the emulator step produced no test run."
+            exit 1
+          fi
           if [ "$tests" -lt 3 ]; then
             echo "Expected at least 3 instrumented tests (launch + self-test + playback declarations), saw $tests."
             exit 1
