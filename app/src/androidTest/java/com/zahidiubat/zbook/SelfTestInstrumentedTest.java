@@ -1,0 +1,57 @@
+package com.zahidiubat.zbook;
+
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Intent;
+
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.zahidiubat.zbook.diagnostics.SelfTest;
+import com.zahidiubat.zbook.ui.DiagnosticsActivity;
+
+import org.junit.Test;
+
+import java.util.List;
+
+/**
+ * Runs the blocker against the fixture on an emulator and fails the build if any
+ * selector stopped matching.
+ *
+ * <p>This is the test that keeps the app honest between Facebook redesigns: the
+ * selectors are the product, and they are the thing that silently rots.
+ */
+public class SelfTestInstrumentedTest {
+
+    @Test
+    public void everyBlockerStillMatchesTheMarkup() throws Exception {
+        Intent intent = new Intent(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(),
+                DiagnosticsActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        DiagnosticsActivity activity = (DiagnosticsActivity) InstrumentationRegistry
+                .getInstrumentation().startActivitySync(intent);
+        try {
+
+            long deadline = System.currentTimeMillis() + 30_000;
+            while (SelfTest.lastResults() == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(250);
+            }
+
+            List<SelfTest.Result> results = SelfTest.lastResults();
+            assertNotNull("the self-test never finished", results);
+            assertTrue("the self-test returned no rows", results.size() > 1);
+
+            StringBuilder failed = new StringBuilder();
+            for (SelfTest.Result result : results) {
+                if (!result.pass) {
+                    failed.append("\n  ").append(result.title).append(" — ").append(result.detail);
+                }
+            }
+            assertTrue("these selectors no longer match Facebook's markup:" + failed,
+                    failed.length() == 0);
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
+        }
+    }
+}

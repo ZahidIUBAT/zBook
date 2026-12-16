@@ -1,78 +1,146 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28"/>
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Messenger calls (desktop Messages in a WebView) use the WebRTC media APIs. -->
-    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Calls. MODIFY_AUDIO_SETTINGS is not optional decoration: without it
+         Chromium cannot select the communication audio device and getUserMedia
+         fails with NotReadableError even when RECORD_AUDIO is granted. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- Keeping a call alive once the screen locks. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Background audio, when the user asks for it: media playback is its own
+         foreground-service type on Android 14. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- setPersisted(true) on the polling job is refused without this, and the
+         refusal is an IllegalArgumentException that would leave notifications
+         silently dead. Android also needs it to restore the job after a reboot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- The in-app updater hands a downloaded APK to Android's own installer. The
+         permission itself grants nothing: the person still allows "install unknown
+         apps" for zBook once, and every install still shows the system's own
+         confirmation. Without the declaration Android refuses the session outright. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- A tablet or a phone without a camera must still be able to install this. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- Android 11+ package visibility: needed to look up a browser when a link
+         is handed off, and the Messenger app for "share to Messenger". -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
-        android:allowBackup="true"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
+        android:name=".ZBookApp"
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
+        android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Nobook"
-        android:name=".NobookApp"
-        tools:targetApi="31">
+        android:theme="@style/Theme.ZBook"
+        android:usesCleartextTraffic="false">
+
         <activity
             android:name=".MainActivity"
-            android:hardwareAccelerated="true"
-            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density|fontScale"
             android:exported="true"
-            android:theme="@style/Theme.Nobook">
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:windowSoftInputMode="adjustResize">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <intent-filter android:autoVerify="true">
+            <!-- Facebook links from other apps land here instead of in a browser
+                 that would hand them straight back to the Facebook app. No
+                 autoVerify: facebook.com can never verify for a third-party app,
+                 so the user enables this in Android's "Open by default" screen. -->
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
-
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="https" />
-                <data android:host="www.facebook.com" />
-                <data android:scheme="https" />
-                <data android:host="m.facebook.com" />
-                <data android:scheme="https" />
-                <data android:host="fb.watch" />
-                <data android:scheme="https" />
-                <data android:host="facebook.com" />
+                <data android:scheme="https" android:host="www.facebook.com" />
+                <data android:scheme="https" android:host="facebook.com" />
+                <data android:scheme="https" android:host="m.facebook.com" />
+                <data android:scheme="https" android:host="web.facebook.com" />
+                <data android:scheme="https" android:host="mobile.facebook.com" />
+                <data android:scheme="https" android:host="mbasic.facebook.com" />
+                <data android:scheme="https" android:host="fb.watch" />
+                <data android:scheme="https" android:host="fb.com" />
+                <data android:scheme="https" android:host="www.fb.com" />
+                <data android:scheme="https" android:host="fb.me" />
+                <data android:scheme="https" android:host="m.me" />
+                <data android:scheme="https" android:host="www.messenger.com" />
             </intent-filter>
 
+            <!-- fb://profile/123 and friends, the links inside Facebook's own pages. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="fb" />
+                <data android:scheme="facebook" />
+                <data android:scheme="fb-messenger" />
+            </intent-filter>
         </activity>
 
-        <!-- Desktop Messages + WebRTC calling. Separate activity so its desktop user agent
-             does not leak into the main Facebook feed. -->
         <activity
-            android:name=".MessagesActivity"
+            android:name=".ui.SettingsActivity"
             android:exported="false"
-            android:theme="@style/Theme.Nobook" />
+            android:label="@string/settings"
+            android:parentActivityName=".MainActivity" />
 
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
+        <activity
+            android:name=".ui.DiagnosticsActivity"
             android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_provider_paths" />
-        </provider>
+            android:label="Diagnostics"
+            android:parentActivityName=".MainActivity" />
+
+        <!-- Holds the call alive while the screen is off or the app is in the
+             background: Android 14 kills microphone access of a background app
+             unless a microphone-typed foreground service is running. -->
+        <!-- Notification polling: a job the system schedules, not a running service. -->
+        <service
+            android:name=".notify.PollService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Audio that keeps playing when zBook is not on screen. -->
+        <service
+            android:name=".media.BackgroundAudio"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".call.CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Where the package installer reports back: the confirmation screen to
+             show, or the result. Not exported: only the system sends this. -->
+        <receiver
+            android:name=".update.UpdateInstallReceiver"
+            android:exported="false" />
 
     </application>
 

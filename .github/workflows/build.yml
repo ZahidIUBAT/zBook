@@ -1,0 +1,350 @@
+name: Build and release APK
+
+# One workflow, three entry points:
+#   * push to any branch  -> build + upload the signed APK as a workflow artifact
+#   * push a vX.Y.Z tag   -> build + publish a GitHub Release containing one file, the APK
+#   * manual run          -> same as a tag, with the version typed in
+#
+# Nothing else is published: no debug APK, no checksum, no mapping file, no
+# unsigned build. The release has exactly one asset.
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version for the release, e.g. 0.2.0 (no leading v)'
+        required: true
+        default: '0.1.0'
+
+permissions:
+  contents: write
+  issues: write
+
+# A release run (tag or manual) must never be cancelled by a later push to the
+# same branch, which is what happened the first time this workflow was used: the
+# group is per ref *and* per event, and only pushes cancel each other.
+concurrency:
+  group: build-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.name }}
+      version_code: ${{ steps.version.outputs.code }}
+      apk: ${{ steps.apk.outputs.path }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Check the blocker script
+        run: |
+          node --check app/src/main/assets/block.js
+          node tools/block-smoke.js
+
+      - name: Install Android SDK platform 36
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find /usr/local/lib/android -name sdkmanager -type f | head -n 1)"
+          fi
+          echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+
+      # versionName comes from the tag (or the manual input); versionCode from the
+      # run number, so an APK can always be installed over the previous one.
+      - name: Resolve version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            NAME="${{ github.event.inputs.version }}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            NAME="${GITHUB_REF_NAME#v}"
+          else
+            NAME="0.1.0-${GITHUB_SHA::7}"
+          fi
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "Building version ${NAME} (code ${{ github.run_number }})"
+
+      - name: Unit tests and signed release APK
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          # testDebugUnitTest first: the polling logic is pure Java and fails in
+          # seconds if it is wrong, long before R8 runs.
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleRelease \
+            -PzbookVersionName="${{ steps.version.outputs.name }}" \
+            -PzbookVersionCode="${{ steps.version.outputs.code }}" \
+            2>&1 | tee build-output.log
+
+      # Lint was disabled in both directions for thirteen releases, so it is a
+      # report before it is a gate: it runs here (where the SDK already is), uploads
+      # its HTML, and does not block the APK until the first honest report is clean.
+      - name: Lint (report)
+        if: success()
+        continue-on-error: true
+        run: |
+          ./gradlew --no-daemon lintDebug 2>&1 | tail -n 80
+
+      - name: Upload the lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+
+      # A red unit test should say which assertion failed. Gradle's own output is
+      # not always mirrored, but the JUnit XML is always there.
+      - name: Explain failing unit tests
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          found = False
+          for path in sorted(glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')):
+              for case in ET.parse(path).getroot().iter('testcase'):
+                  for failure in case.findall('failure'):
+                      found = True
+                      print('FAILED', case.get('classname'), case.get('name'))
+                      print('   ', (failure.get('message') or '').strip()[:400])
+          print('no failing unit tests found in XML' if not found else '')
+          PY
+
+      # Proof the unit tests ran, not just that Gradle finished.
+      - name: Assert unit tests ran
+        run: |
+          files=$(find app/build/test-results/testDebugUnitTest -name 'TEST-*.xml' 2>/dev/null | wc -l)
+          if [ "$files" -lt 1 ]; then
+            echo "No unit test results — testDebugUnitTest did not run."
+            exit 1
+          fi
+          tests=0; failures=0; errors=0
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            t=$(grep -o 'tests="[0-9]*"' "$f" | head -n 1 | tr -dc '0-9' || true)
+            fa=$(grep -o 'failures="[0-9]*"' "$f" | head -n 1 | tr -dc '0-9' || true)
+            er=$(grep -o 'errors="[0-9]*"' "$f" | head -n 1 | tr -dc '0-9' || true)
+            tests=$((tests + ${t:-0})); failures=$((failures + ${fa:-0})); errors=$((errors + ${er:-0}))
+          done <<< "$(find app/build/test-results/testDebugUnitTest -name 'TEST-*.xml' 2>/dev/null || true)"
+          echo "unit tests: $tests, failures: $failures, errors: $errors"
+          if [ "$tests" -lt 30 ] || [ "$failures" -ne 0 ] || [ "$errors" -ne 0 ]; then
+            echo "Unit tests missing or failing."
+            exit 1
+          fi
+
+      # The Actions log endpoint is not reachable from every environment, so the
+      # failing output is mirrored onto a pinned issue where it can always be read.
+      - name: Locate and verify the APK
+        id: apk
+        run: |
+          # Every check states its verdict in a file the failure mirror prints, so
+          # a red run explains itself instead of needing the Actions log.
+          LOG=/tmp/apk-check.log
+          : > "$LOG"
+          say() { echo "$*" | tee -a "$LOG"; }
+          fail() { echo "VERIFICATION FAILED: $*" | tee -a "$LOG"; exit 1; }
+
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          [ -n "$APK" ] || fail "no APK was produced"
+          say "APK: $APK ($(stat -c%s "$APK") bytes)"
+
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME}"/build-tools/*/ | sort -V | tail -n 1)
+          say "build-tools: $BUILD_TOOLS"
+
+          # Fatal on purpose. This used to end with "|| true", which meant an
+          # unsigned or malformed APK could pass verification and be published.
+          if ! "${BUILD_TOOLS}apksigner" verify --print-certs "$APK" > /tmp/certs.txt 2>&1; then
+            say "$(cat /tmp/certs.txt)"
+            fail "the APK does not verify"
+          fi
+          say "$(cat /tmp/certs.txt)"
+          grep -q "CN=Android Debug" /tmp/certs.txt && fail "signed with the debug key"
+          say "signature: project key"
+
+          BADGING=$("${BUILD_TOOLS}aapt2" dump badging "$APK" 2>&1 || true)
+          # aapt2 prints the floor as "sdkVersion" on some builds and
+          # "minSdkVersion" on others, so match either, case-insensitively.
+          echo "$BADGING" | grep -iE "^package:|sdkversion|application-debuggable" | tee -a "$LOG"
+          echo "$BADGING" | grep -q "application-debuggable" && fail "the APK is debuggable"
+          echo "$BADGING" | grep -qi "sdkversion:'34'" || fail "minSdk is not 34"
+          say "badging: not debuggable, minSdk 34"
+
+          WANT_CODE="${{ steps.version.outputs.code }}"
+          if [ -n "$WANT_CODE" ]; then
+            echo "$BADGING" | grep -q "versionCode='$WANT_CODE'" \
+              || fail "the APK versionCode is not $WANT_CODE"
+            say "badging: versionCode $WANT_CODE"
+          fi
+
+          PERMISSIONS=$("${BUILD_TOOLS}aapt2" dump permissions "$APK" 2>&1 || true)
+          echo "$PERMISSIONS" | tee -a "$LOG"
+          for needed in RECEIVE_BOOT_COMPLETED POST_NOTIFICATIONS \
+                         FOREGROUND_SERVICE_MICROPHONE FOREGROUND_SERVICE_MEDIA_PLAYBACK \
+                         MODIFY_AUDIO_SETTINGS RECORD_AUDIO CAMERA \
+                         REQUEST_INSTALL_PACKAGES; do
+            echo "$PERMISSIONS" | grep -q "android.permission.$needed" \
+              || fail "the APK does not request $needed"
+          done
+          say "permissions: all eight present, including the updater's install permission"
+
+          # Picture-in-picture cannot be read back through public API (the flag
+          # behind supportsPictureInPicture is hidden), so assert it on the merged
+          # manifest — the exact file that went into the APK.
+          MANIFEST=$(find app/build/intermediates -name AndroidManifest.xml -path '*release*' \
+                       | head -n 1)
+          if [ -z "$MANIFEST" ]; then fail "no merged manifest found"; fi
+          say "merged manifest: $MANIFEST"
+          grep -q 'android:supportsPictureInPicture="true"' "$MANIFEST" \
+            || fail "MainActivity does not declare picture-in-picture"
+          grep -q 'android:foregroundServiceType="mediaPlayback"' "$MANIFEST" \
+            || fail "BackgroundAudio is not a mediaPlayback service"
+          grep -q 'android:foregroundServiceType="microphone"' "$MANIFEST" \
+            || fail "CallService is not a microphone service"
+          say "manifest: picture-in-picture, mediaPlayback and microphone declared"
+
+          unzip -l "$APK" > /tmp/apk-contents.txt
+          for asset in assets/block.js assets/blocklist.txt assets/selftest/fixture.html; do
+            grep -q "$asset" /tmp/apk-contents.txt || fail "the APK is missing $asset"
+          done
+          say "assets: block.js, blocklist.txt, selftest fixture present"
+
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          ls -lh "$APK" | tee -a "$LOG"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zbook-${{ steps.version.outputs.name }}
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+
+      # Last in the job on purpose: it must also catch a failure in the APK
+      # verification above, which happens after the build succeeded.
+      - name: Mirror the failure into issue #12
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Build failed — `${GITHUB_SHA::7}` on `${GITHUB_REF_NAME}`"
+            echo
+            echo '```'
+            # Errors and their context come first; the tail alone is a stack trace.
+            grep -n -E "^e: |error:|^\* What went wrong|Caused by:|Execution failed|> Task .*FAILED|^\* Try" \
+              -A 4 build-output.log | head -160 || true
+            echo
+            echo "--- tail ---"
+            tail -c 2500 build-output.log || true
+            echo '```'
+          } > /tmp/report.md
+
+          # The APK verification writes its own verdicts; append them when present.
+          # (Appended to the report file — echoing here would go to the step log,
+          # which is exactly the thing this step exists to avoid depending on.)
+          if [ -s /tmp/apk-check.log ]; then
+            {
+              echo
+              echo "### APK verification"
+              echo '```'
+              cat /tmp/apk-check.log
+              echo '```'
+            } >> /tmp/report.md
+          fi
+
+          # "There were failing tests" is not a bug report: read the assertion out
+          # of the JUnit XML and append it.
+          python3 - >> /tmp/report.md <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          lines = []
+          for path in sorted(glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')):
+              for case in ET.parse(path).getroot().iter('testcase'):
+                  for failure in case.findall('failure'):
+                      lines.append('')
+                      lines.append('### Failing unit test')
+                      lines.append('`%s.%s`' % (case.get('classname'), case.get('name')))
+                      lines.append('```')
+                      lines.append((failure.get('message') or '').strip()[:1200])
+                      lines.append('```')
+          print('\n'.join(lines) if lines else '')
+          PY
+
+          gh issue comment 12 --body-file /tmp/report.md || true
+
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The instrumented smoke run is a separate workflow on purpose (it is slow),
+      # but a release used to ignore its result entirely: the handover claimed every
+      # release ran the full instrumented set, and nothing enforced it. A manual or
+      # tagged release now refuses to publish unless the smoke run for this exact
+      # commit is green.
+      - name: Require a green smoke run for this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |-
+          for i in $(seq 1 40); do
+            STATE=$(gh run list --workflow=smoke.yml --commit "$GITHUB_SHA" --limit 1 \
+              --json status,conclusion --jq '.[0].status + "|" + (.[0].conclusion // "")' 2>/dev/null || echo "")
+            echo "smoke: ${STATE:-not found}"
+            case "$STATE" in
+              "completed|success") echo "smoke is green"; exit 0 ;;
+              "completed|"*) echo "smoke failed for this commit"; exit 1 ;;
+            esac
+            sleep 20
+          done
+          echo "no green smoke run for $GITHUB_SHA within 13 minutes"; exit 1
+
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: zbook-${{ needs.build.outputs.version }}
+          path: dist
+
+      - name: Name the file
+        run: |
+          APK=$(find dist -name '*.apk' | head -n 1)
+          mv "$APK" "zBook-${VERSION}.apk"
+          ls -lh "zBook-${VERSION}.apk"
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.build.outputs.version }}
+          name: zBook ${{ needs.build.outputs.version }}
+          # One asset. No checksums, no debug build, no mapping file.
+          files: zBook-${{ needs.build.outputs.version }}.apk
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          body: |
+            **Install:** download `zBook-${{ needs.build.outputs.version }}.apk` and open it.
+            Android will ask to allow installs from this source the first time.
+
+            Requires Android 14 (API 34) or newer.
+
+            Signed with the project key, so this APK installs over any earlier zBook build.

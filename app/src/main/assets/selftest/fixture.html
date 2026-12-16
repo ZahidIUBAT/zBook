@@ -1,0 +1,296 @@
+<!doctype html>
+<!--
+  zBook self-test fixture.
+
+  A miniature of the markup zBook's blocking script targets, built from the
+  shapes Facebook actually ships: a post is an element carrying
+  data-tracking-duration-id / aria-posinset / role="article"; an ad is either
+  labelled ("Sponsored ·") or structurally marked with data-ad-rendering-role;
+  a story tray and a reels shelf are rows of links to /stories/ and /reel/.
+
+  The self-test loads this page into a hidden WebView with every blocker switch
+  forced on, then asks each id below whether it ended up hidden. If a selector
+  stops matching, one row goes red here instead of the ad coming back silently
+  on a phone. #normal-post is the control: it MUST stay visible, which catches a
+  filter that has become too greedy.
+
+  Keep this file free of scripts and external references: it is loaded from
+  memory, with file access disabled.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>zBook self-test</title>
+</head>
+<body>
+<div role="main">
+
+    <!-- Control: an ordinary post. Must remain visible. -->
+    <div id="normal-post" role="article" aria-posinset="1" data-tracking-duration-id="p1">
+        <div>Rahim Uddin</div>
+        <div>Hello world, this is an ordinary post from a friend.</div>
+    </div>
+
+    <!-- Labelled ad, the shape the mobile site uses most. -->
+    <div id="ad-labelled" role="article" aria-posinset="2" data-tracking-duration-id="p2">
+        <div><span>Sponsored · </span></div>
+        <div>Buy this thing you did not ask for.</div>
+    </div>
+
+    <!-- Structural ad: no text label at all, marked by rendering roles. -->
+    <div id="ad-structural" role="article" aria-posinset="3" data-tracking-duration-id="p3">
+        <div data-ad-rendering-role="profile_name">Some Shop</div>
+        <div data-ad-rendering-role="story_message">A great deal today</div>
+        <a data-ad-rendering-role="cta-button" href="#">Shop now</a>
+    </div>
+
+    <!-- Stories tray: a row of story links. -->
+    <div id="stories-tray">
+        <a href="/stories/101">Ayesha</a>
+        <a href="/stories/102">Karim</a>
+        <a href="/stories/103">Nadia</a>
+        <a href="/stories/104">Tanvir</a>
+    </div>
+
+    <!-- Reels shelf: a row of reel links. -->
+    <div id="reels-shelf">
+        <a href="/reel/201">reel one</a>
+        <a href="/reel/202">reel two</a>
+        <a href="/reel/203">reel three</a>
+    </div>
+
+    <!-- Reels tab in the navigation bar. -->
+    <div role="tablist">
+        <div role="tab" aria-label="Home"><a href="/">Home</a></div>
+        <div role="tab" id="reels-tab" aria-label="Reels"><a href="/reel/">Reels</a></div>
+    </div>
+
+    <!-- Suggested for you. -->
+    <div id="suggested-post" role="article" aria-posinset="4" data-tracking-duration-id="p4">
+        <div><span>Suggested for you</span></div>
+        <div>Because you liked a page once, two years ago.</div>
+    </div>
+
+    <!-- People you may know. -->
+    <div id="pymk-card" role="article">
+        <div><span>People you may know</span></div>
+        <a href="/someone.else">Add friend</a>
+    </div>
+
+    <!-- Suggested groups. -->
+    <div id="groups-card" role="article">
+        <div><span>Suggested groups</span></div>
+        <a href="/groups/4242">Join</a>
+    </div>
+
+    <!-- AI content label. -->
+    <div id="ai-post" role="article" aria-posinset="5" data-tracking-duration-id="p5">
+        <div><span>AI info</span></div>
+        <div>An imagined picture of a cat.</div>
+    </div>
+
+    <!-- Ad label carrying the advertiser's name — "Ad · <advertiser>". This is the
+         shape that survived a filter matching only the bare word. -->
+    <div id="ad-dot-label" role="article" aria-posinset="6" data-tracking-duration-id="p6">
+        <div><a href="/advertiser"><span>Ad · China state-controlled media</span></a></div>
+        <div>FRONTLINE</div>
+    </div>
+
+    <!-- The label exactly as the phone rendered it: "Ad" with a zero-width space
+         and three icons inside one span, so the text alone is not a clean word. -->
+    <div id="ad-icons" role="article" aria-posinset="8" data-tracking-duration-id="p8">
+        <div><a href="/liberatelabs"><span>Liberate Labs</span></a></div>
+        <div><span>Ad&#8203; · <i></i><i></i><i></i></span></div>
+        <div>What makes a US founder trust an engineer… See more</div>
+    </div>
+
+    <!-- The server-rendered mobile site, copied from the probe: no role="article",
+         no role="feed", and the label is "Ad" with two private-use glyphs from
+         Facebook's icon font glued to it — the dot and the globe. -->
+    <div id="normal-percent" style="height:420px">
+        <div><a href="/zahid.iubat"><span>Zahid IUBAT</span></a></div>
+        <div><span>1 d</span></div>
+        <div><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="photo"></div>
+        <div>Finished the ninth release.</div>
+    </div>
+
+    <div id="ad-percent" style="height:420px">
+        <div data-tti-phase="-1" data-mcomponent="TextArea" data-type="text" class="m"
+             style="height:16px; z-index:0; width:304px;">
+            <div dir="auto" class="native-text rslh" style="color:#000000;">
+                <span style="color:#8a8d91;" class="f5">Ad&#xF039B;&#xF1657;</span>
+            </div>
+        </div>
+        <div><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="creative"></div>
+        <div data-mcomponent="Button" role="button">Book now</div>
+    </div>
+
+    <!-- The live layout, exactly: a flat canvas with no story element. Every box is
+         positioned, the nearest ancestor that holds them all is the page itself, and
+         the only way to find the story is to measure it. -->
+    <div style="position:relative; height:4000px">
+        <div id="ad-flat-label" data-mcomponent="TextArea" data-type="text"
+             style="position:absolute; top:0; left:0; width:304px; height:16px;">
+            <span class="f5">Ad&#xF039B;&#xF1657;</span>
+        </div>
+        <div style="position:absolute; top:40px; left:0; width:330px; height:300px;">
+            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                 style="width:330px; height:300px;" alt="creative">
+        </div>
+        <div data-mcomponent="Button" style="position:absolute; top:350px; left:0; width:330px; height:48px;">
+            Book now
+        </div>
+        <div id="normal-below" style="position:absolute; top:3000px; left:0; width:330px; height:50px;">
+            An ordinary post below the ad, which must stay.
+        </div>
+    </div>
+
+    <!-- The live page's actual shape and sizes, from the 15 December probe: the
+         story is a 792-pixel MContainer around the label; the canvas that holds
+         every story is very much taller, and its only distinguishing feature is how
+         many people it names. -->
+    <div id="feed-canvas" data-mcomponent="MContainer" style="width:406px;">
+        <div data-mcomponent="MContainer" style="height:300px; width:406px;">
+            <a href="/zahid.iubat"><span>Zahid IUBAT</span></a>
+            <div data-mcomponent="Image" style="height:240px; width:406px; background:#333;"></div>
+        </div>
+        <div data-mcomponent="MContainer" style="height:300px; width:406px;">
+            <a href="/another.person"><span>Another Person</span></a>
+            <div data-mcomponent="Image" style="height:240px; width:406px; background:#333;"></div>
+        </div>
+
+        <div id="story-ad" data-mcomponent="MContainer" style="height:792px; width:406px;">
+            <div data-mcomponent="MContainer" style="height:43px; width:310px;">
+                <a href="/liberate.labs"><span>Liberate Labs</span></a>
+            </div>
+            <div id="story-ad-label" data-mcomponent="TextArea" data-type="text"
+                 style="height:16px; width:304px;">
+                <span class="f5">Ad&#xF039B;&#xF1657;</span>
+            </div>
+            <div data-mcomponent="Image" style="height:640px; width:406px; background:#555;"></div>
+            <div data-mcomponent="Button" style="height:48px;">Book now</div>
+        </div>
+
+        <div id="story-after" data-mcomponent="MContainer" style="height:300px; width:406px;">
+            <a href="/next.person"><span>Next Person</span></a>
+            <div data-mcomponent="Image" style="height:240px; width:406px; background:#333;"></div>
+        </div>
+    </div>
+
+    <!-- No label at all: a call to action whose target leaves Facebook. This is the
+         shape that made v0.13.0 stop requiring the label. -->
+    <div id="ad-outbound" role="article" aria-posinset="11" data-tracking-duration-id="p11">
+        <div><a href="/ahzplus"><span>AHZ Plus</span></a></div>
+        <div><span>Explore study abroad opportunities in Europe</span></div>
+        <div><a href="https://l.facebook.com/l.php?u=https%3A%2F%2Fahz.example">Book now</a></div>
+    </div>
+
+    <!-- The label with the globe's tooltip folded into it: "Ad · Worldwide
+         audience" is one line and longer than a bare word. -->
+    <div id="ad-tooltip" role="article" aria-posinset="10" data-tracking-duration-id="p10">
+        <div><a href="/liberate"><span>Liberate Labs</span></a></div>
+        <div><span>Ad</span><span>·</span><span>Worldwide audience</span></div>
+        <div><span>40+ engineers at Liberate Labs work with US clients every day.</span></div>
+    </div>
+
+    <!-- The shape the phone showed next: advertiser, "Ad · globe", a caption and
+         the advertiser's own button. -->
+    <div id="ad-cta" role="article" aria-posinset="9" data-tracking-duration-id="p9">
+        <div><a href="/novacart"><span>NovaCart</span></a></div>
+        <div><span>Ad</span><i></i><i></i><i></i></div>
+        <div><span>রাতে বাচ্চারা অন্ধকারে ভয় পায়?... See more</span></div>
+        <div><div role="button"><span>Order now</span></div></div>
+    </div>
+
+    <!-- The 16 December report, in one block. This is the column zBook measured on
+         the phone: a 406-wide parent whose rows are plain divs — no role="article",
+         no aria-posinset, no data-mcomponent="FeedUnit", no data-ad-rendering-role —
+         and a card that names five different pages, which the author-count ceiling
+         refused. Only the row rule can hide this card, and the organic rows on either
+         side of it must survive, because the next box up is the whole feed. -->
+    <div id="mfeed" style="width:406px;">
+        <div id="mfeed-organic-a" style="height:600px; width:406px;">
+            <div><a href="/ayesha.rahman"><span>Ayesha Rahman</span></a></div>
+            <div><span>2 h</span></div>
+            <div data-mcomponent="Image" style="height:420px; width:406px; background:#123;"></div>
+        </div>
+        <div id="mfeed-ad" style="height:600px; width:406px;">
+            <div>
+                <div><a href="/liberate.labs"><span>Liberate Labs</span></a></div>
+                <div><a href="/growth.partner"><span>and 4 others</span></a></div>
+                <div><a href="/some.person"><span>Some Person</span></a></div>
+                <div><a href="/another.person"><span>Another Person</span></a></div>
+                <div><a href="/fifth.person"><span>Fifth Person</span></a></div>
+            </div>
+            <div data-mcomponent="MContainer" style="width:406px;">
+                <div data-mcomponent="MContainer">
+                    <div data-tti-phase="-1" data-mcomponent="TextArea" data-type="text"
+                         class="m" style="height:16px; width:304px;">
+                        <div dir="auto" class="native-text">
+                            <span class="f5" style="color:#8a8d91;">Ad&#xF039B;&#xF1657;</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div data-mcomponent="Image" style="height:420px; width:406px; background:#204;"></div>
+            <div data-mcomponent="Button" role="button" style="height:48px; width:406px;">Open app</div>
+        </div>
+        <div id="mfeed-organic-b" style="height:600px; width:406px;">
+            <div><a href="/tanvir.ahmed"><span>Tanvir Ahmed</span></a></div>
+            <div><span>1 h</span></div>
+            <div data-mcomponent="Image" style="height:420px; width:406px; background:#321;"></div>
+        </div>
+    </div>
+
+    <!-- Reels as a card with a header and a player, without /reel/ links yet. -->
+    <div id="reels-card" role="article" aria-posinset="7" data-tracking-duration-id="p7">
+        <div><span>Reels</span></div>
+        <div><video src=""></video></div>
+    </div>
+
+    <!-- A photo the way the mobile site renders one: a div with a background, and a
+         CDN URL that names the size it was rendered at. The save sheet has to find
+         this, and the app has to be able to ask for the bigger one. -->
+    <div id="media-photo" role="article" aria-posinset="11" data-tracking-duration-id="p11">
+        <div><a href="/photo.author"><span>Photo Author</span></a></div>
+        <div id="media-photo-box" data-mcomponent="MContainer" style="height:240px; width:330px;">
+            <div id="media-photo-image" data-mcomponent="Image"
+                 style="height:240px; width:330px;
+                        background-image: url('https://scontent.xx.fbcdn.net/v/t1/photo_n.jpg?stp=dst-jpg_s600x600&amp;oh=1&amp;oe=2');"></div>
+        </div>
+    </div>
+
+    <!-- A video with two files and a poster: the menu must offer the video first. -->
+    <div id="media-video" role="article" aria-posinset="12" data-tracking-duration-id="p12">
+        <div><a href="/video.author"><span>Video Author</span></a></div>
+        <video id="media-video-player" poster="https://scontent.xx.fbcdn.net/v/t15/poster.jpg"
+               style="height:200px; width:330px;">
+            <source src="https://video.xx.fbcdn.net/v/hd.mp4" type="video/mp4">
+            <source src="https://video.xx.fbcdn.net/v/sd.mp4" type="video/mp4">
+        </video>
+    </div>
+
+    <!-- The 16 December shape: a sponsored card on a reel page. No role="article",
+         no story wrapper, no data-mcomponent on the box — a label, an author, a
+         picture and one button that says "Open app". Every rule that looks for a
+         story walks past it, which is why it stayed on the screen. -->
+    <div id="reel-ad" style="height:300px; width:406px;">
+        <div><a href="/liberate.labs"><span>Liberate Labs</span></a></div>
+        <div><span>Ad</span><i>&#61443;</i></div>
+        <div><div style="height:180px; width:406px; background:#204;"></div></div>
+        <div><div role="button"><span>Open app</span></div></div>
+    </div>
+    <div id="reel-after" style="height:260px; width:406px;">
+        <div><a href="/next.author"><span>Next Author</span></a></div>
+        <div><span>An ordinary post that comes after it.</span></div>
+    </div>
+
+    <!-- The "Open app" bar the mobile site pins to the bottom of the screen. -->
+    <div id="app-promo" style="position: fixed; bottom: 0; left: 0; right: 0;">
+        <a href="intent://app#Intent;package=com.facebook.katana;end"><span>Open app</span></a>
+    </div>
+
+</div>
+</body>
+</html>

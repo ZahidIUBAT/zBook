@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- One silenced page, two silenced pages: the count is the point of the row. -->
+    <plurals name="restore_pages">
+        <item quantity="one">Restore %d hidden page</item>
+        <item quantity="other">Restore %d hidden pages</item>
+    </plurals>
+</resources>

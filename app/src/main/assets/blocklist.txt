@@ -1,0 +1,41 @@
+! zBook network filter
+!
+! Two rule shapes only:
+!   ||host^        block the host and all of its subdomains
+!   ||host/path    block that path and everything under it on that host
+! Lines starting with ! or # are comments. Matching is literal.
+!
+! Deliberately conservative. Facebook's pages, login, video CDN and Messenger
+! all share the facebook.com domain, so a broad rule here breaks the app rather
+! than an ad. Only endpoints that exist solely to measure or to serve advertising
+! are listed, and every rule below was chosen so that the page keeps working
+! when the request is answered with an empty body.
+
+! --- Facebook's own ad pixels and event collection -------------------------
+||www.facebook.com/tr
+||web.facebook.com/tr
+||m.facebook.com/tr
+||touch.facebook.com/tr
+||graph.facebook.com/tr
+||graph.facebook.com/pixel
+||connect.facebook.net/en_US/fbevents.js
+||connect.facebook.net/signals
+||pixel.facebook.com^
+||analytics.facebook.com^
+||an.facebook.com^
+||business.facebook.com/ajax/audience
+
+! --- Ad delivery bookkeeping (not content delivery) -----------------------
+||www.facebook.com/ajax/bz
+||web.facebook.com/ajax/bz
+||m.facebook.com/ajax/bz
+||www.facebook.com/ajax/logging
+||web.facebook.com/ajax/logging
+||www.facebook.com/ads/ad_requests
+||www.facebook.com/adnw_logging
+||www.facebook.com/adnw_settings
+
+! --- Third-party ad frames Facebook embeds --------------------------------
+||www.fbsbx.com/paid_ads_pixel
+||fbsbx.com/paid_ads_pixel
+||www.fbsbx.com/ads
