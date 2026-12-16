@@ -367,10 +367,13 @@ public final class SelfTest {
                   // data-store — the shape that reported "nothing under the finger".
                   var mseEl=document.getElementById('media-video-mse-player');
                   var mse=mseEl?media(mseEl):null;
+                  // No regular expressions here on purpose: a backslash in a Java
+                  // text block is an escape, and one of them cost a build.
                   var mseUrls=((mse&&mse.media)||[]).filter(function(item){
-                    return /mse-(hd|sd)\.mp4/.test(item.u);
+                    return String(item.u).indexOf('mse-hd')!==-1
+                      || String(item.u).indexOf('mse-sd')!==-1;
                   });
-                  var hd=mseUrls.filter(function(item){ return /mse-hd/.test(item.u); });
+                  var hd=mseUrls.filter(function(item){ return String(item.u).indexOf('mse-hd')!==-1; });
                   out.push({title:'A blob video is found through the page markup',
                             pass:mseUrls.length>=2&&hd.length>0,
                             detail:mseEl?(mseUrls.length+' file(s) in the wrapper'
