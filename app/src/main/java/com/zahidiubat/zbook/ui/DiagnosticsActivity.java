@@ -22,6 +22,7 @@ import com.zahidiubat.zbook.BuildConfig;
 import com.zahidiubat.zbook.R;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.diagnostics.SelfTest;
+import com.zahidiubat.zbook.notify.Alerts;
 import com.zahidiubat.zbook.notify.Poll;
 import com.zahidiubat.zbook.web.Net;
 import com.zahidiubat.zbook.web.PageHealth;
@@ -240,7 +241,6 @@ public final class DiagnosticsActivity extends Activity {
         });
     }
 
-    /** "4 min ago", "2 h ago" — enough for a person reading a screenshot. */
     /**
      * Which channels the test just went through, and whether the system blocks them.
      *
@@ -253,6 +253,7 @@ public final class DiagnosticsActivity extends Activity {
                 + " · calls: " + Alerts.state(this, Alerts.CHANNEL_CALLS);
     }
 
+    /** "4 min ago", "2 h ago" — enough for a person reading a screenshot. */
     private static String ago(long when) {
         if (when <= 0) return "never";
         long seconds = (System.currentTimeMillis() - when) / 1000L;
