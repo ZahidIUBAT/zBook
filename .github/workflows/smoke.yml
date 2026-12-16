@@ -68,12 +68,15 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             chmod +x gradlew
-            # The WebView's console is the only place a JavaScript error says what
-            # it was, and the emulator dies with the step. Capture it while it lives.
-            ( ./gradlew --no-daemon connectedDebugAndroidTest 2>&1 | tee smoke.log ; exit ${PIPESTATUS[0]} )
-            rc=$?
-            adb logcat -d -v brief 2>/dev/null | grep -iE "chromium|zbook|webview|console" | tail -n 120 | tee -a smoke.log || true
-            exit $rc
+            # The step itself never fails: "Assert the tests really ran" reads the
+            # JUnit XML and is the gate. The emulator step can fail before the tests
+            # start — a boot that never finishes, a process that exits with a shell
+            # error — and none of that says anything about the app.
+            ./gradlew --no-daemon connectedDebugAndroidTest 2>&1 | tee smoke.log || true
+            # The WebView's console is the only place a JavaScript error says what it
+            # was, and the emulator dies with the step. Capture it while it lives.
+            adb logcat -d -v brief 2>/dev/null | grep -iE "chromium|zbook|webview|console" \
+              | tail -n 120 | tee -a smoke.log || true
 
       # A green emulator step is not proof that the tests ran. The JUnit XML is
       # the proof: the expected number of tests, zero failures, zero errors.
