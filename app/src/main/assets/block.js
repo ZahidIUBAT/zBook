@@ -100,6 +100,36 @@
   }
 
   /**
+   * The flag as it is *now*, not as it was when this document started.
+   *
+   * <p>The injected source begins `window.zbook.flags = …` and the app injects it
+   * again every time the page becomes visible, so a switch the user flips in Settings
+   * arrives in a new value while the running script still holds the old one. Reading
+   * through `window.zbook` on every use costs one property and removes a whole class
+   * of "I turned it on and nothing happened".
+   */
+  function live(key) {
+    var z = window.zbook;
+    var flags = z && z.flags;
+    if (flags && typeof flags[key] === 'boolean') return flags[key];
+    return !!F[key];
+  }
+
+  /** AMOLED blackout, read live for the same reason. */
+  function amoledOn() {
+    var z = window.zbook;
+    if (z && typeof z.amoled === 'boolean') return z.amoled === true;
+    return Z.amoled === true;
+  }
+
+  /** The silenced profiles, read live for the same reason. */
+  function profilesNow() {
+    var z = window.zbook;
+    if (z && Array.isArray(z.profiles)) return z.profiles;
+    return PROFILES;
+  }
+
+  /**
    * How tall a story may be, as a fraction of the screen.
    *
    * <p>The live story is 94% of the phone's height, so 1.0 is too tight. Height
@@ -1620,6 +1650,32 @@
     if (pressHandled) return;
     pressHandled = true;
     reportMedia(el);
+  }
+
+  /**
+   * Ends a pending press: the finger moved, lifted, or a second one landed.
+   *
+   * <p>This function did not exist. It was *called* in five places and referenced as a
+   * listener handler in two more — including `document.addEventListener('mouseup',
+   * cancelPress, …)`, which is a top-level statement. Reading an undefined name throws,
+   * so the script died there, at load: everything above it ran (the styles, the flags,
+   * the statistics), and everything below it never did — `start()`, the mutation
+   * observer, the safety intervals, the whole engine. The one sweep an early
+   * re-injection performed hid the boxes that were already on screen and nothing that
+   * arrived afterwards, which is "I have seen at least 5-7 ads" in one sentence.
+   *
+   * <p>Nothing could see it: the file parses, the fixture passes (the harness injects
+   * twice, and the second injection only has to call the sweep that already exists),
+   * and the Diagnostics report says `installed: true`. `tools/block-smoke.js` now
+   * executes the script against a stub DOM, which is what caught it.
+   */
+  function cancelPress() {
+    if (pressTimer) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+    pressOrigin = null;
+    pressHandled = false;
   }
 
   function pendingPress(el) {

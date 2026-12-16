@@ -36,6 +36,11 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - name: Check the blocker script
+        run: |
+          node --check app/src/main/assets/block.js
+          node tools/block-smoke.js
+
       - name: Install Android SDK platform 36
         run: |
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
