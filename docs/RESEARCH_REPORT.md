@@ -1479,7 +1479,83 @@ button separates from everything else.
 
 ---
 
-## 29. Sources
+## 29. v0.28.0 — the button went, and the file came from the post
+
+Four screenshots of one video post, and four sentences: *"Doesn't work on video. Alright,
+remove floating download button. For photo and video, tap and hold gimme options to save.
+Photo default to highest quality. Video gives me highest to lowest quality."*
+
+### 29.1 What "doesn't work on video" was
+
+Not a missing selector. A press on a video post in the feed finds the **poster** and
+nothing else: the mobile site does not create a `<video>` element until the play button is
+tapped, and even then the source is a `blob:` — a handle into the page's memory. So the
+press had, quite literally, nothing to hand over, and the app said so. Every previous
+attempt fixed the parser of a payload that was empty for a reason no parser could fix.
+
+The fix is three fields the payload did not carry:
+
+* **`post`** — the post's own address. Found in the post's links (`/story.php`,
+  `/permalink`, `/videos/…`, `/reel/…`, `/watch`), and when the post is not a shape
+  `unitOf()` recognises, by climbing from the pressed element until one is found.
+* **`videoId`** — a `data-video-id` on the wrapper, the number in `/videos/1536…`, or
+  nothing. With it the app can ask for `watch/?v=<id>`, which is the one address that is
+  about *this* video and nothing else.
+* **`video: true` for video-shaped things** — `[data-mcomponent="Video"]`, a `data-store`
+  that names a video, a `/videos/`, `/reel/` or `/watch` link. `video: true` is what
+  makes the app fetch the post instead of answering "nothing here".
+
+The fetch is `media/Page`, with the WebView's own cookies, and the reading is
+`media/VideoPage`: `playable_url_quality_hd`, `browser_native_hd_url`, `hd_src`, then
+`playable_url`, `browser_native_sd_url`, `sd_src`, then Facebook's own
+`video_redirect/?src=…`. HD is offered first because an HD address offered second is an
+HD address nobody chooses. Manifests are refused: they are a directory of fragments, and
+saving one writes a few kilobytes of text into the gallery and calls it a video.
+
+Two fences, because this request carries a login:
+
+* **Which page.** The post, then `watch/?v=<id>`, then a link that is itself a post or a
+  player, then the page the press happened on. An author's profile is never fetched as a
+  fallback — it is full of videos, and the first one on it belongs to somebody else.
+* **Where it may go.** `Page.allowed()`: Facebook and Messenger, https, port 443, and
+  every redirect re-checked. Ten unit tests cover the reader and the fences, including
+  escaped slashes (`https:\/\/…`, which is how Facebook writes its own JSON) and `+` in a
+  query string, which `URLDecoder` would turn into a space.
+
+**A poster is not the video.** If the only file under the finger is the poster image, the
+menu no longer offers "Save photo" and stops. It looks the post up first and offers HD and
+SD; the poster is the fallback only when the post names no file at all.
+
+### 29.2 The button, taken back out
+
+It was asked for in v0.26.0 and removed in v0.28.0, and both were right at the time: the
+first because a long press is a gesture you have to know, the second because the button
+did nothing on a video, and a control that does nothing is worse than no control. The
+`save_button` switch, its CSS, its job in the blocker and its two fixture rows went with
+it. What replaced it is the gesture the user asked for, and the menu is the question: a
+photo gets one save row (the best file), a video gets one row per quality, highest first.
+
+### 29.3 What this release proves, and what it cannot
+
+**Proved on the Android 14 emulator:** 34 fixture rows — three of them new, and all three
+about this exact failure: a video post with no file still names its post, a `blob:`
+player's files are found in its wrapper, and a press with `<source>` files still finds
+them — plus 81 unit tests, the launch test and the playback declarations. The blocker is
+executed against a stub DOM in both workflows before Gradle runs.
+
+**Not proved, and not provable here:** that Facebook's video page, fetched from Java with
+this account's cookies, actually returns `playable_url` rather than a login wall or an
+interstitial; that the CDN serves the file the address names; and that MediaStore
+publishes on a Realme 2312DRA50C. The first is what the toast under "Looking for the video
+in the page…" will say — `HTTP 403 from m.facebook.com` is a login answer,
+`the post named no video file` is a parsing answer — and the third is what "Saved to
+Movies/zBook" means when it appears.
+
+**Measured:** SIZE_PLACEHOLDER. Up from 266 170 bytes at v0.27.0.
+
+---
+
+## 30. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

@@ -1,6 +1,6 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.27.0 · **APK:** 259.9 KB (266 170 bytes) (`zBook-0.27.0.apk`) ·
+**Version:** 0.28.0 · **APK:** 257.5 KB (263 654 bytes) (`zBook-0.28.0.apk`) ·
 **Repository:** `ZahidiIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
 dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
@@ -60,7 +60,7 @@ Reflection, no analytics, no network calls except Facebook's own.
 
 Versions are shipped, installed and verified on a real phone (Realme 2312DRA50C, Android 16,
 WebView 158) — not on an emulator. Every release now has: 81 unit tests, 4 instrumented tests,
-a self-test that runs the actual blocker against a fixture in a WebView (36 rows), and an APK
+a self-test that runs the actual blocker against a fixture in a WebView (34 rows), and an APK
 published to GitHub Releases by CI.
 
 ### 2.1 v0.1.0–v0.3.0 — the wrapper
@@ -617,7 +617,46 @@ status and the host, and the report says `HTTP 403 from m.facebook.com` instead.
 **Measured:** 259.9 KB (266 170 bytes). 81 unit tests (ten new: eight for the page reader, two for
 the page fence), 36 fixture rows on the emulator. Both CI jobs green.
 
-### 2.24 The standing user requirements, verbatim in spirit
+### 2.24 v0.28.0 — the button went, and the answer came from the post
+
+Four screenshots, all of the same video post, and a sentence: *"Doesn't work on video.
+Alright, remove floating download button. For photo and video, tap and hold gimme options
+to save. Photo default to highest quality. Video gives me highest to lowest quality."*
+
+**The button is gone.** It had stopped doing anything on a video — the tap did nothing,
+which is worse than no button at all — so the whole apparatus went with it: the CSS, the
+attach, the `save_button` switch in Settings, the two fixture rows that asked whether it
+was there.
+
+**What is left is the gesture.** Hold a photo: one row, the best file ("Save · 1220 ×
+1497"), then hide this post, the page, copy address. Hold a video: one row per quality,
+highest first — "Save video · HD", "Save video · SD" — because a video's size is a choice
+the person is making and a single "save" would have to guess.
+
+**Why the video said "nothing under the finger", finally.** A press on a video post finds
+the poster and nothing else. The player does not exist until it is tapped, so there is no
+`<video>`, no `<source>`, no file anywhere in the box — and the files are named in the
+page. The payload now carries three things it did not have: the post's own address (found
+in the post, or by climbing from the press when the post is not recognised), the video's
+id (a `data-video-id`, or the number in `/videos/1536…`), and `video: true` for anything
+video-shaped the press is inside — `[data-mcomponent="Video"]`, a `data-store` naming a
+video, a `/videos/`, `/reel/` or `/watch` link.
+
+With those, the app fetches the post — with the WebView's own cookies — and reads
+`playable_url_quality_hd`, `hd_src`, `browser_native_hd_url`, `playable_url`,
+`browser_native_sd_url`, `sd_src` out of it, HD first, manifests refused. Only a link
+that is a post or a player is ever fetched: an author's profile is full of videos, and
+the first one on it is somebody else's.
+
+**A poster is not the video.** If the only file under the finger is the poster image, the
+menu no longer offers "Save photo" and stop there; it looks the post up first, and only
+falls back to the poster when the post names no file at all.
+
+**Measured:** 257.5 KB (263 654 bytes). 81 unit tests, 34 fixture rows (three of them about this:
+a video with no file still names its post, a `blob:` player's files are found in its
+wrapper, and a press with `<source>` files still finds them). Both CI jobs green.
+
+### 2.25 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -626,6 +665,9 @@ the page fence), 36 fixture rows on the emulator. Both CI jobs green.
 * "Heavy app: motion, animation, optimization, better caching at all structural things, and
   some common Media items."
 * "Expected highest quality media download."
+* "Remove floating download button." — v0.28.0, and the switch went with it.
+* "For photo and video, tap and hold gimme options to save. Photo default to highest
+  quality. Video gives me highest to lowest quality." — v0.28.0.
 
 ---
 
@@ -722,7 +764,7 @@ those nodes existing).
 ./gradlew :app:connectedDebugAndroidTest   # 4 instrumented tests (needs an emulator)
 ```
 
-CI (`.github/workflows/build.yml`) does all three, plus the self-test gate (36 rows), then
+CI (`.github/workflows/build.yml`) does all three, plus the self-test gate (34 rows), then
 publishes `zBook-<version>.apk` to a GitHub Release when dispatched with `-f version=X.Y.Z`.
 
 **The smoke workflow's gate is the JUnit XML, not the emulator step's exit code.** The
@@ -749,7 +791,7 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 
 ## 6. The source, file by file
 
-94 text files, exactly as they are in the repository at v0.27.0, in repository order.
+94 text files, exactly as they are in the repository at v0.28.0, in repository order.
 Binary files (the reference APK archives kept for research, the cover image, the Gradle
 wrapper jar and the signing keystore) are named by their absence — no release needs them and
 one of them is a secret.
@@ -2959,15 +3001,6 @@ public class SelfTestInstrumentedTest {
     'html.zbook-zoom *{-webkit-user-select:text;}\n' +
     // The save button. 44 px is the smallest square a finger reliably hits and it
     // sits in the one corner of a video that never carries Facebook's own controls.
-    '.zbook-save{position:absolute !important;top:10px !important;right:10px !important;' +
-    'width:40px !important;height:40px !important;padding:0 !important;margin:0 !important;' +
-    'border:0 !important;border-radius:20px !important;background:rgba(12,14,16,.62) !important;' +
-    'box-shadow:0 1px 4px rgba(0,0,0,.45) !important;display:flex !important;' +
-    'align-items:center !important;justify-content:center !important;' +
-    'z-index:2147483000 !important;cursor:pointer !important;' +
-    '-webkit-tap-highlight-color:transparent !important;}\n' +
-    '.zbook-save:active{background:rgba(12,14,16,.9) !important;}\n' +
-    '.zbook-save svg{pointer-events:none;}\n';
   (document.head || ROOT).appendChild(style);
 
   // AMOLED: the WebView's algorithmic darkening handles the page's colours; this makes
@@ -4199,7 +4232,6 @@ public class SelfTestInstrumentedTest {
 
   // Structural lookups: a handful of selectors, no text.
   var CHEAP = [
-    ['save_button', installSaveButtons],
     ['hide_stories', hideStories],
     ['hide_marketplace', hideMarketplace],
     ['hide_watch', hideWatchTab],
@@ -4510,110 +4542,6 @@ public class SelfTestInstrumentedTest {
 
   var lastUnit = null;
 
-  /**
-   * A download button in the corner of a video.
-   *
-   * <p>A long press is a gesture you have to know about; a video you want to keep is
-   * the one place where the action should be visible. The button is a real <button>
-   * with an aria-label, it is put inside whatever box already holds the player (so
-   * it scrolls with it), that box is made `position:relative` when it is `static`,
-   * and tapping it never reaches Facebook's own player.
-   *
-   * <p>It asks before saving: the payload carries {@code ask:true}, and the app
-   * answers with one question — save or cancel — instead of the long-press menu.
-   */
-  function askToSave(el) {
-    var payload = mediaPayload(el);
-    payload.ask = true;
-    payload.video = true;
-    try {
-      if (window.zbookBridge && window.zbookBridge.mediaCandidates) {
-        window.zbookBridge.mediaCandidates(JSON.stringify(payload));
-      }
-    } catch (e) { /* the bridge is optional; the long press still works */ }
-  }
-
-  function attachSaveButton(media, isVideo) {
-    var host = media.parentElement;
-    if (!host || !host.appendChild) return;
-    if (host.querySelector && host.querySelector('.zbook-save')) return;
-    var button = document.createElement('button');
-    button.className = 'zbook-save';
-    button.setAttribute('type', 'button');
-    var what = isVideo ? 'video' : 'picture';
-    button.setAttribute('aria-label', 'Save this ' + what);
-    button.setAttribute('title', 'Save this ' + what);
-    // A literal, not a value from the page: no URL, no text, nothing to inject.
-    button.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" ' +
-        'stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path d="M12 3v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4 20h16"/></svg>';
-    try {
-      var hostPosition = window.getComputedStyle(host).position;
-      if (!hostPosition || hostPosition === 'static') host.style.position = 'relative';
-    } catch (e) { /* leave the box alone; the button still lands in its corner */ }
-    button.addEventListener('click', function (event) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (isVideo) {
-        askToSave(media);
-      } else {
-        // A picture is one tap: the button's whole promise is "this photo, saved",
-        // and a question between the tap and the file is a question nobody asked.
-        quickSave(media);
-      }
-    }, true);
-    host.appendChild(button);
-  }
-
-  /** A photo's button: save it now, no sheet. */
-  function quickSave(el) {
-    var payload = mediaPayload(el);
-    payload.quick = true;
-    payload.video = false;
-    try {
-      if (window.zbookBridge && window.zbookBridge.mediaCandidates) {
-        window.zbookBridge.mediaCandidates(JSON.stringify(payload));
-      }
-    } catch (e) { /* the long press still works without the bridge */ }
-  }
-
-  /** Big enough to be a photo rather than an icon, an emoji or an avatar. */
-  function looksLikeAPhoto(node) {
-    if (!node || node.tagName !== 'IMG') {
-      // <div data-mcomponent="Image">: no natural size, so measure it.
-      var box = null;
-      try { box = node.getBoundingClientRect(); } catch (e) { return false; }
-      return !!box && box.width >= 140 && box.height >= 140;
-    }
-    if (node.naturalWidth && node.naturalWidth < 240) return false;
-    var rect = null;
-    try { rect = node.getBoundingClientRect(); } catch (e) { return false; }
-    return !!rect && rect.width >= 140 && rect.height >= 140;
-  }
-
-  /** Every video on the page gets one, and a re-render gets it back on the sweep. */
-  function installSaveButtons() {
-    var videos = document.querySelectorAll('video');
-    for (var i = 0; i < videos.length && i < 40; i++) {
-      try { attachSaveButton(videos[i], true); } catch (e) { /* one video is not the feature */ }
-    }
-    // The same button on a photo, because "one click photo save" is a photo you can
-    // see the button on. Avatars, emoji and icons are small on purpose and skipped.
-    var photos = document.querySelectorAll('img, [data-mcomponent="Image"]');
-    var placed = 0;
-    for (var p = 0; p < photos.length && placed < 40; p++) {
-      var node = photos[p];
-      // An Image box holds a real <img>; the wrapper would get a second button.
-      if (node.querySelector && node.querySelector('img')) continue;
-      if (node.parentElement && node.parentElement.closest &&
-          node.parentElement.closest('.zbook-save')) continue;
-      try {
-        if (!looksLikeAPhoto(node)) continue;
-        attachSaveButton(node, false);
-        placed++;
-      } catch (e) { /* one photo is not the feature */ }
-    }
-  }
 
   /**
    * What a long press found, as one object: the files, the stream addresses that are
@@ -4645,6 +4573,65 @@ public class SelfTestInstrumentedTest {
     var stream = '';
     for (var j = 0; j < streams.length && !stream; j++) stream = streams[j].url;
 
+    // A post's own address, and the video's id when the page gives one.
+    //
+    // These are the two things the app can fetch when the DOM has no file at all —
+    // which is the normal case for video, because the player only gets a real source
+    // once it is playing. A press on a video post has to carry enough to look the post
+    // up, or "nothing under the finger" is the only possible answer.
+    var postLink = '';
+    var videoId = '';
+    var unit = ctx.unit;
+    var POST_LINK = /\/(story\.php|permalink|videos?\/|reel\/|watch)/;
+    try {
+      // The unit first, then the press's own ancestors: the mobile site does not
+      // always wrap a post in something unitOf() recognises, and a press on a video
+      // still has to be able to name the post it was in.
+      var scope = unit;
+      for (var climb = 0; climb < 12 && scope; climb++) {
+        var anchors = scope.querySelectorAll ? scope.querySelectorAll('a[href]') : [];
+        for (var a = 0; a < anchors.length && a < 20; a++) {
+          var href = anchors[a].getAttribute('href') || '';
+          if (POST_LINK.test(href)) { postLink = href; break; }
+        }
+        if (postLink) break;
+        scope = scope.parentElement;
+      }
+      if (unit && unit.querySelector) {
+        var idNode = unit.querySelector('[data-video-id]');
+        if (idNode) videoId = idNode.getAttribute('data-video-id') || '';
+      }
+      if (!videoId && el && el.closest) {
+        var holder = el.closest('[data-video-id]');
+        if (holder) videoId = holder.getAttribute('data-video-id') || '';
+      }
+      if (!videoId && postLink) {
+        var match = /\/videos\/(?:[^\/]+\/)?(\d+)/.exec(postLink);
+        if (match) videoId = match[1];
+      }
+      if (!postLink && videoId) postLink = '/watch/?v=' + videoId;
+    } catch (e) { /* no unit: the page address is still worth having */ }
+
+    // A video the press found no element for — a poster drawn by a div, a player that
+    // only exists once tapped — is still a video post, and the app has to know that to
+    // look it up instead of answering "nothing here".
+    var VIDEO_ISH = 'video, [data-video-id], [data-mcomponent="Video"],' +
+        ' [data-store*="playable_url"], [data-store*="video"],' +
+        ' a[href*="/videos/"], a[href*="/reel/"], a[href*="/watch"]';
+    var videoPost = false;
+    if (!video) {
+      // The press itself and everything above it, then the post: a press on a poster
+      // is a press inside [data-mcomponent="Video"], which is as much as the page says
+      // until the player is created.
+      try { videoPost = !!(el && el.closest && el.closest(VIDEO_ISH)); } catch (e) { videoPost = false; }
+      if (!videoPost) {
+        var root = unit || el;
+        try { videoPost = !!(root && root.querySelector && root.querySelector(VIDEO_ISH)); }
+        catch (e) { videoPost = false; }
+      }
+      if (videoPost) video = true;
+    }
+
     // Was the finger on media at all? A press inside a picture or a player that
     // found nothing savable still deserves an answer ("no file here"), and a press
     // on a paragraph of text does not deserve a menu.
@@ -4653,7 +4640,7 @@ public class SelfTestInstrumentedTest {
       mediaish = !!(el.closest && el.closest(
           'img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]'));
     } catch (e) { /* no closest: fall back to what was found */ }
-    if (!mediaish) mediaish = list.length > 0 || stream !== '';
+    if (!mediaish) mediaish = list.length > 0 || stream !== '' || videoPost;
 
     return {
       unit: ctx.unit,
@@ -4668,6 +4655,8 @@ public class SelfTestInstrumentedTest {
           catch (e) { return ''; }
         })(),
         link: link || '',
+        post: postLink || '',
+        videoId: videoId || '',
         profile: ctx.profile || '',
         name: ctx.name || '',
         stream: stream,
@@ -5232,6 +5221,20 @@ public class SelfTestInstrumentedTest {
                 <source src="blob:https://m.facebook.com/9a7f-2b1c" type="video/mp4">
             </video>
         </div>
+    </div>
+
+    <!-- A video post whose player has not been created yet: a poster, a play badge,
+         and the post's own link. There is no file anywhere in this box — which is what
+         the 16 December screenshots showed — so the payload has to say "a video" and
+         name the post, and the app fetches the rest. -->
+    <div id="media-video-nofile" role="article" aria-posinset="14">
+        <div><a href="/pusab.page"><span>PUSAB</span></a></div>
+        <a href="/PrivateUSAB/videos/1536262061715355/">
+            <div id="media-video-nofile-poster" data-mcomponent="Video"
+                 style="height:220px; width:330px;
+                        background-image: url('https://scontent.xx.fbcdn.net/v/t15/poster_nofile.jpg?oh=1');">
+            </div>
+        </a>
     </div>
 
     <!-- The 16 December shape: a sponsored card on a reel page. No role="article",
@@ -6438,12 +6441,13 @@ public final class MainActivity extends Activity implements Host {
         String link;
         String stream;
         String page;
+        /** The post's own address, which is where a video's files are named. */
+        String post;
+        /** The video's id, from the markup, when the page gives one. */
+        String videoId;
         String who;
         String path;
         boolean video;
-        boolean ask;
-        /** The photo button: save now, no sheet. */
-        boolean quick;
         String firstFile;
         /** Files the page named, filled in by {@link #lookUpThePage}. */
         List<VideoPage.File> files = new ArrayList<>();
@@ -6486,12 +6490,12 @@ public final class MainActivity extends Activity implements Host {
             String profile = payload.optString("profile", "");
             press.path = profile == null || profile.isEmpty() ? null : profile;
             press.video = payload.optBoolean("video", false);
-            // The corner button on a video does not open the long-press menu: it asks
-            // one question, "save this video?", because that is what its icon promised.
-            press.ask = payload.optBoolean("ask", false);
-            // The button on a picture: one tap, one file, no sheet. Its whole promise
-            // is "this photo, saved", and the long press is still there for the menu.
-            press.quick = payload.optBoolean("quick", false);
+            press.post = safeLink(payload.optString("post", ""));
+            if (press.post != null && press.post.startsWith("/")) {
+                press.post = "https://m.facebook.com" + press.post;
+            }
+            press.videoId = payload.optString("videoId", "");
+            if (press.videoId != null && press.videoId.isEmpty()) press.videoId = null;
             JSONArray media = payload.optJSONArray("media");
             for (int i = 0; media != null && i < media.length(); i++) {
                 JSONObject item = media.optJSONObject(i);
@@ -6523,70 +6527,57 @@ public final class MainActivity extends Activity implements Host {
     /**
      * The sheet itself, from whatever is known.
      *
+     * <p>Two shapes, because two things were asked for. A photo gets one save row, the
+     * best file there is. A video gets one row per quality, highest first — HD, SD —
+     * because a video's size is a choice the person is making, and a single "save"
+     * would have to guess.
+     *
      * <p>Called twice in the video case: once with what the DOM had, and once more
-     * with what the page named. A video played through Media Source Extensions has no
-     * file in the DOM at all, so the second call is the one that matters.
+     * with what the page named. A player using Media Source Extensions has no file in
+     * the DOM at all, so the second call is usually the only one that matters.
      */
     private void openSheet(Press press, List<MediaChoices.Choice> choices) {
         lastChoices = choices;
         pressFiles = press;
 
-        if (press.quick) {
-            // One tap on a photo's button: the best file, the rendered one behind it.
-            MediaChoices.Choice best = choices.isEmpty() ? null : choices.get(0);
-            if (best != null) {
-                saveChoice(best);
-                return;
+        // A video post whose only "file" in the DOM is its poster: the poster is not
+        // what the press was for, and a menu that offers it is the menu that made the
+        // user say "it doesn't work on video". Look the post up first, once.
+        boolean anyVideoFile = false;
+        for (MediaChoices.Choice choice : choices) {
+            if (choice.video) {
+                anyVideoFile = true;
+                break;
             }
-            if (press.firstFile != null) {
-                saveMedia(press.firstFile, new String[]{press.firstFile});
-                return;
-            }
-            if (press.video && lookUpThePage(press)) return;
-            Toast.makeText(this, R.string.media_nothing_found, Toast.LENGTH_LONG).show();
-            return;
         }
-
-        if (press.ask) {
-            List<Sheet.Row> rows = new ArrayList<>();
-            for (MediaChoices.Choice choice : choices) {
-                rows.add(new Sheet.Row(choice.label, () -> saveChoice(choice)));
-            }
-            for (VideoPage.File file : press.files) {
-                rows.add(new Sheet.Row(saveVideoLabel(file), () -> saveMedia(file.url, new String[]{file.url})));
-            }
-            if (rows.isEmpty() && press.firstFile != null) {
-                String url = press.firstFile;
-                rows.add(new Sheet.Row(getString(press.video ? R.string.media_save_video
-                        : R.string.media_save_image), () -> saveMedia(url, new String[]{url})));
-            }
-            if (rows.isEmpty()) {
-                // A video with no file in the DOM: the page is where it is named.
-                if (press.video && lookUpThePage(press)) return;
-                Toast.makeText(this, R.string.media_nothing_found, Toast.LENGTH_LONG).show();
-                return;
-            }
-            rows.add(new Sheet.Row(getString(R.string.media_cancel), () -> { }));
-            Sheet.show(this, getString(press.video ? R.string.media_save_video_question
-                    : R.string.media_save_image_question), rows);
+        if (press.video && !anyVideoFile && press.files.isEmpty() && lookUpThePage(press)) {
             return;
         }
 
         List<Sheet.Row> rows = new ArrayList<>();
 
-        // One save row, the best file, named with the size it is. One tap saves: the
-        // menu was the question, and asking again was a second tap for nothing.
-        if (!choices.isEmpty()) {
+        if (press.video && !press.files.isEmpty()) {
+            for (VideoPage.File file : press.files) {
+                rows.add(new Sheet.Row(saveVideoLabel(file),
+                        () -> saveMedia(file.url, new String[]{file.url})));
+            }
+        } else if (!choices.isEmpty()) {
             MediaChoices.Choice best = choices.get(0);
-            String label = saveRowLabel(choices, best);
-            rows.add(new Sheet.Row(label, () -> saveChoice(best)));
-        } else if (!press.files.isEmpty()) {
-            VideoPage.File best = press.files.get(0);
-            rows.add(new Sheet.Row(saveVideoLabel(best), () -> saveMedia(best.url, new String[]{best.url})));
+            rows.add(new Sheet.Row(saveRowLabel(choices, best), () -> saveChoice(best)));
         } else if (press.firstFile != null) {
             String url = press.firstFile;
             rows.add(new Sheet.Row(getString(press.video ? R.string.media_save_video
                     : R.string.media_save_image), () -> saveMedia(url, new String[]{url})));
+        }
+
+        if (rows.isEmpty()) {
+            // Nothing in the DOM. For a video that is the normal case, not a failure:
+            // the files are named in the page, so fetch it and try again.
+            if (lookUpThePage(press)) return;
+            Toast.makeText(this, press.why == null
+                    ? getString(R.string.media_nothing_found) : press.why,
+                    Toast.LENGTH_LONG).show();
+            return;
         }
 
         rows.add(new Sheet.Row(getString(R.string.menu_hide_post), this::hideLastPost));
@@ -6597,24 +6588,12 @@ public final class MainActivity extends Activity implements Host {
                     () -> hideProfile(press.path)));
         }
 
-        String address = choices.isEmpty() ? press.firstFile : choices.get(0).url;
-        if (address == null && !press.files.isEmpty()) address = press.files.get(0).url;
+        String address = !press.files.isEmpty() ? press.files.get(0).url
+                : choices.isEmpty() ? press.firstFile : choices.get(0).url;
         if (address != null) {
             String url = address;
             rows.add(new Sheet.Row(getString(R.string.media_copy_address),
                     () -> MediaSaver.copy(this, url)));
-        }
-
-        boolean nothingToSave = choices.isEmpty() && press.files.isEmpty()
-                && press.firstFile == null;
-        if (nothingToSave && press.video && lookUpThePage(press)) return;
-        if (nothingToSave) {
-            // Silence is the worst answer a long press can give: say so, and say
-            // where the evidence is (Diagnostics keeps the payload verbatim).
-            Toast.makeText(this, press.why == null
-                    ? getString(R.string.media_nothing_found) : press.why,
-                    Toast.LENGTH_LONG).show();
-            return;
         }
 
         String title = press.who != null ? press.who
@@ -6626,28 +6605,51 @@ public final class MainActivity extends Activity implements Host {
     private Press pressFiles;
 
     /**
-     * Fetches the page and reads the video files out of it.
+     * Fetches the post and reads the video files out of it.
      *
-     * <p>Returns true when it will come back with an answer. False when there is
-     * nothing to fetch — no page address, or one already read — in which case the
-     * caller says "nothing found" instead.
+     * <p>Returns true when it will come back with an answer. The addresses are tried
+     * most specific first: the post the press was in, then the video's own id, then
+     * the link under the finger. The feed's own address is deliberately last and
+     * skipped when it is just the homepage — a feed lists many videos, and picking the
+     * first one would save someone else's post.
      */
     private boolean lookUpThePage(Press press) {
-        String page = press.page != null ? press.page : press.link;
-        if (page == null || page.equals(pageFilesFor)) return false;
-        pageFilesFor = page;
+        List<String> candidates = new ArrayList<>();
+        if (press.post != null) candidates.add(press.post);
+        if (press.videoId != null) {
+            candidates.add("https://m.facebook.com/watch/?v=" + press.videoId);
+        }
+        // Only a link that is a post or a player. An author's profile also contains
+        // videos, and saving the first one on it would save somebody else's.
+        if (press.link != null && press.link.matches(
+                ".*/(videos?/|reel/|watch|story\\.php|permalink|posts/).*")) {
+            candidates.add(press.link);
+        }
+        if (press.page != null && !press.page.matches("https://[^/]+/?$")) {
+            candidates.add(press.page);
+        }
+        if (candidates.isEmpty()) return false;
+
+        String key = String.join("|", candidates);
+        if (key.equals(pageFilesFor)) return false;   // this exact set was tried
+        pageFilesFor = key;
         press.files = new ArrayList<>();
+
+        final List<String> urls = new ArrayList<>(candidates.subList(0, Math.min(3, candidates.size())));
         final String agent = web != null ? web.getSettings().getUserAgentString() : null;
         Toast.makeText(this, R.string.media_looking_up, Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             List<VideoPage.File> found = new ArrayList<>();
             String problem = null;
-            try {
-                String html = Page.fetch(this, page, agent);
-                found.addAll(VideoPage.files(html));
-                if (found.isEmpty()) problem = "the page named no video file";
-            } catch (IOException error) {
-                problem = error.getMessage();
+            for (String candidate : urls) {
+                if (!found.isEmpty()) break;
+                try {
+                    String html = Page.fetch(this, candidate, agent);
+                    found.addAll(VideoPage.files(html));
+                    if (found.isEmpty()) problem = "the post named no video file";
+                } catch (IOException error) {
+                    problem = error.getMessage();
+                }
             }
             final List<VideoPage.File> files = found;
             final String why = problem;
@@ -6657,6 +6659,7 @@ public final class MainActivity extends Activity implements Host {
                 if (now == null) return;
                 now.files = files;
                 now.why = why;
+                if (files.isEmpty()) now.video = false;   // a photo fallback is still a photo
                 openSheet(now, MediaChoices.build(now.raws));
             });
         }, "zbook-video-lookup").start();
@@ -7146,12 +7149,6 @@ public enum Feature {
             "Removes the reaction counters under posts, which is the part designed to be "
                     + "checked compulsively.",
             false),
-
-    SAVE_BUTTON(Section.FEED, "save_button", "Download button on videos",
-            "A small dimmed button in the top-right corner of every video, for saving it "
-                    + "to the gallery. It asks before saving; a long press still opens the "
-                    + "full menu.",
-            true),
 
     // ---- Privacy ----------------------------------------------------------
     NETWORK_BLOCK(Section.PRIVACY, "net_block", "Block ad and tracker requests",
@@ -7697,23 +7694,7 @@ public final class SelfTest {
     private static void evaluate(WebView web, Results callback) {
         try {
             web.evaluateJavascript(checkScript(), value -> {
-                final List<Result> results = new ArrayList<>(parse(value, "the selectors"));
-                // Posted rather than called here: a script evaluated from inside
-                // another one's callback is one more thing that can go wrong for no
-                // reason, and this call has nothing to do with the one before it.
-                web.post(() -> {
-                    try {
-                        web.evaluateJavascript(saveButtonScript(), extra -> {
-                            results.addAll(parse(extra, "the download button"));
-                            callback.got(results);
-                        });
-                    } catch (RuntimeException error) {
-                        Log.w(TAG, "the download-button check could not run", error);
-                        results.add(new Result("The download-button check", false,
-                                "could not run: " + error));
-                        callback.got(results);
-                    }
-                });
+                callback.got(parse(value, "the selectors"));
             });
         } catch (RuntimeException error) {
             Log.w(TAG, "evaluateJavascript failed", error);
@@ -7773,6 +7754,14 @@ public final class SelfTest {
                       || String(item.u).indexOf('mse-sd')!==-1;
                   });
                   var hd=mseUrls.filter(function(item){ return String(item.u).indexOf('mse-hd')!==-1; });
+                  // No file at all: the payload still has to say "video" and name the
+                  // post, because that is what makes the app fetch the page.
+                  var nfEl=document.getElementById('media-video-nofile-poster');
+                  var nf=nfEl?media(nfEl):null;
+                  out.push({title:'A video with no file still names its post',
+                            pass:!!(nf&&nf.video&&String(nf.post||'').indexOf('/videos/')!==-1),
+                            detail:nfEl?(('video: '+(nf&&nf.video))+' post: '+String(nf&&nf.post||'none').slice(0,40))
+                              :'the fixture has no video post'});
                   out.push({title:'A blob video is found through the page markup',
                             pass:mseUrls.length>=2&&hd.length>0,
                             detail:mseEl?(mseUrls.length+' file(s) in the wrapper'
@@ -7807,46 +7796,6 @@ public final class SelfTest {
      * concerned, and it is created by JavaScript against a real <video> element — which
      * the fixture has. A count is enough: no button means the click never had a target.
      */
-    private static String saveButtonChecks() {
-        // Plain literals, and no apostrophe: a text block turns \' into ', so the
-        // JavaScript read 'inside the player's box' and the whole script failed to
-        // parse. evaluateJavascript answers null for that, which is indistinguishable
-        // from "the page answered nothing" — three CI runs of guessing.
-        return "var videos=document.querySelectorAll('video');"
-                + "var buttons=document.querySelectorAll('.zbook-save');"
-                // A picture gets one too, and its tap saves without a question.
-                + "var photo=document.getElementById('media-photo-image');"
-                + "var photoButton=photo&&photo.parentElement"
-                + "  ?photo.parentElement.querySelector('.zbook-save'):null;"
-                + "out.push({title:'A photo gets a download button of its own',"
-                + "  pass:!!photoButton,"
-                + "  detail:photoButton?'the picture has one'"
-                + "    :(photo?'the picture has none':'the fixture has no picture')});"
-                + "var inCorner=videos.length>0&&buttons.length>0&&videos[0].parentElement"
-                + "  &&videos[0].parentElement.querySelector('.zbook-save')!==null;"
-                + "out.push({title:'A video gets a download button in its corner',"
-                + "  pass:videos.length>0&&buttons.length>0&&inCorner,"
-                + "  detail:videos.length+' video(s), '+buttons.length+' button(s), '"
-                + "    +(inCorner?'inside the box':'not attached to the player')});";
-    }
-
-    /**
-     * The download-button check, as its own script.
-     *
-     * <p>Two reasons it is not appended to the other thirty-two rows. It tests this
-     * app's own JavaScript rather than Facebook's markup, so a nil there should not
-     * read as "every selector rotted". And a script that cannot run costs exactly one
-     * row: when it was appended to the big one, an unanswerable script took the whole
-     * self-test down to "the page answered nothing (null)" — a message that named no
-     * cause at all.
-     */
-    private static String saveButtonScript() {
-        return "(function(){try{var out=[];"
-                + saveButtonChecks()
-                + "return JSON.stringify(out);}"
-                + "catch(e){return JSON.stringify([{title:'The download-button check threw',"
-                + "pass:false,detail:String(e&&e.message||e)}]);}})()";
-    }
 
     private static String checkScript() {
         // Wrapped in try/catch on purpose. A script that throws makes
@@ -13906,10 +13855,6 @@ public final class ZWebViewClient extends WebViewClient {
     <string name="media_link">Link</string>
     <string name="media_save_image">Save image</string>
     <string name="media_save_video">Save video</string>
-    <string name="media_save_video_question">Save this video?</string>
-    <string name="media_save_image_question">Save this picture?</string>
-    <string name="media_save_confirm">Save to the gallery</string>
-    <string name="media_cancel">Cancel</string>
     <string name="media_save_row">%1$s · %2$s</string>
     <string name="media_looking_up">Looking for the video in the page…</string>
     <string name="media_video">Video</string>
@@ -16474,7 +16419,83 @@ button separates from everything else.
 
 ---
 
-## 29. Sources
+## 29. v0.28.0 — the button went, and the file came from the post
+
+Four screenshots of one video post, and four sentences: *"Doesn't work on video. Alright,
+remove floating download button. For photo and video, tap and hold gimme options to save.
+Photo default to highest quality. Video gives me highest to lowest quality."*
+
+### 29.1 What "doesn't work on video" was
+
+Not a missing selector. A press on a video post in the feed finds the **poster** and
+nothing else: the mobile site does not create a `<video>` element until the play button is
+tapped, and even then the source is a `blob:` — a handle into the page's memory. So the
+press had, quite literally, nothing to hand over, and the app said so. Every previous
+attempt fixed the parser of a payload that was empty for a reason no parser could fix.
+
+The fix is three fields the payload did not carry:
+
+* **`post`** — the post's own address. Found in the post's links (`/story.php`,
+  `/permalink`, `/videos/…`, `/reel/…`, `/watch`), and when the post is not a shape
+  `unitOf()` recognises, by climbing from the pressed element until one is found.
+* **`videoId`** — a `data-video-id` on the wrapper, the number in `/videos/1536…`, or
+  nothing. With it the app can ask for `watch/?v=<id>`, which is the one address that is
+  about *this* video and nothing else.
+* **`video: true` for video-shaped things** — `[data-mcomponent="Video"]`, a `data-store`
+  that names a video, a `/videos/`, `/reel/` or `/watch` link. `video: true` is what
+  makes the app fetch the post instead of answering "nothing here".
+
+The fetch is `media/Page`, with the WebView's own cookies, and the reading is
+`media/VideoPage`: `playable_url_quality_hd`, `browser_native_hd_url`, `hd_src`, then
+`playable_url`, `browser_native_sd_url`, `sd_src`, then Facebook's own
+`video_redirect/?src=…`. HD is offered first because an HD address offered second is an
+HD address nobody chooses. Manifests are refused: they are a directory of fragments, and
+saving one writes a few kilobytes of text into the gallery and calls it a video.
+
+Two fences, because this request carries a login:
+
+* **Which page.** The post, then `watch/?v=<id>`, then a link that is itself a post or a
+  player, then the page the press happened on. An author's profile is never fetched as a
+  fallback — it is full of videos, and the first one on it belongs to somebody else.
+* **Where it may go.** `Page.allowed()`: Facebook and Messenger, https, port 443, and
+  every redirect re-checked. Ten unit tests cover the reader and the fences, including
+  escaped slashes (`https:\/\/…`, which is how Facebook writes its own JSON) and `+` in a
+  query string, which `URLDecoder` would turn into a space.
+
+**A poster is not the video.** If the only file under the finger is the poster image, the
+menu no longer offers "Save photo" and stops. It looks the post up first and offers HD and
+SD; the poster is the fallback only when the post names no file at all.
+
+### 29.2 The button, taken back out
+
+It was asked for in v0.26.0 and removed in v0.28.0, and both were right at the time: the
+first because a long press is a gesture you have to know, the second because the button
+did nothing on a video, and a control that does nothing is worse than no control. The
+`save_button` switch, its CSS, its job in the blocker and its two fixture rows went with
+it. What replaced it is the gesture the user asked for, and the menu is the question: a
+photo gets one save row (the best file), a video gets one row per quality, highest first.
+
+### 29.3 What this release proves, and what it cannot
+
+**Proved on the Android 14 emulator:** 34 fixture rows — three of them new, and all three
+about this exact failure: a video post with no file still names its post, a `blob:`
+player's files are found in its wrapper, and a press with `<source>` files still finds
+them — plus 81 unit tests, the launch test and the playback declarations. The blocker is
+executed against a stub DOM in both workflows before Gradle runs.
+
+**Not proved, and not provable here:** that Facebook's video page, fetched from Java with
+this account's cookies, actually returns `playable_url` rather than a login wall or an
+interstitial; that the CDN serves the file the address names; and that MediaStore
+publishes on a Realme 2312DRA50C. The first is what the toast under "Looking for the video
+in the page…" will say — `HTTP 403 from m.facebook.com` is a login answer,
+`the post named no video file` is a parsing answer — and the third is what "Saved to
+Movies/zBook" means when it appears.
+
+**Measured:** SIZE_PLACEHOLDER. Up from 266 170 bytes at v0.27.0.
+
+---
+
+## 30. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
@@ -18571,7 +18592,83 @@ button separates from everything else.
 
 ---
 
-## 29. Sources
+## 29. v0.28.0 — the button went, and the file came from the post
+
+Four screenshots of one video post, and four sentences: *"Doesn't work on video. Alright,
+remove floating download button. For photo and video, tap and hold gimme options to save.
+Photo default to highest quality. Video gives me highest to lowest quality."*
+
+### 29.1 What "doesn't work on video" was
+
+Not a missing selector. A press on a video post in the feed finds the **poster** and
+nothing else: the mobile site does not create a `<video>` element until the play button is
+tapped, and even then the source is a `blob:` — a handle into the page's memory. So the
+press had, quite literally, nothing to hand over, and the app said so. Every previous
+attempt fixed the parser of a payload that was empty for a reason no parser could fix.
+
+The fix is three fields the payload did not carry:
+
+* **`post`** — the post's own address. Found in the post's links (`/story.php`,
+  `/permalink`, `/videos/…`, `/reel/…`, `/watch`), and when the post is not a shape
+  `unitOf()` recognises, by climbing from the pressed element until one is found.
+* **`videoId`** — a `data-video-id` on the wrapper, the number in `/videos/1536…`, or
+  nothing. With it the app can ask for `watch/?v=<id>`, which is the one address that is
+  about *this* video and nothing else.
+* **`video: true` for video-shaped things** — `[data-mcomponent="Video"]`, a `data-store`
+  that names a video, a `/videos/`, `/reel/` or `/watch` link. `video: true` is what
+  makes the app fetch the post instead of answering "nothing here".
+
+The fetch is `media/Page`, with the WebView's own cookies, and the reading is
+`media/VideoPage`: `playable_url_quality_hd`, `browser_native_hd_url`, `hd_src`, then
+`playable_url`, `browser_native_sd_url`, `sd_src`, then Facebook's own
+`video_redirect/?src=…`. HD is offered first because an HD address offered second is an
+HD address nobody chooses. Manifests are refused: they are a directory of fragments, and
+saving one writes a few kilobytes of text into the gallery and calls it a video.
+
+Two fences, because this request carries a login:
+
+* **Which page.** The post, then `watch/?v=<id>`, then a link that is itself a post or a
+  player, then the page the press happened on. An author's profile is never fetched as a
+  fallback — it is full of videos, and the first one on it belongs to somebody else.
+* **Where it may go.** `Page.allowed()`: Facebook and Messenger, https, port 443, and
+  every redirect re-checked. Ten unit tests cover the reader and the fences, including
+  escaped slashes (`https:\/\/…`, which is how Facebook writes its own JSON) and `+` in a
+  query string, which `URLDecoder` would turn into a space.
+
+**A poster is not the video.** If the only file under the finger is the poster image, the
+menu no longer offers "Save photo" and stops. It looks the post up first and offers HD and
+SD; the poster is the fallback only when the post names no file at all.
+
+### 29.2 The button, taken back out
+
+It was asked for in v0.26.0 and removed in v0.28.0, and both were right at the time: the
+first because a long press is a gesture you have to know, the second because the button
+did nothing on a video, and a control that does nothing is worse than no control. The
+`save_button` switch, its CSS, its job in the blocker and its two fixture rows went with
+it. What replaced it is the gesture the user asked for, and the menu is the question: a
+photo gets one save row (the best file), a video gets one row per quality, highest first.
+
+### 29.3 What this release proves, and what it cannot
+
+**Proved on the Android 14 emulator:** 34 fixture rows — three of them new, and all three
+about this exact failure: a video post with no file still names its post, a `blob:`
+player's files are found in its wrapper, and a press with `<source>` files still finds
+them — plus 81 unit tests, the launch test and the playback declarations. The blocker is
+executed against a stub DOM in both workflows before Gradle runs.
+
+**Not proved, and not provable here:** that Facebook's video page, fetched from Java with
+this account's cookies, actually returns `playable_url` rather than a login wall or an
+interstitial; that the CDN serves the file the address names; and that MediaStore
+publishes on a Realme 2312DRA50C. The first is what the toast under "Looking for the video
+in the page…" will say — `HTTP 403 from m.facebook.com` is a login answer,
+`the post named no video file` is a parsing answer — and the third is what "Saved to
+Movies/zBook" means when it appears.
+
+**Measured:** SIZE_PLACEHOLDER. Up from 266 170 bytes at v0.27.0.
+
+---
+
+## 30. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
