@@ -135,6 +135,10 @@ jobs:
             tail -c 2500 smoke.log 2>/dev/null || true
             echo '```'
             echo
+            echo "--- junit (the assertion text, on one line) ---"
+            find app/build/outputs/androidTest-results -name '*.xml' -exec grep -o '<failure[^>]*' {} \; \
+              2>/dev/null | sed 's/&#10;/ | /g; s/&quot;/"/g; s/&amp;/\&/g' | head -20 || true
+            echo
             cat /tmp/notes.txt 2>/dev/null || true
           } > /tmp/report.md
           gh issue comment 12 --body-file /tmp/report.md || true

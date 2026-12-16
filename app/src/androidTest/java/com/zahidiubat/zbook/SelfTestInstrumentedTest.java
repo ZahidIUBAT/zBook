@@ -55,11 +55,18 @@ public class SelfTestInstrumentedTest {
         }
     }
 
-    /** Every row, as one line, for a failure message that explains itself. */
+    /**
+     * Every row, on one line, for a failure message that explains itself.
+     *
+     * <p>One line because a CI log is grepped line by line: a message that continues
+     * on the next line loses everything after the colon, which is how "the self-test
+     * returned no rows" managed to say nothing at all about why.
+     */
     private static String rows(List<SelfTest.Result> results) {
         StringBuilder text = new StringBuilder();
         for (SelfTest.Result result : results) {
-            text.append("\n  ").append(result.title).append(" — ").append(result.detail);
+            if (text.length() > 0) text.append(" | ");
+            text.append(result.title).append(" — ").append(result.detail);
         }
         return text.length() == 0 ? "(none)" : text.toString();
     }
