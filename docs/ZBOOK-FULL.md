@@ -2288,19 +2288,29 @@ for exactly why Meta can switch it off at any time.
 ## Notifications
 
 Unread counts (messages, notifications, friend requests) are polled about every
-15 minutes and turned into an Android notification only when a count **grows** —
-the first check after installing is silent, and reading everything clears the
-alert. No hidden browser: it is one HTTPS request carrying the WebView's own
-login cookies, reading the counts out of the mobile site's tab bar.
+five minutes — fifteen if you turn the quick check off — and turned into an Android
+notification only when a count **grows**. The first check after installing is
+silent, and reading everything clears the alert. No hidden browser: it is one HTTPS
+request carrying the WebView's own login cookies, reading the counts out of the
+mobile site's tab bar.
 
-This is polling, so it is never instant: Meta's servers only push to Meta's own
-apps. It is in no way hidden — the switch is in Settings, and Diagnostics has a
-**Check notifications now** button that reports exactly what the poll sees.
+A message is more than a count. When one arrives, the same check fetches the
+messages page and posts **who wrote and what they said**, on a high-importance
+channel, with a reply box: the words you type there are put in that conversation's
+own composer, so you see them before they go. A call Facebook reports gets its own
+channel and a full-screen intent, which is the only way an app may cover a locked
+screen — **Answer** opens the conversation, **Dismiss** puts the phone back.
+
+The honest limits, also written in Settings: a call that rings only inside Messenger
+never becomes a page a poll can see, and a message is found by the next check, not by
+push — Meta's servers only push to Meta's own apps. Nothing here is hidden: the
+switches are in Settings, and both screens have buttons that post the real
+notification shapes and say which channel each one went through.
 
 HyperOS postpones background jobs, so opening the app also refreshes a check that
 is more than half an hour old. Diagnostics → Notifications states whether the job
-is scheduled and how long ago the last check ran — the two facts that answer "why
-was I not told?".
+is scheduled, whether the backup alarm is registered, and how long ago the last
+check ran — the facts that answer "why was I not told?".
 
 ## The screen
 
