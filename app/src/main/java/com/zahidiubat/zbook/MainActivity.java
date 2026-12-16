@@ -1268,7 +1268,7 @@ public final class MainActivity extends Activity implements Host {
                 rows.add(new Sheet.Row(choice.label, () -> saveChoice(choice)));
             }
             for (VideoPage.File file : press.files) {
-                rows.add(new Sheet.Row(saveVideoLabel(file), () -> saveMedia(file.url, null)));
+                rows.add(new Sheet.Row(saveVideoLabel(file), () -> saveMedia(file.url, new String[]{file.url})));
             }
             if (rows.isEmpty() && press.firstFile != null) {
                 String url = press.firstFile;
@@ -1297,7 +1297,7 @@ public final class MainActivity extends Activity implements Host {
             rows.add(new Sheet.Row(label, () -> saveChoice(best)));
         } else if (!press.files.isEmpty()) {
             VideoPage.File best = press.files.get(0);
-            rows.add(new Sheet.Row(saveVideoLabel(best), () -> saveMedia(best.url, null)));
+            rows.add(new Sheet.Row(saveVideoLabel(best), () -> saveMedia(best.url, new String[]{best.url})));
         } else if (press.firstFile != null) {
             String url = press.firstFile;
             rows.add(new Sheet.Row(getString(press.video ? R.string.media_save_video
