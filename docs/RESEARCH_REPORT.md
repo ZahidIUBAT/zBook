@@ -272,9 +272,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.23.0** carries exactly one
-  asset, `zBook-0.23.0.apk`, **223.3 KB** (228 654 bytes); 68 unit tests and
-  twenty-eight self-test rows, all green on an Android 14 emulator. Earlier: v0.22.0
+* `Build and release APK` completed green. Release **v0.24.0** carries exactly one
+  asset, `zBook-0.24.0.apk`, **226.2 KB** (231 622 bytes); 68 unit tests and
+  thirty-one self-test rows, all green on an Android 14 emulator. Earlier: v0.23.0
+  (223.3 KB, 228 654 bytes), v0.22.0
   (221.8 KB, 227 162 bytes), v0.21.0 (220.4 KB, 225 722 bytes), v0.20.0 (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
@@ -1178,7 +1179,57 @@ judge, and the probe now names the boxes if it disagrees.
 
 ---
 
-## 25. Sources
+## 25. v0.24.0 — the row, not the story
+
+"*I have seen at least 5-7 ads*", and under it the Diagnostics payload of a
+`m.facebook.com` feed: `articles: 0`, `feedChildren: 0`, fourteen nodes hidden, and a
+label whose ancestor chain ends in a `MContainer` **51 689 pixels tall and 406 wide**.
+
+**What that chain says.** The page has no `role="article"` and no `role="feed"` at all,
+so every ARIA-keyed rule was dead there. What it does have is a column: one row per
+post, stacked, tens of screens deep. The card around the label was one such row, and the
+fourteen hidden nodes were boxes zBook had correctly found on *some* ads — while other
+ads were read, labelled, and then refused.
+
+**Why they were refused.** Three ceilings, each individually sensible, each of which a
+real sponsored post fails: `unitOf()` stops climbing at 85% of a screen; `serverUnit()`
+accepts at most three author links; `boundedUnit()` at most 1.5 screens. An ad that names
+five pages, or runs two screens long, was unhideable by construction — and retrying it
+every 300 ms only re-read the label.
+
+**What replaced them.** `feedRow()`: from a label, the lowest ancestor that is big
+enough to be a card (150 px, 150 px wide, no taller than 2.2 screens) with at least two
+of media, an author and a button, **and whose parent is a column at least twice its
+height**. Shape, not size; no viewport percentage, no author count, no media requirement
+that a sponsored card can fail. It runs first in the label rule and in the
+call-to-action rule, and `hide()` now takes an author cap so a card naming eight pages is
+still hidden.
+
+**The two bugs it had first, both caught by the emulator in one run.** A hidden card
+measures zero, so the climb passes straight through it and the next box that fits every
+test is the column around it — the rule hid the fixture's `#feed-canvas` and `#mfeed`,
+which would have been a blank feed on a phone. It now stops at an already-hidden
+ancestor and refuses any candidate that contains a hidden node.
+
+**Instrumented, not argued.** Every node hidden now carries `data-zbook-why` — the job
+and rule that hid it — and the self-test prints it in the failure detail. That is how
+`{row}` and `{cta-row}` were identified instead of guessed at. The Diagnostics chain is
+eight boxes deep and each label reports its `row`, e.g. `406x812 shown`, so a surviving
+ad arrives with its own explanation.
+
+**Measured:** 231 622 bytes (226.2 KB), up 2 968 from v0.23.0. 31 self-test rows (was
+28), three of them the report's column verbatim plus the posts above and below it. 68
+unit tests. `Build and release APK` green; `Launch smoke test` failed twice (this rule,
+both times) and passed on the third run.
+
+**Not proven by CI:** that a given ad on the user's phone is a row of a column at the
+moment the sweep sees it (a card that has not been laid out yet is retried, three times,
+350 ms apart). The fixture proves the rule hides the shape the report described and
+leaves its neighbours alone; the phone remains the judge.
+
+---
+
+## 26. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

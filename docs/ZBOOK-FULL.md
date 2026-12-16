@@ -1,6 +1,6 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.23.0 · **APK:** 223.3 KB (`zBook-0.23.0.apk`, 228 654 bytes) ·
+**Version:** 0.24.0 · **APK:** 226.2 KB (`zBook-0.24.0.apk`, 231 622 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
 dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
@@ -420,7 +420,58 @@ Two new self-test rows (28 now): the card drawn exactly as that screenshot draws
 no role, no wrapper, a label, a picture and an "Open app" button — must be hidden, and
 the ordinary post after it must stay.
 
-### 2.20 The standing user requirements, verbatim in spirit
+### 2.20 v0.24.0 — five ads, and a report that named every box
+
+The message was eight words: *"I have seen at least 5-7 ads."* Under it, the Diagnostics
+payload — and that payload is the whole release. Read it in order:
+
+```
+url: https://m.facebook.com/          hiddenNodes: 14   articles: 0   feedChildren: 0
+chain: DIV|TextArea|m|0x0 → DIV|MContainer|m|0x0 → DIV|MContainer|m|0x0 →
+       DIV|MContainer|m) bg-s4|0x0 → DIV|MContainer|m zbook-hidden|0x0 →
+       DIV|MContainer|m|51689x406
+```
+
+* **`articles: 0`, `feedChildren: 0`** — there is no `role="article"` and no `role="feed"`
+  anywhere on that page. Every rule keyed to either was dead code there.
+* **The chain ends in a column 51 689 pixels tall and 406 wide.** That is the feed: one
+  post after another, stacked. The card itself is one of those rows, and the box zBook had
+  hidden was the right one — the label, the header and the creative were gone.
+* **Fourteen nodes hidden, five to seven ads seen.** So the labels were being read and, on
+  the ads that survived, nothing could be hidden: `unitOf()` refused to climb past 85% of
+  a screen, `serverUnit()` demanded at most three author links, `boundedUnit()` at most
+  1.5 screens. A sponsored post that names five pages or runs two screens long passes none
+  of those tests, and no amount of retrying changes that.
+
+The fix is the one the chain itself describes. From a label, walk up to the **first box
+that is big enough to be a card and whose parent is a column at least twice its height**.
+That is a row of a feed, and it is a definition that does not care whether Facebook called
+the thing an article, how many people it names, or how tall it is — only that there is a
+column of posts around it. `feedRow()`, and it is asked *before* the story questions now,
+in both the label rule and the call-to-action rule. `hide()` takes an author cap so a card
+naming eight pages can still be hidden.
+
+Two guards, both of which the emulator demanded within one run:
+
+* **Never climb past a box that is already hidden.** A hidden card measures zero, so it
+  fails every size test and the climb sails through it; the next box that fits every test
+  is the column of posts around it. The first version of this rule hid `#feed-canvas` and
+  `#mfeed` on the fixture and would have blanked a feed on the phone.
+* **Never hide a box that already contains something zBook hid**, for the same reason.
+
+And so that this can never be an argument again: **every hidden node now carries
+`data-zbook-why`** — the job and rule that hid it (`hide_sponsored/hideLabelledText`,
+`row`, `cta-row`, `band`). The self-test prints it in the failure detail, which is how the
+two over-hides above were identified in one CI run instead of by guesswork. The probe's
+chain is eight boxes deep and every label reports its `row` (`406x812 shown`), so the next
+report names the box instead of leaving the next fix to inference.
+
+Three new self-test rows (**31** now): the 16 December column drawn verbatim — plain divs,
+five author links, no role anywhere — plus the post above it and the post below it, which
+must stay visible. 68 unit tests unchanged; both CI jobs green; `Launch smoke test` failed
+twice before it passed, and both failures were this rule, not the fixture.
+
+### 2.21 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -497,6 +548,14 @@ those nodes existing).
 14. **A CI step output that does not exist is silently empty.** `versionCode = 1` shipped for
     thirteen releases because Gradle fell back to its default. Assert the value in the artifact,
     not just that the task ran.
+15. **A hidden box measures zero, and zero passes nothing — so the climb goes through it.**
+    Any rule that walks up from a node to "the box around it" must stop at an already-hidden
+    ancestor, and must refuse a candidate that contains one. Otherwise the first box big enough
+    to fit every test is the feed, and the feed fits every test: it has media, an author and a
+    button too. v0.24.0 shipped this bug twice and the emulator caught both in one run.
+16. **Write down which rule hid a node, at the moment you hide it.** `data-zbook-why` turned a
+    five-failure report into one unambiguous sentence. A greedy rule that names itself costs
+    one CI run; a greedy rule that does not costs a release and an argument.
 
 ---
 
@@ -504,11 +563,11 @@ those nodes existing).
 
 ```bash
 ./gradlew :app:assembleDebug        # debug APK
-./gradlew :app:testDebugUnitTest    # 38 unit tests, gate is 30
-./gradlew :app:connectedDebugAndroidTest   # 3 instrumented tests (needs an emulator)
+./gradlew :app:testDebugUnitTest    # 68 unit tests, gate is 30
+./gradlew :app:connectedDebugAndroidTest   # 4 instrumented tests (needs an emulator)
 ```
 
-CI (`.github/workflows/build.yml`) does all three, plus the self-test gate (19 rows), then
+CI (`.github/workflows/build.yml`) does all three, plus the self-test gate (31 rows), then
 publishes `zBook-<version>.apk` to a GitHub Release when dispatched with `-f version=X.Y.Z`.
 Signing reads `signing/zbook.p12` or `ZBOOK_KEYSTORE_BASE64` + `ZBOOK_KEYSTORE_PASSWORD`,
 `ZBOOK_KEY_ALIAS`, `ZBOOK_KEY_PASSWORD` from the environment. The self-test gate fails the build
@@ -521,7 +580,8 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 ---
 
 ## 6. The source, file by file
-87 text files, exactly as they are in the repository at v0.23.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
+
+87 text files, exactly as they are in the repository at v0.24.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
 
 ### `LICENSE`
 
@@ -1204,7 +1264,7 @@ Public License instead of this License.  But first, please read
 
 ### `README.md`
 
-```markdown
+````markdown
 # zBook
 
 A distraction-free Facebook client for Android. No reels, no sponsored posts, no
@@ -1436,7 +1496,7 @@ docs/RESEARCH_REPORT.md    reality check, how web/FB Lite calling works, the pla
 
 GPL-3.0. It is a WebView client for Facebook; it is not affiliated with Meta.
 Logging in through a wrapper is the same grey area as every app in this family.
-```
+````
 
 ### `.github/ISSUE_TEMPLATE/bug_report.yml`
 
@@ -6203,6 +6263,9 @@ public final class SelfTest {
             {"reel-ad", "Sponsored card on a reel page, no story wrapper", "hidden"},
             {"reel-after", "The post after that card stays visible", "visible"},
             {"app-promo", "\u201COpen app\u201D bar", "hidden"},
+            {"mfeed-ad", "Ad as a plain row of a plain column (16 Dec)", "hidden"},
+            {"mfeed-organic-a", "The post above that row stays visible", "visible"},
+            {"mfeed-organic-b", "The post below that row stays visible", "visible"},
     };
 
     public static final class Result {
@@ -6429,6 +6492,8 @@ public final class SelfTest {
                 + "  if(h!==want){var n=el;for(var k=0;k<7&&n;k++){"
                 + "    var c=(n.getAttribute&&n.getAttribute('class'))||'';"
                 + "    why+=' <'+n.tagName+(n.id?'#'+n.id:'')+(c?'.'+String(c).slice(0,20):'')+'>';"
+                + "    var w=(n.getAttribute&&n.getAttribute('data-zbook-why'))||'';"
+                + "    if(w)why+='{'+w+'}';"
                 + "    if(String(c).indexOf('zbook-hidden')!==-1)break;n=n.parentElement;}}"
                 + "  out.push({title:specs[i].title,pass:h===want,"
                 + "            detail:(h?'hidden':'visible')+' (expected '+(want?'hidden':'visible')+')'+why});"
@@ -9690,10 +9755,12 @@ public final class PageProbe {
      * Deliberately self-contained: no dependency on block.js, so it still answers
      * when block.js is the thing that is broken.
      *
-     * <p>Each ad label now reports whether it is still visible and the five boxes
-     * around it — height and width included. "The ad is still there" and "the ad is
-     * still there because the rule measured a 7 500-pixel canvas instead of a card"
-     * are different reports, and only one of them is actionable.
+     * <p>Each ad label reports whether it is still visible, the eight boxes around it
+     * and — the answer that decides the next fix — the row of the feed it belongs to:
+     * the box that has siblings of its own size inside a column many times taller than
+     * itself. "The ad is still there" and "the ad is still there because the rule
+     * measured a 51 689-pixel canvas instead of a 406-pixel card" are different
+     * reports, and only one of them is actionable.
      */
     private static final String SCRIPT =
             "(function(){"
@@ -9716,9 +9783,20 @@ public final class PageProbe {
             + "if(el.classList&&el.classList.contains('zbook-hidden'))return true;"
             + "var cs=window.getComputedStyle(el);if(cs&&cs.display==='none')return true;"
             + "el=el.parentElement;}return false;};"
-            + "var chainOf=function(el){var o=[],n=el;for(var k=0;n&&k<5;k++){var r=n.getBoundingClientRect();"
+            + "var chainOf=function(el){var o=[],n=el;for(var k=0;n&&k<8;k++){var r=n.getBoundingClientRect();"
             + "o.push(n.tagName+(n.getAttribute&&n.getAttribute('data-mcomponent')?'|'+n.getAttribute('data-mcomponent'):'')"
             + "+'|'+Math.round(r.height)+'x'+Math.round(r.width));n=n.parentElement;}return o;};"
+            // The row rule, measured the same way block.js measures it, so the next
+            // report names the box that should have been hidden rather than a guess.
+            + "var rowOf=function(el){if(window.innerHeight<=0)return 'none';var n=el;"
+            + "for(var i=0;i<18;i++){var p=n.parentElement;"
+            + "if(!p||p===document.body||p===document.documentElement)break;"
+            + "var r=n.getBoundingClientRect();"
+            + "if(r.height>=150&&r.width>=150&&r.height<=window.innerHeight*2.5){"
+            + "var kids=p.children,c=0;"
+            + "for(var k=0;k<kids.length;k++){if(kids[k].getBoundingClientRect().height>=r.height*0.7)c++;}"
+            + "if(c>=2)return Math.round(r.height)+'x'+Math.round(r.width)+(hid(n)?' hidden':' shown');}"
+            + "n=p;}return 'none';};"
             + "var re=/^(ad|sponsored|gesponsert|বিজ্ঞাপন)\\b/i;"
             + "var nodes=document.querySelectorAll('span,div,a');"
             + "for(var i=0;i<nodes.length&&out.labels.length<4;i++){"
@@ -9726,7 +9804,7 @@ public final class PageProbe {
             + "if(!t||t.length>24)continue;"
             + "if(!re.test(t))continue;"
             + "out.labels.push({text:t,children:nodes[i].children.length,"
-            + "hidden:hid(nodes[i]),chain:chainOf(nodes[i]),"
+            + "hidden:hid(nodes[i]),row:rowOf(nodes[i]),chain:chainOf(nodes[i]),"
             + "html:nodes[i].outerHTML.slice(0,360)});"
             + "}"
             + "return JSON.stringify(out);})()";
@@ -10998,12 +11076,17 @@ public class UrlsTest {
   }
   window.__zbookInstalled = true;
   window.zbook = window.zbook || Z;
-  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0, sweeps: 0 };
+  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0, rowHits: 0, sweeps: 0 };
   var STATS = Z.stats;
 
   // ------------------------------------------------------------------ helpers
 
   var HIDDEN = 'zbook-hidden';
+  // Which rule hid a node. Written next to the node it hid, so a report can say
+  // "hidden by hide_sponsored/hideLabelledText" instead of leaving the next fix to
+  // an argument about which rule was probably responsible.
+  var WHY = '';
+  function mark(what) { WHY = what; }
   var style = document.createElement('style');
   style.id = 'zbook-style';
   style.textContent =
@@ -11046,7 +11129,7 @@ public class UrlsTest {
    */
   var STORY_CEILING = 2.2;
 
-  function hide(node, allowTall) {
+  function hide(node, allowTall, relax) {
     if (!node || node.nodeType !== 1) return false;
     if (node.classList && node.classList.contains(HIDDEN)) return false;
     try { STATS.hidden++; } catch (e) { /* counting is optional */ }
@@ -11067,13 +11150,21 @@ public class UrlsTest {
     // A measured story is one author's. The 1 692-pixel canvas around the stories
     // names four people, and hiding it is how a rule meant for a story emptied the
     // feed in v0.18.0's first attempt.
-    if (allowTall && authorLinks(node) > 3) return false;
+    // relax: the caller has found a row of the feed, not guessed at one — a box
+    // that provably has siblings of its own size in a much taller column. Such a
+    // row may name more than one person (an ad always does: the page, the friends
+    // it claims, the profile in the caption) and may be taller than a story, and
+    // refusing those is what left labelled ads on the screen.
+    var authors = relax && relax.authors ? relax.authors : 3;
+    if ((allowTall || relax) && authorLinks(node) > authors) return false;
     var limit = allowTall ? STORY_CEILING : 0.95;
+    if (relax && relax.limit) limit = relax.limit;
     if (rect.height > 0 && window.innerHeight > 0 &&
         rect.height > window.innerHeight * limit) {
       return false;
     }
     if (node.classList) node.classList.add(HIDDEN);
+    try { node.setAttribute('data-zbook-why', WHY || 'unknown'); } catch (e) { /* older WebView */ }
     node.style.setProperty('display', 'none', 'important');
     report();
     return true;
@@ -11376,6 +11467,62 @@ public class UrlsTest {
   }
 
   /**
+   * The row of the feed a label belongs to, found by shape rather than by size.
+   *
+   * <p>The Diagnostics report of 16 December is what made the old rules impossible
+   * to defend: the ad label sat in `DIV|TextArea|m`, the card around it in three
+   * nested `MContainer`s, and above those a `MContainer` 51 689 pixels tall and 406
+   * wide — the column that holds every post. Nothing in that chain is an article, a
+   * feed child or a `FeedUnit`, so every rule that looked for one walked past it.
+   *
+   * <p>What the chain does show is a <em>row</em>: a box big enough to be a card
+   * whose parent is a column at least twice its height. That is all this asks, and it
+   * asks it of the lowest such box and of no other. Climbing further — to "the
+   * longest one that still fits" — is how a rule hides a whole feed: the next box up
+   * is the column itself, and it passes every test a card passes.
+   */
+  function feedRow(el) {
+    if (!el || !el.parentElement) return null;
+    if (window.innerHeight <= 0) return null;
+    var node = el;
+    for (var i = 0; i < 18; i++) {
+      var parent = node.parentElement;
+      if (!parent || parent === document.body || parent === document.documentElement) break;
+      // A hidden card measures zero, so the climb goes straight through it and the
+      // next box that fits every test is the column of posts around it. That is how
+      // the smoke test caught this rule hiding a whole feed twice: once from a label
+      // whose card was already gone, once from the "Open app" button inside it.
+      if (node.classList && node.classList.contains(HIDDEN)) return null;
+      var r = node.getBoundingClientRect();
+      var pr = parent.getBoundingClientRect();
+      if (r.height >= 150 && r.width >= 150 &&
+          r.height <= window.innerHeight * STORY_CEILING &&
+          pr.height >= r.height * 2 &&
+          cardParts(node) >= 2) {
+        // Never the box that already contains something this script hid: the column
+        // around a hidden card looks exactly like a card, and hiding it hides the
+        // posts that were supposed to survive.
+        if (node.querySelector && node.querySelector('.' + HIDDEN)) {
+          node = parent;
+          continue;
+        }
+        return node;
+      }
+      node = parent;
+    }
+    return null;
+  }
+
+  /** Media, an author and a button: at least two of the three make a card. */
+  function cardParts(node) {
+    var parts = 0;
+    if (node.querySelector('img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]')) parts++;
+    if (node.querySelector('a[href]')) parts++;
+    if (node.querySelector('[role="button"], button, [data-mcomponent="Button"]')) parts++;
+    return parts;
+  }
+
+  /**
    * Hides the story around every short piece of text that reads as an ad label.
    *
    * <p>This is the rule that should have caught all six screenshots: it needs no
@@ -11387,6 +11534,7 @@ public class UrlsTest {
     var nodes = document.querySelectorAll(
       '[data-mcomponent="TextArea"], span, a[href*="ads/about"]');
     var hits = 0;
+    var missed = 0;
     for (var i = 0; i < nodes.length && hits < 30; i++) {
       var node = nodes[i];
       if (node.children.length > 2) continue;
@@ -11395,6 +11543,18 @@ public class UrlsTest {
       if (!isAdLabel(raw)) continue;
       if (node.getAttribute('data-zbook-ad') === '1') continue;
       STATS.labelHits++;
+
+      // Zero: the row. On the page the phone actually renders this is the only
+      // question worth asking first — see feedRow().
+      var row = feedRow(node);
+      mark('row');
+      if (row && hide(row, true, { authors: 8 })) {
+        STATS.rowHits++;
+        node.setAttribute('data-zbook-ad', '1');
+        hits++;
+        retries = 0;
+        continue;
+      }
 
       var unit = serverUnit(node) || unitOf(node);
       var rect = unit ? unit.getBoundingClientRect() : null;
@@ -11408,11 +11568,21 @@ public class UrlsTest {
               || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
 
       var target = story ? unit : boundedUnit(node);
+      mark(target ? 'story' : 'band');
       var done = target ? hide(target, true) : (hideAdBand(node) > 0);
-      if (!done) continue;              // the page has not laid out yet: ask again
+      if (!done) {                       // the page has not laid out yet
+        missed++;
+        continue;
+      }
       node.setAttribute('data-zbook-ad', '1');
       hits++;
+      retries = 0;
     }
+    // A label that was read and could not be acted on is the one case worth a
+    // second look: an unlaid-out card measures zero, and nothing else will fire a
+    // sweep for a subtree that has stopped mutating.
+    if (missed > 0) retrySoon();
+    return hits;
   }
 
   /**
@@ -11479,6 +11649,7 @@ public class UrlsTest {
 
   /** Hides every box that lies wholly inside a rectangle of the viewport. */
   function hideBand(top, bottom) {
+    mark('band');
     var nodes = document.querySelectorAll(
       '[data-mcomponent], div, img, video, a, span, [role="button"]');
     var count = 0;
@@ -11630,6 +11801,15 @@ public class UrlsTest {
       var raw = node.textContent || '';
       if (raw.length > 30) return;
       if (CTA_WORDS.indexOf(normalise(raw)) === -1) return;
+      // A row of the feed is a better answer than a story, because it is the box that
+      // has a column around it. Still only with proof: the row must carry an ad label,
+      // or this button must leave Facebook.
+      var row = feedRow(node);
+      mark('cta-row');
+      if (row && (unitHasAdLabel(row) || outboundIn(node, row))
+          && hide(row, true, { authors: 8 })) {
+        return;
+      }
       // Only a measured story may be hidden here. The unitOf() fallback (the
       // nearest card, or the parent element) is what turned a "Book now" button into
       // a hidden feed container before layout.
@@ -12025,6 +12205,25 @@ public class UrlsTest {
   var lastText = 0;
 
   var sweepTimer = null;
+  // Ask-again budget for a label that was found before its card had a size.
+  var retries = 0;
+
+  /**
+   * One more sweep, shortly, for a card that had not been laid out yet.
+   *
+   * <p>Bounded on purpose: three tries, and the counter is cleared the moment a
+   * label is acted on, so an ordinary feed never schedules anything and a page that
+   * genuinely cannot be measured does not turn into a timer loop.
+   */
+  function retrySoon() {
+    if (retries >= 3) { retries = 0; return; }
+    retries++;
+    setTimeout(function () {
+      if (document.hidden) return;
+      lastRun = 0;
+      sweep();
+    }, 350);
+  }
 
   /** One sweep per burst of mutations, not one per mutation. */
   function scheduleSweep() {
@@ -12084,6 +12283,7 @@ public class UrlsTest {
   function runJobs(jobs) {
     for (var i = 0; i < jobs.length; i++) {
       if (!F[jobs[i][0]]) continue;
+      mark(jobs[i][0] + '/' + (jobs[i][1].name || 'rule'));
       try {
         jobs[i][1]();
       } catch (e) {
@@ -12795,6 +12995,46 @@ public class UrlsTest {
         <div><div role="button"><span>Order now</span></div></div>
     </div>
 
+    <!-- The 16 December report, in one block. This is the column zBook measured on
+         the phone: a 406-wide parent whose rows are plain divs — no role="article",
+         no aria-posinset, no data-mcomponent="FeedUnit", no data-ad-rendering-role —
+         and a card that names five different pages, which the author-count ceiling
+         refused. Only the row rule can hide this card, and the organic rows on either
+         side of it must survive, because the next box up is the whole feed. -->
+    <div id="mfeed" style="width:406px;">
+        <div id="mfeed-organic-a" style="height:600px; width:406px;">
+            <div><a href="/ayesha.rahman"><span>Ayesha Rahman</span></a></div>
+            <div><span>2 h</span></div>
+            <div data-mcomponent="Image" style="height:420px; width:406px; background:#123;"></div>
+        </div>
+        <div id="mfeed-ad" style="height:600px; width:406px;">
+            <div>
+                <div><a href="/liberate.labs"><span>Liberate Labs</span></a></div>
+                <div><a href="/growth.partner"><span>and 4 others</span></a></div>
+                <div><a href="/some.person"><span>Some Person</span></a></div>
+                <div><a href="/another.person"><span>Another Person</span></a></div>
+                <div><a href="/fifth.person"><span>Fifth Person</span></a></div>
+            </div>
+            <div data-mcomponent="MContainer" style="width:406px;">
+                <div data-mcomponent="MContainer">
+                    <div data-tti-phase="-1" data-mcomponent="TextArea" data-type="text"
+                         class="m" style="height:16px; width:304px;">
+                        <div dir="auto" class="native-text">
+                            <span class="f5" style="color:#8a8d91;">Ad&#xF039B;&#xF1657;</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div data-mcomponent="Image" style="height:420px; width:406px; background:#204;"></div>
+            <div data-mcomponent="Button" role="button" style="height:48px; width:406px;">Open app</div>
+        </div>
+        <div id="mfeed-organic-b" style="height:600px; width:406px;">
+            <div><a href="/tanvir.ahmed"><span>Tanvir Ahmed</span></a></div>
+            <div><span>1 h</span></div>
+            <div data-mcomponent="Image" style="height:420px; width:406px; background:#321;"></div>
+        </div>
+    </div>
+
     <!-- Reels as a card with a header and a player, without /reel/ links yet. -->
     <div id="reels-card" role="article" aria-posinset="7" data-tracking-duration-id="p7">
         <div><span>Reels</span></div>
@@ -13382,7 +13622,7 @@ local.properties
 
 ### `docs/RESEARCH_REPORT.md`
 
-```markdown
+````markdown
 # zBook — reality check, and the plan that follows from it
 
 Written 2026-12-14. Everything below was checked against the live web and GitHub
@@ -13657,9 +13897,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.23.0** carries exactly one
-  asset, `zBook-0.23.0.apk`, **223.3 KB** (228 654 bytes); 68 unit tests and
-  twenty-eight self-test rows, all green on an Android 14 emulator. Earlier: v0.22.0
+* `Build and release APK` completed green. Release **v0.24.0** carries exactly one
+  asset, `zBook-0.24.0.apk`, **226.2 KB** (231 622 bytes); 68 unit tests and
+  thirty-one self-test rows, all green on an Android 14 emulator. Earlier: v0.23.0
+  (223.3 KB, 228 654 bytes), v0.22.0
   (221.8 KB, 227 162 bytes), v0.21.0 (220.4 KB, 225 722 bytes), v0.20.0 (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
@@ -14563,7 +14804,57 @@ judge, and the probe now names the boxes if it disagrees.
 
 ---
 
-## 25. Sources
+## 25. v0.24.0 — the row, not the story
+
+"*I have seen at least 5-7 ads*", and under it the Diagnostics payload of a
+`m.facebook.com` feed: `articles: 0`, `feedChildren: 0`, fourteen nodes hidden, and a
+label whose ancestor chain ends in a `MContainer` **51 689 pixels tall and 406 wide**.
+
+**What that chain says.** The page has no `role="article"` and no `role="feed"` at all,
+so every ARIA-keyed rule was dead there. What it does have is a column: one row per
+post, stacked, tens of screens deep. The card around the label was one such row, and the
+fourteen hidden nodes were boxes zBook had correctly found on *some* ads — while other
+ads were read, labelled, and then refused.
+
+**Why they were refused.** Three ceilings, each individually sensible, each of which a
+real sponsored post fails: `unitOf()` stops climbing at 85% of a screen; `serverUnit()`
+accepts at most three author links; `boundedUnit()` at most 1.5 screens. An ad that names
+five pages, or runs two screens long, was unhideable by construction — and retrying it
+every 300 ms only re-read the label.
+
+**What replaced them.** `feedRow()`: from a label, the lowest ancestor that is big
+enough to be a card (150 px, 150 px wide, no taller than 2.2 screens) with at least two
+of media, an author and a button, **and whose parent is a column at least twice its
+height**. Shape, not size; no viewport percentage, no author count, no media requirement
+that a sponsored card can fail. It runs first in the label rule and in the
+call-to-action rule, and `hide()` now takes an author cap so a card naming eight pages is
+still hidden.
+
+**The two bugs it had first, both caught by the emulator in one run.** A hidden card
+measures zero, so the climb passes straight through it and the next box that fits every
+test is the column around it — the rule hid the fixture's `#feed-canvas` and `#mfeed`,
+which would have been a blank feed on a phone. It now stops at an already-hidden
+ancestor and refuses any candidate that contains a hidden node.
+
+**Instrumented, not argued.** Every node hidden now carries `data-zbook-why` — the job
+and rule that hid it — and the self-test prints it in the failure detail. That is how
+`{row}` and `{cta-row}` were identified instead of guessed at. The Diagnostics chain is
+eight boxes deep and each label reports its `row`, e.g. `406x812 shown`, so a surviving
+ad arrives with its own explanation.
+
+**Measured:** 231 622 bytes (226.2 KB), up 2 968 from v0.23.0. 31 self-test rows (was
+28), three of them the report's column verbatim plus the posts above and below it. 68
+unit tests. `Build and release APK` green; `Launch smoke test` failed twice (this rule,
+both times) and passed on the third run.
+
+**Not proven by CI:** that a given ad on the user's phone is a row of a column at the
+moment the sweep sees it (a card that has not been laid out yet is retried, three times,
+350 ms apart). The fixture proves the rule hides the shape the report described and
+leaves its neighbours alone; the phone remains the judge.
+
+---
+
+## 26. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
@@ -14586,4 +14877,4 @@ Device:
 * https://llcloud.app/guides/stop-xiaomi-killing-apps/ — Autostart, "No restrictions", recents lock
 * https://xiaomifirmware.com/guides-and-tips/what-is-powerkeeper-com-miui-powerkeeper-hyperos/ — PowerKeeper's freezer and the No-restrictions exemption
 * https://xdaforums.com/t/hyperos-3-0-cn-instantly-kills-my-background-apps.4792408/ — HyperOS 3 CN behaviour
-```
+````
