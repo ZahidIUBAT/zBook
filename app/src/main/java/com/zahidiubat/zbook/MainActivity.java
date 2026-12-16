@@ -1352,7 +1352,12 @@ public final class MainActivity extends Activity implements Host {
         if (press.videoId != null) {
             candidates.add("https://m.facebook.com/watch/?v=" + press.videoId);
         }
-        if (press.link != null && !press.link.contains("/photo")) candidates.add(press.link);
+        // Only a link that is a post or a player. An author's profile also contains
+        // videos, and saving the first one on it would save somebody else's.
+        if (press.link != null && press.link.matches(
+                ".*/(videos?/|reel/|watch|story\\.php|permalink|posts/).*")) {
+            candidates.add(press.link);
+        }
         if (press.page != null && !press.page.matches("https://[^/]+/?$")) {
             candidates.add(press.page);
         }
