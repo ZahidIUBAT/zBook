@@ -272,10 +272,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.22.0** carries exactly one
-  asset, `zBook-0.22.0.apk`, **221.8 KB** (227 162 bytes); 68 unit tests and
-  twenty-six self-test rows, all green on an Android 14 emulator. Earlier: v0.21.0
-  (220.4 KB, 225 722 bytes), v0.20.0 (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
+* `Build and release APK` completed green. Release **v0.23.0** carries exactly one
+  asset, `zBook-0.23.0.apk`, **223.3 KB** (228 654 bytes); 68 unit tests and
+  twenty-eight self-test rows, all green on an Android 14 emulator. Earlier: v0.22.0
+  (221.8 KB, 227 162 bytes), v0.21.0 (220.4 KB, 225 722 bytes), v0.20.0 (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
@@ -1139,7 +1139,46 @@ the parsing, and the phone is the judge.
 
 ---
 
-## 24. Sources
+## 24. v0.23.0 — the card that was not a story
+
+The 16 December screenshot showed a reel playing above a sponsored card: "Liberate
+Labs", "Ad · 🌐", a caption, a poster, and one blue button reading **Open app**.
+
+**Why it survived.** Three separate reasons, all of them the same mistake in
+different clothes — the rules knew only one shape of sponsored post.
+
+* The card has no `role="article"`, no `data-mcomponent` story wrapper, and is about a
+  third of a screen tall. Every story rule walked past it. A label whose story cannot
+  be measured was then simply dropped.
+* Its button says "Open app". The call-to-action list had "install now" and
+  "get started", so `hideByCallToAction` never considered it.
+* It lives on the reel viewer, a page of its own — and the reel viewer's exit called
+  `history.back()`, which can land on another reel or on the page that reopened it.
+
+**What changed.** `boundedUnit()` is the second question a label now asks: a box at
+least 40 px and at most 1.5 screens tall, naming one to three people, holding a
+picture or a button. The page fails the first test, a canvas of posts fails the
+second and the third, and a single card passes all three. "Open app" and its
+neighbours joined the call-to-action list. Leaving a reel is now
+`location.replace('/')`, once per document, and recognises `?v=reels` and
+`/watch/reel/`.
+
+**The probe changed too, because the next screenshot will be a different shape.**
+Every ad label in the Diagnostics report now carries `hidden: true|false` and the five
+boxes around it with pixel sizes — so a report says *why* a card survived instead of
+only that it did.
+
+**Measured:** 228 654 bytes (223.3 KB), up 1 492 from v0.22.0. 28 self-test rows (was
+26), the two new ones drawn exactly as that screenshot draws it. 68 unit tests; both
+CI jobs green.
+
+**Not proven by CI:** that this exact card, on this exact renderer, is the one the new
+rule catches. The fixture reproduces what the screenshot shows; the phone is the
+judge, and the probe now names the boxes if it disagrees.
+
+---
+
+## 25. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026

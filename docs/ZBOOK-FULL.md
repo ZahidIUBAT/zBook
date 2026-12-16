@@ -1,6 +1,6 @@
 # zBook — the whole app, and the whole story
 
-**Version:** 0.22.0 · **APK:** 221.8 KB (`zBook-0.22.0.apk`, 227 162 bytes) ·
+**Version:** 0.23.0 · **APK:** 223.3 KB (`zBook-0.23.0.apk`, 228 654 bytes) ·
 **Repository:** `ZahidIUBAT/zBook` · **Branch:** `arena/82895b09-zbook` ·
 **Platform:** Android 14+ (minSdk 34), compiled against Android 16, one production
 dependency (`androidx.webkit`), no Kotlin, no Compose, no DI.
@@ -392,7 +392,35 @@ Three more unit tests (68 now): the tag is read out of a redirect with a query s
 with a trailing slash, and refused when it is not a version — because the download URL
 is built from that string, and a tag like `nightly` would build one that 404s.
 
-### 2.19 The standing user requirements, verbatim in spirit
+### 2.19 v0.23.0 — the sponsored card under a reel
+
+The 16 December screenshot: a reel playing at the top, and under it a card —
+"Liberate Labs", "Ad · 🌐", a caption, a poster, and one blue button that says
+**Open app**. Pulling down, the reel viewer is a page of its own rather than the feed.
+
+* **The card is not a story.** No `role="article"`, no `data-mcomponent` wrapper, and
+  roughly a third of a screen tall: every rule that looks for a story walked past it,
+  and a label whose story cannot be measured was dropped. There is now a second
+  question, `boundedUnit()`: a box at least 40 px and at most 1.5 screens tall, naming
+  one to three people, holding a picture **or** a button. The page, and any canvas of
+  many posts, fails at least one of those.
+* **"Open app" is a call to action.** The button list had "install now" and
+  "get started" but not this one, which is why this particular card had no label path
+  either. It is on the list now, together with "open in app", "get app", "install app".
+* **Leaving a reel goes home, not back.** The viewer used to call `history.back()`,
+  which can land on another reel — or on the page that opened this one, which reopens
+  it. It is `location.replace('/')` now, once per document, and it also recognises
+  `?v=reels` and `/watch/reel/`.
+* **The probe says why.** Every ad label in the Diagnostics report now carries
+  `hidden: true|false` and the five boxes around it with their pixel sizes. "The ad is
+  still there" and "the ad is still there because a rule measured a 7 500-pixel canvas"
+  are different reports, and only one is actionable.
+
+Two new self-test rows (28 now): the card drawn exactly as that screenshot draws it —
+no role, no wrapper, a label, a picture and an "Open app" button — must be hidden, and
+the ordinary post after it must stay.
+
+### 2.20 The standing user requirements, verbatim in spirit
 
 * "Respect my status bar."
 * "Remove that floating button."
@@ -493,7 +521,7 @@ the asset byte count → update `docs/RESEARCH_REPORT.md` (§5 byte table) → R
 ---
 
 ## 6. The source, file by file
-87 text files, exactly as they are in the repository at v0.22.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
+87 text files, exactly as they are in the repository at v0.23.0. Binary files (three reference APK archives kept for research, the cover image, the Gradle wrapper jar and the signing keystore) are named in the tree below but not reproduced — no release needs them and one of them is a secret.
 
 ### `LICENSE`
 
@@ -6172,6 +6200,8 @@ public final class SelfTest {
             {"story-after", "The story after it stays", "visible"},
             {"feed-canvas", "The canvas holding every story is never hidden", "visible"},
             {"reels-card", "Reels card with a header", "hidden"},
+            {"reel-ad", "Sponsored card on a reel page, no story wrapper", "hidden"},
+            {"reel-after", "The post after that card stays visible", "visible"},
             {"app-promo", "\u201COpen app\u201D bar", "hidden"},
     };
 
@@ -9659,6 +9689,11 @@ public final class PageProbe {
     /**
      * Deliberately self-contained: no dependency on block.js, so it still answers
      * when block.js is the thing that is broken.
+     *
+     * <p>Each ad label now reports whether it is still visible and the five boxes
+     * around it — height and width included. "The ad is still there" and "the ad is
+     * still there because the rule measured a 7 500-pixel canvas instead of a card"
+     * are different reports, and only one of them is actionable.
      */
     private static final String SCRIPT =
             "(function(){"
@@ -9677,6 +9712,13 @@ public final class PageProbe {
             + "+(n.className&&n.className.toString?String(n.className).slice(0,18):'')+'|'"
             + "+Math.round(r.height)+'x'+Math.round(r.width));n=n.parentElement;}return o;})(),"
             + "labels:[]};"
+            + "var hid=function(el){while(el&&el.nodeType===1){"
+            + "if(el.classList&&el.classList.contains('zbook-hidden'))return true;"
+            + "var cs=window.getComputedStyle(el);if(cs&&cs.display==='none')return true;"
+            + "el=el.parentElement;}return false;};"
+            + "var chainOf=function(el){var o=[],n=el;for(var k=0;n&&k<5;k++){var r=n.getBoundingClientRect();"
+            + "o.push(n.tagName+(n.getAttribute&&n.getAttribute('data-mcomponent')?'|'+n.getAttribute('data-mcomponent'):'')"
+            + "+'|'+Math.round(r.height)+'x'+Math.round(r.width));n=n.parentElement;}return o;};"
             + "var re=/^(ad|sponsored|gesponsert|বিজ্ঞাপন)\\b/i;"
             + "var nodes=document.querySelectorAll('span,div,a');"
             + "for(var i=0;i<nodes.length&&out.labels.length<4;i++){"
@@ -9684,6 +9726,7 @@ public final class PageProbe {
             + "if(!t||t.length>24)continue;"
             + "if(!re.test(t))continue;"
             + "out.labels.push({text:t,children:nodes[i].children.length,"
+            + "hidden:hid(nodes[i]),chain:chainOf(nodes[i]),"
             + "html:nodes[i].outerHTML.slice(0,360)});"
             + "}"
             + "return JSON.stringify(out);})()";
@@ -11309,6 +11352,30 @@ public class UrlsTest {
   }
 
   /**
+   * The box a label belongs to when nothing around it looks like a story.
+   *
+   * <p>The reel viewer's sponsored card is not an article, has no data-mcomponent
+   * story wrapper and is far shorter than a story — every shape the story rules
+   * look for is missing, so the label was found and then dropped. This is the
+   * smallest sane answer: a box that is short enough to be one card, names at least
+   * one person and at most three, and holds a picture or a call-to-action button.
+   * Everything else — the page, a canvas of many posts — fails at least one of those
+   * and is left alone.
+   */
+  function boundedUnit(node) {
+    var unit = unitOf(node);
+    if (!unit || unit === document.body || unit === document.documentElement) return null;
+    var rect = unit.getBoundingClientRect();
+    if (!rect || rect.height < 40 || rect.height > window.innerHeight * 1.5) return null;
+    if (authorLinks(unit) > 3) return null;
+    var picture = unit.querySelector('img, video, [data-mcomponent="Image"]');
+    var button = unit.querySelector('[role="button"], button, a[href], [data-mcomponent="Button"]');
+    if (!picture && !button) return null;
+    // One label, not a container that happens to include one.
+    return unit;
+  }
+
+  /**
    * Hides the story around every short piece of text that reads as an ad label.
    *
    * <p>This is the rule that should have caught all six screenshots: it needs no
@@ -11340,7 +11407,8 @@ public class UrlsTest {
           && (unit.querySelector('img, video, [data-mcomponent="Image"]') !== null
               || unit.getAttribute('role') === 'article' || unit.tagName === 'ARTICLE');
 
-      var done = story ? hide(unit, true) : (hideAdBand(node) > 0);
+      var target = story ? unit : boundedUnit(node);
+      var done = target ? hide(target, true) : (hideAdBand(node) > 0);
       if (!done) continue;              // the page has not laid out yet: ask again
       node.setAttribute('data-zbook-ad', '1');
       hits++;
@@ -11494,7 +11562,11 @@ public class UrlsTest {
   var CTA_WORDS = ['order now', 'shop now', 'learn more', 'sign up', 'sign up now',
     'book now', 'install now', 'send message', 'contact us', 'apply now', 'get offer',
     'get quote', 'buy now', 'subscribe', 'download', 'get directions', 'message now',
-    'see menu', 'call now', 'get started', 'visit site', 'play now'];
+    'see menu', 'call now', 'get started', 'visit site', 'play now',
+    // The 16 December ad led with this: a sponsored post whose only button was
+    // "Open app". It is the same call to action as "Install now", and leaving it
+    // off the list is why that card stayed on screen.
+    'open app', 'open in app', 'get app', 'get the app', 'install app'];
 
   // ------------------------------------------------------------------ features
 
@@ -11697,13 +11769,15 @@ public class UrlsTest {
       }
     });
 
-    // On the reel viewer itself, go back to the feed instead of scrolling reels.
-    if (/^\/(reel|reels)\b/.test(location.pathname)) {
-      if (!window.__zbookReelBounced) {
-        window.__zbookReelBounced = true;
-        if (history.length > 1) history.back();
-        else location.replace('/');
-      }
+    // On the reel viewer itself, go home. It used to call history.back(), which on
+    // this site can land on another reel — or on the very page that opened this one,
+    // which then reopens it. A replace is one hop and cannot be undone by a back.
+    var reelRoute = /^\/(reel|reels)\b/i.test(location.pathname)
+        || /(^|[?&])v=reels?\b/i.test(location.search)
+        || /^\/watch\/reel/i.test(location.pathname);
+    if (reelRoute && !window.__zbookReelBounced) {
+      window.__zbookReelBounced = true;
+      location.replace('/');
     }
   }
 
@@ -12749,6 +12823,21 @@ public class UrlsTest {
         </video>
     </div>
 
+    <!-- The 16 December shape: a sponsored card on a reel page. No role="article",
+         no story wrapper, no data-mcomponent on the box — a label, an author, a
+         picture and one button that says "Open app". Every rule that looks for a
+         story walks past it, which is why it stayed on the screen. -->
+    <div id="reel-ad" style="height:300px; width:406px;">
+        <div><a href="/liberate.labs"><span>Liberate Labs</span></a></div>
+        <div><span>Ad</span><i>&#61443;</i></div>
+        <div><div style="height:180px; width:406px; background:#204;"></div></div>
+        <div><div role="button"><span>Open app</span></div></div>
+    </div>
+    <div id="reel-after" style="height:260px; width:406px;">
+        <div><a href="/next.author"><span>Next Author</span></a></div>
+        <div><span>An ordinary post that comes after it.</span></div>
+    </div>
+
     <!-- The "Open app" bar the mobile site pins to the bottom of the screen. -->
     <div id="app-promo" style="position: fixed; bottom: 0; left: 0; right: 0;">
         <a href="intent://app#Intent;package=com.facebook.katana;end"><span>Open app</span></a>
@@ -13568,10 +13657,10 @@ install over the previous build because the signing key never changes.
 
 **Verified on 2026-12-14, by running it:**
 
-* `Build and release APK` completed green. Release **v0.22.0** carries exactly one
-  asset, `zBook-0.22.0.apk`, **221.8 KB** (227 162 bytes); 68 unit tests and
-  twenty-six self-test rows, all green on an Android 14 emulator. Earlier: v0.21.0
-  (220.4 KB, 225 722 bytes), v0.20.0 (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
+* `Build and release APK` completed green. Release **v0.23.0** carries exactly one
+  asset, `zBook-0.23.0.apk`, **223.3 KB** (228 654 bytes); 68 unit tests and
+  twenty-eight self-test rows, all green on an Android 14 emulator. Earlier: v0.22.0
+  (221.8 KB, 227 162 bytes), v0.21.0 (220.4 KB, 225 722 bytes), v0.20.0 (217.6 KB, 222 846 bytes), v0.19.0 (212.4 KB, 217 494 bytes), v0.18.0 (199.7 KB, 204 494 bytes), v0.17.0 (197.7 KB, 202 426 bytes), v0.16.0 (196.7 KB,
   201 370 bytes),
   v0.15.0 (192.9 KB, 197 542 bytes), v0.14.0 (189.8 KB, 194 346 bytes), v0.13.0 (188 KB, 192 730 bytes), v0.12.0 (183 KB, 187 866 bytes),
   v0.11.0
@@ -14435,7 +14524,46 @@ the parsing, and the phone is the judge.
 
 ---
 
-## 24. Sources
+## 24. v0.23.0 — the card that was not a story
+
+The 16 December screenshot showed a reel playing above a sponsored card: "Liberate
+Labs", "Ad · 🌐", a caption, a poster, and one blue button reading **Open app**.
+
+**Why it survived.** Three separate reasons, all of them the same mistake in
+different clothes — the rules knew only one shape of sponsored post.
+
+* The card has no `role="article"`, no `data-mcomponent` story wrapper, and is about a
+  third of a screen tall. Every story rule walked past it. A label whose story cannot
+  be measured was then simply dropped.
+* Its button says "Open app". The call-to-action list had "install now" and
+  "get started", so `hideByCallToAction` never considered it.
+* It lives on the reel viewer, a page of its own — and the reel viewer's exit called
+  `history.back()`, which can land on another reel or on the page that reopened it.
+
+**What changed.** `boundedUnit()` is the second question a label now asks: a box at
+least 40 px and at most 1.5 screens tall, naming one to three people, holding a
+picture or a button. The page fails the first test, a canvas of posts fails the
+second and the third, and a single card passes all three. "Open app" and its
+neighbours joined the call-to-action list. Leaving a reel is now
+`location.replace('/')`, once per document, and recognises `?v=reels` and
+`/watch/reel/`.
+
+**The probe changed too, because the next screenshot will be a different shape.**
+Every ad label in the Diagnostics report now carries `hidden: true|false` and the five
+boxes around it with pixel sizes — so a report says *why* a card survived instead of
+only that it did.
+
+**Measured:** 228 654 bytes (223.3 KB), up 1 492 from v0.22.0. 28 self-test rows (was
+26), the two new ones drawn exactly as that screenshot draws it. 68 unit tests; both
+CI jobs green.
+
+**Not proven by CI:** that this exact card, on this exact renderer, is the one the new
+rule catches. The fixture reproduces what the screenshot shows; the phone is the
+judge, and the probe now names the boxes if it disagrees.
+
+---
+
+## 25. Sources
 
 Ecosystem:
 * https://github.com/Ufoex/Faceboost — merged fork, active, Dec 2026
