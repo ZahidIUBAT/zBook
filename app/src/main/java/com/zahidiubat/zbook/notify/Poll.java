@@ -11,6 +11,7 @@ import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.util.Log;
 
+import com.zahidiubat.zbook.R;
 import com.zahidiubat.zbook.data.Prefs;
 import com.zahidiubat.zbook.web.Urls;
 import android.webkit.CookieManager;

@@ -224,6 +224,124 @@ public final class SettingsActivity extends Activity {
             block.addView(bar, barParams);
         }
 
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams buttonsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonsParams.topMargin = Ui.dp(this, 12);
+
+        switch (state.kind) {
+            case AVAILABLE:
+                buttons.addView(Ui.button(this, "Download " + size(state.total), Ui.ACCENT,
+                        () -> Updater.download(this)));
+                break;
+            case READY:
+                buttons.addView(Ui.button(this, "Install", Ui.ACCENT,
+                        () -> Updater.install(this)));
+                break;
+            case FAILED:
+                // A failure after a finished download is almost always the one-time
+                // "allow installs from zBook" switch. The file is still there, so the
+                // next thing to do is Install, not another download.
+                if (Updater.hasDownload()) {
+                    buttons.addView(Ui.button(this, "Install", Ui.ACCENT,
+                            () -> Updater.install(this)));
+                } else {
+                    buttons.addView(Ui.button(this, "Try again", Ui.TEXT,
+                            () -> Updater.check(this)));
+                }
+                break;
+            case DOWNLOADING:
+            case INSTALLING:
+            case CHECKING:
+                break;
+            default:
+                buttons.addView(Ui.button(this, "Check for updates", Ui.TEXT,
+                        () -> Updater.check(this)));
+                break;
+        }
+        if (buttons.getChildCount() > 0) block.addView(buttons, buttonsParams);
+
+        TextView note = Ui.text(this,
+                "Checks github.com/ZahidIUBAT/zBook, at most every six hours. Only the APK "
+                        + "released there is downloaded, and Android always asks before installing it.",
+                11.5f, Ui.TEXT_DIM, false);
+        note.setPadding(0, Ui.dp(this, 10), 0, 0);
+        block.addView(note);
+
+        updateCard.addView(block);
+    }
+
+    private String describe(Updater.State state, String installed) {
+        switch (state.kind) {
+            case CHECKING:
+                return "Asking GitHub what the newest release is…";
+            case UP_TO_DATE:
+                return "This is the newest build (" + installed + ").";
+            case AVAILABLE:
+                return state.version + " is available"
+                        + (state.message == null ? "" : " (" + state.message + ")")
+                        + ". Nothing is downloaded until you tap Download.";
+            case DOWNLOADING:
+                return "Downloading " + state.percent() + "% — " + size(state.done)
+                        + " of " + size(state.total) + ". Leave this screen open, or come "
+                        + "back to it; the download does not restart.";
+            case READY:
+                return state.version + " is downloaded and signed by this app's key. "
+                        + "Tap Install; Android will ask you to confirm.";
+            case INSTALLING:
+                return "Android is asking you to confirm the install.";
+            case FAILED:
+                return state.message == null ? "The check did not finish." : state.message;
+            default:
+                return "Tap Check for updates to see whether there is a newer build.";
+        }
+    }
+
+    private static String size(long bytes) {
+        if (bytes <= 0) return "the download";
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return Math.round(bytes / 1024f) + " KB";
+        return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024f * 1024f));
+    }
+
+    private View topBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
+
+        TextView back = Ui.text(this, "‹", 30, Ui.TEXT, false);
+        back.setPadding(0, 0, Ui.dp(this, 14), Ui.dp(this, 4));
+        back.setOnClickListener(v -> finish());
+        bar.addView(back);
+
+        TextView title = Ui.text(this, getString(R.string.settings), 24, Ui.TEXT, true);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return bar;
+    }
+
+    private View featureRow(Feature feature) {
+        return Ui.toggleRow(this, feature.title, feature.description, prefs.feature(feature),
+                (CompoundButton button, boolean checked) -> {
+                    prefs.setFeature(feature, checked);
+                    changed = true;
+                });
+    }
+
+    /**
+     * The facts behind "it does not notify me", and two buttons that settle it.
+     *
+     * <p>Four things can swallow an alert and only one of them is this app's fault:
+     * the permission, the channel, the scheduler, and whether a check has happened at
+     * all. Saying which one it is beats a paragraph about battery settings, and a test
+     * notification proves the first three in one tap.
+     */
+    private View notifPanel() {
+        LinearLayout box = Ui.column(this);
+        box.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
+        box.addView(Ui.text(this, notifState(), 12.5f, Ui.TEXT_DIM, false));
+
         // Three test buttons, because "does it work on my phone" has three answers to
         // check separately: a count, a message with a reply box, and a call that may
         // cover the lock screen. Each posts through the same code a real one uses.
