@@ -203,6 +203,46 @@
         <div><div role="button"><span>Order now</span></div></div>
     </div>
 
+    <!-- The 16 December report, in one block. This is the column zBook measured on
+         the phone: a 406-wide parent whose rows are plain divs — no role="article",
+         no aria-posinset, no data-mcomponent="FeedUnit", no data-ad-rendering-role —
+         and a card that names five different pages, which the author-count ceiling
+         refused. Only the row rule can hide this card, and the organic rows on either
+         side of it must survive, because the next box up is the whole feed. -->
+    <div id="mfeed" style="width:406px;">
+        <div id="mfeed-organic-a" style="height:600px; width:406px;">
+            <div><a href="/ayesha.rahman"><span>Ayesha Rahman</span></a></div>
+            <div><span>2 h</span></div>
+            <div data-mcomponent="Image" style="height:420px; width:406px; background:#123;"></div>
+        </div>
+        <div id="mfeed-ad" style="height:600px; width:406px;">
+            <div>
+                <div><a href="/liberate.labs"><span>Liberate Labs</span></a></div>
+                <div><a href="/growth.partner"><span>and 4 others</span></a></div>
+                <div><a href="/some.person"><span>Some Person</span></a></div>
+                <div><a href="/another.person"><span>Another Person</span></a></div>
+                <div><a href="/fifth.person"><span>Fifth Person</span></a></div>
+            </div>
+            <div data-mcomponent="MContainer" style="width:406px;">
+                <div data-mcomponent="MContainer">
+                    <div data-tti-phase="-1" data-mcomponent="TextArea" data-type="text"
+                         class="m" style="height:16px; width:304px;">
+                        <div dir="auto" class="native-text">
+                            <span class="f5" style="color:#8a8d91;">Ad&#xF039B;&#xF1657;</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div data-mcomponent="Image" style="height:420px; width:406px; background:#204;"></div>
+            <div data-mcomponent="Button" role="button" style="height:48px; width:406px;">Open app</div>
+        </div>
+        <div id="mfeed-organic-b" style="height:600px; width:406px;">
+            <div><a href="/tanvir.ahmed"><span>Tanvir Ahmed</span></a></div>
+            <div><span>1 h</span></div>
+            <div data-mcomponent="Image" style="height:420px; width:406px; background:#321;"></div>
+        </div>
+    </div>
+
     <!-- Reels as a card with a header and a player, without /reel/ links yet. -->
     <div id="reels-card" role="article" aria-posinset="7" data-tracking-duration-id="p7">
         <div><span>Reels</span></div>

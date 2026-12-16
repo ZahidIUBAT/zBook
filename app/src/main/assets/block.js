@@ -27,7 +27,7 @@
   }
   window.__zbookInstalled = true;
   window.zbook = window.zbook || Z;
-  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0, sweeps: 0 };
+  Z.stats = window.zbook.stats = { hidden: 0, labelHits: 0, bandHits: 0, rowHits: 0, sweeps: 0 };
   var STATS = Z.stats;
 
   // ------------------------------------------------------------------ helpers
@@ -75,7 +75,7 @@
    */
   var STORY_CEILING = 2.2;
 
-  function hide(node, allowTall) {
+  function hide(node, allowTall, relax) {
     if (!node || node.nodeType !== 1) return false;
     if (node.classList && node.classList.contains(HIDDEN)) return false;
     try { STATS.hidden++; } catch (e) { /* counting is optional */ }
@@ -96,8 +96,15 @@
     // A measured story is one author's. The 1 692-pixel canvas around the stories
     // names four people, and hiding it is how a rule meant for a story emptied the
     // feed in v0.18.0's first attempt.
-    if (allowTall && authorLinks(node) > 3) return false;
+    // relax: the caller has found a row of the feed, not guessed at one — a box
+    // that provably has siblings of its own size in a much taller column. Such a
+    // row may name more than one person (an ad always does: the page, the friends
+    // it claims, the profile in the caption) and may be taller than a story, and
+    // refusing those is what left labelled ads on the screen.
+    var authors = relax && relax.authors ? relax.authors : 3;
+    if ((allowTall || relax) && authorLinks(node) > authors) return false;
     var limit = allowTall ? STORY_CEILING : 0.95;
+    if (relax && relax.limit) limit = relax.limit;
     if (rect.height > 0 && window.innerHeight > 0 &&
         rect.height > window.innerHeight * limit) {
       return false;
@@ -405,6 +412,50 @@
   }
 
   /**
+   * The row of the feed a label belongs to, found by shape rather than by size.
+   *
+   * <p>The Diagnostics report of 16 December is what made the old rules impossible
+   * to defend: the ad label sat in `DIV|TextArea|m`, the card around it in three
+   * nested `MContainer`s, and above those a `MContainer` 51 689 pixels tall and 406
+   * wide — the column that holds every post. Nothing in that chain is an article, a
+   * feed child or a `FeedUnit`, so every rule that looked for one walked past it.
+   *
+   * <p>What the chain does show is a <em>row</em>: a box big enough to be a card
+   * whose parent is a column at least twice its height. That is all this asks, and it
+   * asks it of the lowest such box and of no other. Climbing further — to "the
+   * longest one that still fits" — is how a rule hides a whole feed: the next box up
+   * is the column itself, and it passes every test a card passes.
+   */
+  function feedRow(el) {
+    if (!el || !el.parentElement) return null;
+    if (window.innerHeight <= 0) return null;
+    var node = el;
+    for (var i = 0; i < 18; i++) {
+      var parent = node.parentElement;
+      if (!parent || parent === document.body || parent === document.documentElement) break;
+      var r = node.getBoundingClientRect();
+      var pr = parent.getBoundingClientRect();
+      if (r.height >= 150 && r.width >= 150 &&
+          r.height <= window.innerHeight * STORY_CEILING &&
+          pr.height >= r.height * 2 &&
+          cardParts(node) >= 2) {
+        return node;
+      }
+      node = parent;
+    }
+    return null;
+  }
+
+  /** Media, an author and a button: at least two of the three make a card. */
+  function cardParts(node) {
+    var parts = 0;
+    if (node.querySelector('img, video, [data-mcomponent="Image"], [data-mcomponent="Video"]')) parts++;
+    if (node.querySelector('a[href]')) parts++;
+    if (node.querySelector('[role="button"], button, [data-mcomponent="Button"]')) parts++;
+    return parts;
+  }
+
+  /**
    * Hides the story around every short piece of text that reads as an ad label.
    *
    * <p>This is the rule that should have caught all six screenshots: it needs no
@@ -416,6 +467,7 @@
     var nodes = document.querySelectorAll(
       '[data-mcomponent="TextArea"], span, a[href*="ads/about"]');
     var hits = 0;
+    var missed = 0;
     for (var i = 0; i < nodes.length && hits < 30; i++) {
       var node = nodes[i];
       if (node.children.length > 2) continue;
@@ -424,6 +476,17 @@
       if (!isAdLabel(raw)) continue;
       if (node.getAttribute('data-zbook-ad') === '1') continue;
       STATS.labelHits++;
+
+      // Zero: the row. On the page the phone actually renders this is the only
+      // question worth asking first — see feedRow().
+      var row = feedRow(node);
+      if (row && hide(row, true, { authors: 8 })) {
+        STATS.rowHits++;
+        node.setAttribute('data-zbook-ad', '1');
+        hits++;
+        retries = 0;
+        continue;
+      }
 
       var unit = serverUnit(node) || unitOf(node);
       var rect = unit ? unit.getBoundingClientRect() : null;
@@ -438,10 +501,19 @@
 
       var target = story ? unit : boundedUnit(node);
       var done = target ? hide(target, true) : (hideAdBand(node) > 0);
-      if (!done) continue;              // the page has not laid out yet: ask again
+      if (!done) {                       // the page has not laid out yet
+        missed++;
+        continue;
+      }
       node.setAttribute('data-zbook-ad', '1');
       hits++;
+      retries = 0;
     }
+    // A label that was read and could not be acted on is the one case worth a
+    // second look: an unlaid-out card measures zero, and nothing else will fire a
+    // sweep for a subtree that has stopped mutating.
+    if (missed > 0) retrySoon();
+    return hits;
   }
 
   /**
@@ -659,6 +731,14 @@
       var raw = node.textContent || '';
       if (raw.length > 30) return;
       if (CTA_WORDS.indexOf(normalise(raw)) === -1) return;
+      // A row of the feed is a better answer than a story, because it is the box that
+      // has a column around it. Still only with proof: the row must carry an ad label,
+      // or this button must leave Facebook.
+      var row = feedRow(node);
+      if (row && (unitHasAdLabel(row) || outboundIn(node, row))
+          && hide(row, true, { authors: 8 })) {
+        return;
+      }
       // Only a measured story may be hidden here. The unitOf() fallback (the
       // nearest card, or the parent element) is what turned a "Book now" button into
       // a hidden feed container before layout.
@@ -1054,6 +1134,25 @@
   var lastText = 0;
 
   var sweepTimer = null;
+  // Ask-again budget for a label that was found before its card had a size.
+  var retries = 0;
+
+  /**
+   * One more sweep, shortly, for a card that had not been laid out yet.
+   *
+   * <p>Bounded on purpose: three tries, and the counter is cleared the moment a
+   * label is acted on, so an ordinary feed never schedules anything and a page that
+   * genuinely cannot be measured does not turn into a timer loop.
+   */
+  function retrySoon() {
+    if (retries >= 3) { retries = 0; return; }
+    retries++;
+    setTimeout(function () {
+      if (document.hidden) return;
+      lastRun = 0;
+      sweep();
+    }, 350);
+  }
 
   /** One sweep per burst of mutations, not one per mutation. */
   function scheduleSweep() {

@@ -72,6 +72,9 @@ public final class SelfTest {
             {"reel-ad", "Sponsored card on a reel page, no story wrapper", "hidden"},
             {"reel-after", "The post after that card stays visible", "visible"},
             {"app-promo", "\u201COpen app\u201D bar", "hidden"},
+            {"mfeed-ad", "Ad as a plain row of a plain column (16 Dec)", "hidden"},
+            {"mfeed-organic-a", "The post above that row stays visible", "visible"},
+            {"mfeed-organic-b", "The post below that row stays visible", "visible"},
     };
 
     public static final class Result {

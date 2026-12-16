@@ -108,10 +108,12 @@ public final class PageProbe {
      * Deliberately self-contained: no dependency on block.js, so it still answers
      * when block.js is the thing that is broken.
      *
-     * <p>Each ad label now reports whether it is still visible and the five boxes
-     * around it — height and width included. "The ad is still there" and "the ad is
-     * still there because the rule measured a 7 500-pixel canvas instead of a card"
-     * are different reports, and only one of them is actionable.
+     * <p>Each ad label reports whether it is still visible, the eight boxes around it
+     * and — the answer that decides the next fix — the row of the feed it belongs to:
+     * the box that has siblings of its own size inside a column many times taller than
+     * itself. "The ad is still there" and "the ad is still there because the rule
+     * measured a 51 689-pixel canvas instead of a 406-pixel card" are different
+     * reports, and only one of them is actionable.
      */
     private static final String SCRIPT =
             "(function(){"
@@ -134,9 +136,20 @@ public final class PageProbe {
             + "if(el.classList&&el.classList.contains('zbook-hidden'))return true;"
             + "var cs=window.getComputedStyle(el);if(cs&&cs.display==='none')return true;"
             + "el=el.parentElement;}return false;};"
-            + "var chainOf=function(el){var o=[],n=el;for(var k=0;n&&k<5;k++){var r=n.getBoundingClientRect();"
+            + "var chainOf=function(el){var o=[],n=el;for(var k=0;n&&k<8;k++){var r=n.getBoundingClientRect();"
             + "o.push(n.tagName+(n.getAttribute&&n.getAttribute('data-mcomponent')?'|'+n.getAttribute('data-mcomponent'):'')"
             + "+'|'+Math.round(r.height)+'x'+Math.round(r.width));n=n.parentElement;}return o;};"
+            // The row rule, measured the same way block.js measures it, so the next
+            // report names the box that should have been hidden rather than a guess.
+            + "var rowOf=function(el){if(window.innerHeight<=0)return 'none';var n=el;"
+            + "for(var i=0;i<18;i++){var p=n.parentElement;"
+            + "if(!p||p===document.body||p===document.documentElement)break;"
+            + "var r=n.getBoundingClientRect();"
+            + "if(r.height>=150&&r.width>=150&&r.height<=window.innerHeight*2.5){"
+            + "var kids=p.children,c=0;"
+            + "for(var k=0;k<kids.length;k++){if(kids[k].getBoundingClientRect().height>=r.height*0.7)c++;}"
+            + "if(c>=2)return Math.round(r.height)+'x'+Math.round(r.width)+(hid(n)?' hidden':' shown');}"
+            + "n=p;}return 'none';};"
             + "var re=/^(ad|sponsored|gesponsert|বিজ্ঞাপন)\\b/i;"
             + "var nodes=document.querySelectorAll('span,div,a');"
             + "for(var i=0;i<nodes.length&&out.labels.length<4;i++){"
@@ -144,7 +157,7 @@ public final class PageProbe {
             + "if(!t||t.length>24)continue;"
             + "if(!re.test(t))continue;"
             + "out.labels.push({text:t,children:nodes[i].children.length,"
-            + "hidden:hid(nodes[i]),chain:chainOf(nodes[i]),"
+            + "hidden:hid(nodes[i]),row:rowOf(nodes[i]),chain:chainOf(nodes[i]),"
             + "html:nodes[i].outerHTML.slice(0,360)});"
             + "}"
             + "return JSON.stringify(out);})()";
