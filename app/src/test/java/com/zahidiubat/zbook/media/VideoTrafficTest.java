@@ -92,6 +92,18 @@ public class VideoTrafficTest {
     }
 
     @Test
+    public void aFileThisAppCannotSaveIsNeverOffered() {
+        // A .mp4 on somebody else's host: a real video, and one MediaSaver refuses, so
+        // offering it would be a row that fails after the tap.
+        String elsewhere = "https://cdn.example.com/clip.mp4";
+        assertTrue(VideoTraffic.looksPlayable(elsewhere));
+
+        VideoTraffic.note(elsewhere);
+        assertTrue(VideoTraffic.asFiles(60_000L, null).isEmpty());
+        assertTrue(VideoTraffic.fromUrls(java.util.Arrays.asList(elsewhere, HD)).size() == 1);
+    }
+
+    @Test
     public void evidenceSaysWhatWasSeen() {
         assertTrue(VideoTraffic.evidence().contains("no video request"));
         VideoTraffic.note(HD);

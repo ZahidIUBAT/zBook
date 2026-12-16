@@ -68,9 +68,12 @@ public final class VideoTraffic {
         return false;
     }
 
-    /** Records a request the page made, if it is a video. Cheap enough for every one. */
+    /** Records a request the page made, if it is a video this app may save. Cheap. */
     public static void note(String url) {
         if (!looksPlayable(url)) return;
+        // A file this app is not allowed to download is not a file: offering it would
+        // be a row that fails with a policy message instead of saving anything.
+        if (!MediaSaver.isAllowedMediaUrl(url)) return;
         synchronized (SEEN) {
             SEEN.removeIf(entry -> entry.url.equals(url));
             SEEN.addFirst(new Entry(url, System.currentTimeMillis()));
@@ -121,6 +124,7 @@ public final class VideoTraffic {
         java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
         for (String url : urls) {
             if (!looksPlayable(url)) continue;
+            if (!MediaSaver.isAllowedMediaUrl(url)) continue;
             if (!seen.add(url)) continue;
             out.add(new VideoPage.File(url, qualityOf(url)));
         }
